@@ -5,6 +5,21 @@ from pathlib import Path
 from pydantic import TypeAdapter, ValidationError
 
 from nexus_server.network import WebURL
+from nexus_server.network_policy import hostname
+
+DEFAULT_ALLOWED_HOSTS = ("127.0.0.1", "localhost", "api")
+
+
+def parse_allowed_hosts(raw: str) -> tuple[str, ...]:
+    hosts = list(DEFAULT_ALLOWED_HOSTS)
+    for entry in raw.split(","):
+        value = entry.strip()
+        if not value:
+            continue
+        normalized = hostname(value)
+        if normalized not in hosts:
+            hosts.append(normalized)
+    return tuple(hosts)
 
 
 def secret(name: str) -> str | None:
@@ -27,6 +42,7 @@ class Settings:
     litellm_url: str | None = None
     litellm_key: str | None = field(default=None, repr=False)
     ai_encryption_key: str | None = field(default=None, repr=False)
+    allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -53,6 +69,14 @@ class Settings:
             raise ValueError(
                 "Configured service URLs must be HTTP(S) URLs without credentials, query strings or fragments."
             ) from None
+        try:
+            allowed_hosts = parse_allowed_hosts(
+                os.environ.get("NEXUS_ALLOWED_HOSTS", "")
+            )
+        except ValueError:
+            raise ValueError(
+                "NEXUS_ALLOWED_HOSTS entries must be valid hostnames or IP addresses without wildcards."
+            ) from None
         return cls(
             database_url=os.environ.get("NEXUS_DATABASE_URL", cls.database_url),
             docker_socket=os.environ.get("NEXUS_DOCKER_SOCKET") or None,
@@ -64,4 +88,5 @@ class Settings:
             litellm_url=litellm_url,
             litellm_key=secret("NEXUS_LITELLM_KEY"),
             ai_encryption_key=secret("NEXUS_AI_ENCRYPTION_KEY"),
+            allowed_hosts=allowed_hosts,
         )

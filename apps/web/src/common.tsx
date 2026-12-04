@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { displayTime, errorText } from "./copy";
+import { errorText, formatDateTime } from "./copy";
 
 export function ErrorBanner({ error }: { error: unknown }) {
   return (
@@ -24,7 +24,7 @@ export function Badge({
 }
 
 export function Timestamp({ value }: { value: string }) {
-  return <time dateTime={value}>{displayTime.format(new Date(value))}</time>;
+  return <time dateTime={value}>{formatDateTime(value)}</time>;
 }
 
 export function Brand() {

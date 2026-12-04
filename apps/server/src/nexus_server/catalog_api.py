@@ -250,10 +250,12 @@ def deploy(
         operation = new_operation(task, deployment, admin.username, "deploy", plan)
         session.add(operation)
         commit(session)
-        return OperationStatus.model_validate(operation)
+    request.app.state.deployment_worker.wake.set()
+    return OperationStatus.model_validate(operation)
 
 
 def reserve(
+    request: Request,
     session: Session,
     deployment: Deployment,
     plan: DeploymentPlan,
@@ -281,6 +283,7 @@ def reserve(
         )
     session.add(operation)
     commit(session)
+    request.app.state.deployment_worker.wake.set()
     return OperationStatus.model_validate(operation)
 
 
@@ -315,7 +318,14 @@ def upgrade(
         )
         candidate = deployment_plan(request, values, deployment.id, task)
         return reserve(
-            session, deployment, candidate, task, "updating", admin.username, "update"
+            request,
+            session,
+            deployment,
+            candidate,
+            task,
+            "updating",
+            admin.username,
+            "update",
         )
 
 
@@ -339,6 +349,7 @@ def restore(
             )
         plan = DeploymentPlan.model_validate(deployment.plan)
         return reserve(
+            request,
             session,
             deployment,
             plan,
@@ -369,6 +380,7 @@ def remove(
             )
         plan = DeploymentPlan.model_validate(deployment.plan)
         return reserve(
+            request,
             session,
             deployment,
             plan,

@@ -9,6 +9,7 @@ services:
       NEXUS_DATABASE_URL: sqlite:////data/nexus.db
       NEXUS_RUNTIME_SCOPE: container
       NEXUS_HEALTH_TARGETS: ${NEXUS_HEALTH_TARGETS:-}
+      NEXUS_ALLOWED_HOSTS: ${NEXUS_ALLOWED_HOSTS:-}
     ports:
       - "127.0.0.1:${NEXUS_API_PORT:-8000}:8000"
     volumes:

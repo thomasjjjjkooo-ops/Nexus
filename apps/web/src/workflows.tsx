@@ -43,6 +43,9 @@ const en = {
   noModels: "No models in this directory.",
   noInstance:
     "Register an allowed ComfyUI address before submitting a workflow.",
+  remove: "Remove",
+  confirmRemove: "Remove this item from Nexus?",
+  savedWorkflows: "Saved workflows",
 };
 const zh: Record<keyof typeof en, string> = {
   instances: "ComfyUI 实例",
@@ -75,6 +78,9 @@ const zh: Record<keyof typeof en, string> = {
   folder: "模型目录",
   noModels: "此目录暂无模型。",
   noInstance: "提交工作流前，请先注册允许列表中的 ComfyUI 地址。",
+  remove: "移除",
+  confirmRemove: "从 Nexus 中移除该项？",
+  savedWorkflows: "已保存工作流",
 };
 const w = (key: keyof typeof en) => (language === "zh-CN" ? zh : en)[key];
 const status = (value: string) =>
@@ -101,17 +107,37 @@ function InstancePanel({ items }: { items: Instance[] }) {
     onSuccess: () =>
       void client.invalidateQueries({ queryKey: ["ai", "/comfy/instances"] }),
   });
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      api<void>(comfyRoot + "/instances/" + id, { method: "DELETE" }),
+    onSuccess: () =>
+      void client.invalidateQueries({ queryKey: ["ai", "/comfy/instances"] }),
+  });
   return (
     <section className="panel editor">
       <h2>{w("instances")}</h2>
       <ul className="ai-list">
         {items.map((instance) => (
           <li key={instance.id}>
-            <strong>{instance.name}</strong>
-            <small>{instance.base_url}</small>
+            <div>
+              <strong>{instance.name}</strong>
+              <small>{instance.base_url}</small>
+            </div>
+            <button
+              type="button"
+              className="small-button"
+              disabled={remove.isPending}
+              onClick={() => {
+                if (window.confirm(w("confirmRemove")))
+                  remove.mutate(instance.id);
+              }}
+            >
+              {w("remove")}
+            </button>
           </li>
         ))}
       </ul>
+      {remove.isError && <ErrorBanner error={remove.error} />}
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -148,7 +174,7 @@ function InstancePanel({ items }: { items: Instance[] }) {
   );
 }
 
-function ImportPanel() {
+function ImportPanel({ items }: { items: Workflow[] }) {
   const [graph, setGraph] = useState("");
   const [invalid, setInvalid] = useState(false);
   const client = useQueryClient();
@@ -160,9 +186,36 @@ function ImportPanel() {
       void client.invalidateQueries({ queryKey: ["ai", "/comfy/workflows"] });
     },
   });
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      api<void>(comfyRoot + "/workflows/" + id, { method: "DELETE" }),
+    onSuccess: () =>
+      void client.invalidateQueries({ queryKey: ["ai", "/comfy/workflows"] }),
+  });
   return (
     <section className="panel editor">
       <h2>{w("import")}</h2>
+      {items.length > 0 && (
+        <ul className="ai-list" aria-label={w("savedWorkflows")}>
+          {items.map((workflow) => (
+            <li key={workflow.id}>
+              <strong>{workflow.name}</strong>
+              <button
+                type="button"
+                className="small-button"
+                disabled={remove.isPending}
+                onClick={() => {
+                  if (window.confirm(w("confirmRemove")))
+                    remove.mutate(workflow.id);
+                }}
+              >
+                {w("remove")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {remove.isError && <ErrorBanner error={remove.error} />}
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -508,7 +561,7 @@ export function Workflows() {
       {failing && <ErrorBanner error={failing.error} />}
       <div className="ai-grid">
         <InstancePanel items={instances.data ?? []} />
-        <ImportPanel />
+        <ImportPanel items={workflows.data ?? []} />
       </div>
       <RunPanel
         instances={instances.data ?? []}

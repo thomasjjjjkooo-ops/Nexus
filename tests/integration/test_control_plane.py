@@ -2,6 +2,7 @@ import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
+from time import time
 
 import pytest
 from alembic import command
@@ -11,14 +12,28 @@ from fastapi.testclient import TestClient
 from httpx2 import AsyncClient, Client, MockTransport, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.websockets import WebSocketDisconnect
 
+from nexus_server.adapters.comfyui import ComfyUI
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
 from nexus_server.adapters.litellm import LiteLLM
+from nexus_server.adapters.network_services import NetworkServices
 from nexus_server.admin import create_admin
 from nexus_server.auth import COOKIE
 from nexus_server.config import Settings
-from nexus_server.db import AiClientKey, AiProvider, LoginSession, User, build_engine
+from nexus_server.db import (
+    AiClientKey,
+    AiModel,
+    AiProvider,
+    AiUsage,
+    LoginSession,
+    User,
+    build_engine,
+)
 from nexus_server.main import create_app
+from nexus_server.network_manager import NetworkManager, NetworkSettings
+from nexus_server.network_policy import ProxyEndpoint, Target
+from nexus_server.problem import ApiProblem
 
 API = "/api/v1"
 WRITE = {"X-Nexus-Request": "1"}
@@ -189,6 +204,8 @@ def test_ai_gateway_secrets_and_upstream_routing(settings):
         requests.append((request.url.path, payload))
         if request.url.path == "/model/new":
             return Response(200, json={"model_info": payload["model_info"]})
+        if request.url.path == "/model/delete":
+            return Response(200, json={"deleted": payload["id"]})
         if payload.get("stream"):
             return Response(
                 200,
@@ -241,13 +258,30 @@ def test_ai_gateway_secrets_and_upstream_routing(settings):
                 },
             )
             assert response.status_code == 201
+            model_id = response.json()["id"]
             assert requests[-1][1]["litellm_params"]["api_key"] == provider["api_key"]
             assert (
                 client.put(
-                    root + "/providers/" + provider_id, headers=WRITE, json=provider
+                    root + "/providers/" + provider_id,
+                    headers=WRITE,
+                    json={**provider, "kind": "openai"},
                 ).status_code
                 == 409
             )
+            rotated = client.put(
+                root + "/providers/" + provider_id,
+                headers=WRITE,
+                json={**provider, "api_key": "rotated-upstream-key"},
+            )
+            assert (
+                rotated.status_code == 200
+                and "rotated-upstream-key" not in rotated.text
+            )
+            assert requests[-2][0] == "/model/new"
+            assert (
+                requests[-2][1]["litellm_params"]["api_key"] == "rotated-upstream-key"
+            )
+            assert requests[-1][0] == "/model/delete"
             response = client.post(
                 root + "/keys", json={"name": "Test client"}, headers=WRITE
             )
@@ -255,11 +289,12 @@ def test_ai_gateway_secrets_and_upstream_routing(settings):
             assert key not in client.get(root + "/keys").text
             with Session(app.state.engine) as db:
                 encrypted = db.get(AiProvider, provider_id).credential
-                assert encrypted != provider["api_key"]
+                assert encrypted != "rotated-upstream-key"
                 assert (
                     Fernet(vault).decrypt(encrypted.encode()).decode()
-                    == provider["api_key"]
+                    == "rotated-upstream-key"
                 )
+                assert db.get(AiModel, model_id).remote_id != model_id
                 assert (
                     db.get(AiClientKey, key_id).token_hash
                     == hashlib.sha256(key.encode()).hexdigest()
@@ -299,6 +334,14 @@ def test_ai_gateway_secrets_and_upstream_routing(settings):
             assert (
                 client.get("/llm/v1/models", headers=authorization).status_code == 401
             )
+            app.state.settings = replace(app.state.settings, ai_targets=frozenset())
+            blocked_test = client.post(
+                root + "/models/" + model_id + "/test", headers=WRITE
+            )
+            assert (
+                blocked_test.status_code == 403
+                and blocked_test.json()["error"]["code"] == "ai_target_not_allowed"
+            )
 
 
 def test_catalog_preflight_and_explicit_deploy_confirmation(settings):
@@ -332,3 +375,298 @@ def test_catalog_preflight_and_explicit_deploy_confirmation(settings):
             and disabled.json()["error"]["code"] == "docker_disabled"
         )
         assert client.get(API + "/catalog/deployments").json() == []
+
+
+def test_login_and_gateway_rate_limits(settings):
+    upstream = "http://inference:8080/v1"
+    vault = Fernet.generate_key()
+    settings = replace(
+        settings,
+        ai_targets=frozenset({upstream}),
+        litellm_url="http://litellm:4000",
+        litellm_key="test-master",
+        ai_encryption_key=vault.decode(),
+    )
+    initialize(settings)
+    app = create_app(settings)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        for _ in range(8):
+            res = client.post(
+                API + "/auth/login",
+                json={**ACCOUNT, "password": "wrong-password"},
+                headers=WRITE,
+            )
+            assert res.status_code == 401
+        limited = client.post(
+            API + "/auth/login",
+            json={**ACCOUNT, "password": "wrong-password"},
+            headers=WRITE,
+        )
+        assert (
+            limited.status_code == 429
+            and limited.json()["error"]["code"] == "login_rate_limited"
+        )
+        app.state.login_limiter.attempts.clear()
+        login(client)
+        key_resp = client.post(
+            API + "/ai/keys", json={"name": "Burst client"}, headers=WRITE
+        )
+        key_id, token = key_resp.json()["id"], key_resp.json()["key"]
+        with Session(app.state.engine) as db:
+            provider = AiProvider(
+                id="00000000-0000-0000-0000-000000000001",
+                name="RateProvider",
+                kind="openai_compatible",
+                api_base=upstream,
+            )
+            model = AiModel(
+                id="00000000-0000-0000-0000-000000000002",
+                name="rate-model",
+                provider_id=provider.id,
+                upstream_name="m",
+                remote_id="r",
+            )
+            db.add(provider)
+            db.flush()
+            db.add(model)
+            now = int(time())
+            db.add_all(
+                [
+                    AiUsage(
+                        key_id=key_id,
+                        model="rate-model",
+                        at=now,
+                        outcome="success",
+                    )
+                    for _ in range(60)
+                ]
+            )
+            db.commit()
+        capped = client.post(
+            "/llm/v1/chat/completions",
+            headers={"Authorization": "Bearer " + token},
+            json={
+                "model": "rate-model",
+                "messages": [{"role": "user", "content": "hi"}],
+            },
+        )
+        assert (
+            capped.status_code == 429
+            and capped.json()["error"]["code"] == "gateway_rate_limit"
+        )
+
+
+def test_comfy_lifecycle_and_websocket_ticket_security(settings):
+    base = "http://comfyui:8188"
+    settings = replace(settings, ai_targets=frozenset({base}))
+    initialize(settings)
+    app = create_app(settings)
+
+    def fake_comfy(request):
+        if request.url.path == "/system_stats":
+            return Response(200, json={"system": {"os": "posix"}})
+        return Response(404)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        with Client(transport=MockTransport(fake_comfy)) as comfy_http:
+            app.state.comfy = ComfyUI(comfy_http, settings.ai_targets)
+            login(client)
+            root = API + "/ai/comfy"
+            inst = client.post(
+                root + "/instances",
+                json={"name": "LocalComfy", "base_url": base},
+                headers=WRITE,
+            )
+            assert inst.status_code == 201
+            inst_id = inst.json()["id"]
+            wf_payload = {
+                "name": "Sample",
+                "graph": {"1": {"class_type": "EmptyImage", "inputs": {}}},
+            }
+            wf = client.post(root + "/workflows", json=wf_payload, headers=WRITE)
+            assert wf.status_code == 201
+            wf_id = wf.json()["id"]
+            assert (
+                client.delete(root + "/workflows/" + wf_id, headers=WRITE).status_code
+                == 204
+            )
+            assert (
+                client.delete(root + "/instances/" + inst_id, headers=WRITE).status_code
+                == 204
+            )
+            inst_id = client.post(
+                root + "/instances",
+                json={"name": "LocalComfy", "base_url": base},
+                headers=WRITE,
+            ).json()["id"]
+            wf_id = client.post(
+                root + "/workflows", json=wf_payload, headers=WRITE
+            ).json()["id"]
+            app.state.comfy_worker.close()
+            run = client.post(
+                root + "/runs",
+                json={"instance_id": inst_id, "workflow_id": wf_id},
+                headers=WRITE,
+            )
+            assert run.status_code == 202
+            run_id = run.json()["id"]
+            assert (
+                client.delete(root + "/workflows/" + wf_id, headers=WRITE).status_code
+                == 409
+            )
+            assert (
+                client.delete(root + "/instances/" + inst_id, headers=WRITE).status_code
+                == 409
+            )
+            ws_url = f"ws://127.0.0.1{root}/runs/{run_id}/events"
+            with pytest.raises(WebSocketDisconnect) as unauth:
+                with client.websocket_connect(ws_url, headers={"cookie": ""}):
+                    pass
+            assert unauth.value.code == 1008
+            ws_headers = {"cookie": f"{COOKIE}={client.cookies.get(COOKIE)}"}
+            with pytest.raises(WebSocketDisconnect) as exc:
+                with client.websocket_connect(ws_url, headers=ws_headers) as ws:
+                    ws.send_text("9999999999.tampered")
+                    ws.receive_json()
+            assert exc.value.code == 1008
+            ticket = client.post(f"{root}/runs/{run_id}/ticket", headers=WRITE).json()[
+                "ticket"
+            ]
+            with client.websocket_connect(ws_url, headers=ws_headers) as ws:
+                ws.send_text(ticket)
+                packet = ws.receive_json()
+                assert packet["id"] == run_id and packet["state"] == "queued"
+
+
+def test_network_api_validation_uninitialized_and_rollback(settings, tmp_path):
+    initialize(settings)
+    app = create_app(settings)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        assert client.get(API + "/network").status_code == 401
+        login(client)
+        disabled = client.get(API + "/network")
+        assert disabled.status_code == 200 and not disabled.json()["enabled"]
+        assert (
+            client.post(
+                API + "/network/preview",
+                json={"revision": 0, "policy": {}},
+                headers=WRITE,
+            ).status_code
+            == 503
+        )
+
+        class StubRuntime:
+            socket = "/run/fake.sock"
+
+        class StubServices(NetworkServices):
+            def __init__(self, directory):
+                super().__init__(StubRuntime(), "nexus-test", Client(), directory)
+                self.fail_reach = False
+
+            def validate(self, candidates):
+                return None
+
+            def activate(self, kind, identity=None):
+                return None
+
+            def container(self, kind, *, optional=False):
+                return "stub-" + kind
+
+            def reach(self, kind, contents):
+                if self.fail_reach:
+                    self.fail_reach = False
+                    raise ApiProblem(
+                        502, "network_probe_failed", f"{kind}: probe failed"
+                    )
+
+            def upstream(self, target):
+                return None
+
+        net_settings = NetworkSettings()
+        net_settings.project = "nexus-test"
+        net_settings.targets = {
+            "app": Target(name="Demo", url="http://demo:8080", health_path="/")
+        }
+        net_settings.endpoints = [ProxyEndpoint(host="proxy.internal", port=3128)]
+        net_settings.credentials = {
+            "cred": {"username": "u-secret", "password": "p-secret"}
+        }
+        services = StubServices(tmp_path / "net")
+        app.state.network = NetworkManager(app.state.engine, net_settings, services)
+
+        policy = {
+            "routes": [
+                {
+                    "domain": "app.nexus.test",
+                    "target": "app",
+                    "path": "/",
+                    "tls": "http",
+                }
+            ],
+            "nodes": [
+                {
+                    "name": "p1",
+                    "protocol": "http",
+                    "host": "proxy.internal",
+                    "port": 3128,
+                    "credential": "cred",
+                }
+            ],
+            "groups": [{"name": "g1", "members": ["p1", "direct"], "selected": "p1"}],
+            "assignments": {"comfyui": "g1"},
+        }
+        # Active files do not exist yet; preview should auto-initialize cleanly instead of 500.
+        preview = client.post(
+            API + "/network/preview",
+            json={"revision": 0, "policy": policy},
+            headers=WRITE,
+        )
+        assert preview.status_code == 200
+        assert "p-secret" not in preview.text and "[redacted]" in preview.text
+        stale = client.post(
+            API + "/network/preview",
+            json={"revision": 9, "policy": policy},
+            headers=WRITE,
+        )
+        assert (
+            stale.status_code == 409
+            and stale.json()["error"]["code"] == "network_revision_conflict"
+        )
+        applied = client.post(
+            API + "/network/apply",
+            json={"revision": 0, "policy": policy, "confirm": True},
+            headers=WRITE,
+        )
+        assert applied.status_code == 200 and applied.json()["revision"] == 1
+
+        services.fail_reach = True
+        rolled = client.post(
+            API + "/network/apply",
+            json={"revision": 1, "policy": {}, "confirm": True},
+            headers=WRITE,
+        )
+        assert (
+            rolled.status_code == 502
+            and rolled.json()["error"]["code"] == "network_rolled_back"
+        )
+        after = client.get(API + "/network").json()
+        assert after["revision"] == 1 and after["result"] == "rolled_back"
+
+
+def test_allowed_hosts_allows_configured_domain(settings):
+    settings = replace(
+        settings, allowed_hosts=("127.0.0.1", "localhost", "api", "nexus.example.test")
+    )
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        assert (
+            client.get(
+                API + "/health", headers={"host": "nexus.example.test"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get(
+                API + "/health", headers={"host": "other.example.test"}
+            ).status_code
+            == 400
+        )

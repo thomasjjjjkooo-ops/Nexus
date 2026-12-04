@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
 import type {
   Account,
@@ -9,10 +9,19 @@ import type {
   SystemMetrics,
 } from "./api";
 import { ApplicationTable } from "./apps";
+import type { StatusQueries } from "./apps";
 import { AiGateway } from "./ai";
 import { Catalog, Deployments } from "./catalog";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
-import { language, t } from "./copy";
+import {
+  language,
+  setLanguage,
+  setTheme,
+  t,
+  useLanguage,
+  useTheme,
+} from "./copy";
+import type { Language, Theme } from "./copy";
 import { Network } from "./network";
 import { Workflows } from "./workflows";
 
@@ -35,9 +44,28 @@ const views: View[] = [
   "networkRules",
   "audit",
 ];
-const numberFormat = new Intl.NumberFormat(language, {
-  maximumFractionDigits: 1,
-});
+const viewPaths: Record<View, string> = {
+  overview: "/",
+  applications: "/applications",
+  catalog: "/catalog",
+  deployments: "/deployments",
+  aiGateway: "/ai-gateway",
+  workflows: "/workflows",
+  networkRules: "/network",
+  audit: "/audit",
+};
+
+function viewFromPath(pathname: string): View {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  const match = views.find((item) => viewPaths[item] === normalized);
+  return match ?? "overview";
+}
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(
+    value,
+  );
+}
 
 function formatBytes(bytes: number): string {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -46,7 +74,48 @@ function formatBytes(bytes: number): string {
     bytes /= 1024;
     index += 1;
   }
-  return numberFormat.format(bytes) + " " + units[index];
+  return formatNumber(bytes) + " " + units[index];
+}
+
+function OverviewSummary({
+  apps,
+  statuses,
+}: {
+  apps: RegisteredApp[];
+  statuses: StatusQueries;
+}) {
+  let online = 0;
+  let issues = 0;
+  for (const query of statuses) {
+    const status = query?.data;
+    if (!status) continue;
+    const isIssue =
+      status.state === "offline" ||
+      status.state === "missing" ||
+      status.health === "unhealthy" ||
+      status.health === "unreachable";
+    if (isIssue) {
+      issues += 1;
+    } else if (status.state === "online" || status.state === "running") {
+      online += 1;
+    }
+  }
+  return (
+    <section className="summary-grid" aria-label={t("overview")}>
+      <article className="resource-card">
+        <h3>{t("summaryApps")}</h3>
+        <p className="resource-value">{apps.length}</p>
+      </article>
+      <article className="resource-card">
+        <h3>{t("summaryOnline")}</h3>
+        <p className="resource-value">{online}</p>
+      </article>
+      <article className="resource-card">
+        <h3>{t("summaryIssues")}</h3>
+        <p className="resource-value">{issues}</p>
+      </article>
+    </section>
+  );
 }
 
 function ResourceCards({ data }: { data: SystemMetrics }) {
@@ -54,8 +123,7 @@ function ResourceCards({ data }: { data: SystemMetrics }) {
   const metrics = [
     {
       label: t("cpu"),
-      value:
-        cpu_percent === null ? "—" : numberFormat.format(cpu_percent) + "%",
+      value: cpu_percent === null ? "—" : formatNumber(cpu_percent) + "%",
       foot: null,
       percent: cpu_percent,
     },
@@ -193,7 +261,23 @@ export function Dashboard({
   signingOut: boolean;
   signOutError: unknown;
 }) {
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(() =>
+    viewFromPath(window.location.pathname),
+  );
+  const currentLanguage = useLanguage();
+  const currentTheme = useTheme();
+  useEffect(() => {
+    const onPopState = () => setView(viewFromPath(window.location.pathname));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  function navigate(next: View) {
+    setView(next);
+    const target = viewPaths[next];
+    if (window.location.pathname !== target) {
+      window.history.pushState(null, "", target);
+    }
+  }
   const showApplications = view === "overview" || view === "applications";
   const applications = useQuery({
     queryKey: ["apps"],
@@ -231,13 +315,32 @@ export function Dashboard({
             <button
               key={item}
               type="button"
-              onClick={() => setView(item)}
+              onClick={() => navigate(item)}
               aria-current={item === view ? "page" : undefined}
             >
               {t(item)}
             </button>
           ))}
         </nav>
+        <div className="sidebar-prefs">
+          <select
+            aria-label={t("languageLabel")}
+            value={currentLanguage}
+            onChange={(event) => setLanguage(event.target.value as Language)}
+          >
+            <option value="en">English</option>
+            <option value="zh-CN">简体中文</option>
+          </select>
+          <select
+            aria-label={t("themeLabel")}
+            value={currentTheme}
+            onChange={(event) => setTheme(event.target.value as Theme)}
+          >
+            <option value="system">{t("themeSystem")}</option>
+            <option value="light">{t("themeLight")}</option>
+            <option value="dark">{t("themeDark")}</option>
+          </select>
+        </div>
         <div className="sidebar-account">
           <div>
             <strong>{account.username}</strong>
@@ -258,6 +361,9 @@ export function Dashboard({
         {Boolean(signOutError) && <ErrorBanner error={signOutError} />}
         {view === "overview" && (
           <>
+            {applications.data && (
+              <OverviewSummary apps={apps} statuses={statuses} />
+            )}
             {system.isPending && (
               <p role="status" className="muted">
                 {t("loading")}
@@ -286,7 +392,7 @@ export function Dashboard({
           </>
         )}
         {view === "catalog" && (
-          <Catalog onQueued={() => setView("deployments")} />
+          <Catalog onQueued={() => navigate("deployments")} />
         )}
         {view === "deployments" && <Deployments />}
         {view === "aiGateway" && <AiGateway />}

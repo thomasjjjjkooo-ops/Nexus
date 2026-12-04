@@ -1,8 +1,87 @@
+import { useSyncExternalStore } from "react";
 import { ApiError } from "./api";
 
-export const language = navigator.language.toLowerCase().startsWith("zh")
-  ? "zh-CN"
-  : "en";
+export type Language = "en" | "zh-CN";
+export type Theme = "system" | "light" | "dark";
+
+const LANGUAGE_KEY = "nexus-language";
+const THEME_KEY = "nexus-theme";
+const listeners = new Set<() => void>();
+
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* Ignore storage quota or private browsing errors. */
+  }
+}
+
+function initialLanguage(): Language {
+  const stored = readStorage(LANGUAGE_KEY);
+  if (stored === "en" || stored === "zh-CN") return stored;
+  return navigator.language.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+}
+
+function initialTheme(): Theme {
+  const stored = readStorage(THEME_KEY);
+  if (stored === "light" || stored === "dark" || stored === "system")
+    return stored;
+  return "system";
+}
+
+function applyTheme(next: Theme): void {
+  if (next === "system") {
+    document.documentElement.removeAttribute("data-theme");
+  } else {
+    document.documentElement.dataset.theme = next;
+  }
+}
+
+export let language: Language = initialLanguage();
+let currentTheme: Theme = initialTheme();
+document.documentElement.lang = language;
+applyTheme(currentTheme);
+
+function notify(): void {
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function setLanguage(next: Language): void {
+  if (next === language) return;
+  language = next;
+  document.documentElement.lang = next;
+  writeStorage(LANGUAGE_KEY, next);
+  notify();
+}
+
+export function useLanguage(): Language {
+  return useSyncExternalStore(subscribe, () => language);
+}
+
+export function setTheme(next: Theme): void {
+  if (next === currentTheme) return;
+  currentTheme = next;
+  applyTheme(next);
+  writeStorage(THEME_KEY, next);
+  notify();
+}
+
+export function useTheme(): Theme {
+  return useSyncExternalStore(subscribe, () => currentTheme);
+}
 
 const english = {
   controlPlane: "Control plane",
@@ -19,6 +98,14 @@ const english = {
   networkRules: "Network rules",
   audit: "Audit log",
   administrator: "Administrator",
+  languageLabel: "Language",
+  themeLabel: "Theme",
+  themeSystem: "System",
+  themeLight: "Light",
+  themeDark: "Dark",
+  summaryApps: "Registered apps",
+  summaryOnline: "Online",
+  summaryIssues: "Issues",
   checking: "Checking status",
   operational: "Operational",
   unavailable: "Unavailable",
@@ -101,6 +188,45 @@ const english = {
     "The application’s current state does not allow this operation.",
   requestFailed: "The request failed. Try again.",
   dockerUnavailable: "The Docker engine cannot be reached.",
+  catalogManaged:
+    "Use the deployment controls to modify or remove this catalog application.",
+  deploymentConflict:
+    "Another application or deployment already uses this name.",
+  deploymentBusy:
+    "Another operation is already in progress for this deployment.",
+  versionUnchanged: "Choose a different pinned version.",
+  composeUnavailable: "The local Docker CLI and Compose plugin are required.",
+  aiDuplicate: "An AI configuration already uses this name or identifier.",
+  aiTargetDenied: "The service address is outside the configured AI allowlist.",
+  providerBaseRequired: "This provider requires an explicit API base URL.",
+  providerInUse:
+    "Remove registered model routes before changing this provider’s type or API base.",
+  aiVaultDisabled: "Configure a persistent Nexus encryption key first.",
+  aiVaultInvalid: "The stored provider credential could not be decrypted.",
+  litellmDisabled: "Configure the private LiteLLM endpoint and admin key.",
+  litellmUnreachable: "LiteLLM could not be reached.",
+  litellmRejected: "LiteLLM rejected the request.",
+  comfyNotQueued: "Only queued runs can be canceled safely.",
+  comfyInUse: "Items referenced by saved workflow runs cannot be removed.",
+  comfyUnreachable: "The ComfyUI server could not be reached.",
+  comfyRejected: "ComfyUI rejected the request.",
+  networkDisabled:
+    "Enable the network Compose configuration and Docker access.",
+  networkRevisionConflict:
+    "The network configuration changed. Reload the active policy and retry.",
+  networkRecoveryPending:
+    "Recovery is pending. Restore the previous effective configuration first.",
+  networkUninitialized:
+    "Network configuration files are unavailable. Check volume permissions and retry.",
+  networkPolicyInvalid: "Network policy validation failed.",
+  networkEngineMissing:
+    "The authorized network engine container is not running.",
+  networkEngineRejected:
+    "The network engine rejected the candidate configuration.",
+  networkRolledBack:
+    "Apply failed and the previous configuration was restored.",
+  networkRecoveryFailed:
+    "Apply failed and automatic recovery is pending. Retry recovery once the engine is available.",
   fetching: "Working…",
 };
 
@@ -120,6 +246,14 @@ const chinese: Record<Copy, string> = {
   networkRules: "网络规则",
   audit: "审计日志",
   administrator: "管理员",
+  languageLabel: "语言",
+  themeLabel: "主题",
+  themeSystem: "跟随系统",
+  themeLight: "浅色",
+  themeDark: "深色",
+  summaryApps: "已注册应用",
+  summaryOnline: "在线运行",
+  summaryIssues: "异常 / 离线",
   checking: "正在检查状态",
   operational: "运行正常",
   unavailable: "暂不可用",
@@ -199,6 +333,33 @@ const chinese: Record<Copy, string> = {
   operationUnavailable: "当前应用状态无法执行此操作。",
   requestFailed: "请求失败，请重试。",
   dockerUnavailable: "无法连接 Docker 引擎。",
+  catalogManaged: "请前往部署页面修改或移除该目录应用。",
+  deploymentConflict: "已有其他应用或部署使用了该名称。",
+  deploymentBusy: "该部署当前已有操作正在进行，请稍后重试。",
+  versionUnchanged: "请选择与当前不同的固定版本。",
+  composeUnavailable: "需要本地 Docker CLI 与 Compose 插件。",
+  aiDuplicate: "已有其他 AI 配置使用了该名称或标识。",
+  aiTargetDenied: "该服务地址不在当前配置的 AI 允许列表中。",
+  providerBaseRequired: "此类服务商必须填写明确的 API 基础地址。",
+  providerInUse: "修改此服务商的类型或基础地址前，请先移除已绑定的模型路由。",
+  aiVaultDisabled: "请先配置持久化的 Nexus 加密密钥。",
+  aiVaultInvalid: "无法解密已保存的服务商凭据，请核对加密密钥。",
+  litellmDisabled: "请先配置内部 LiteLLM 地址与管理员密钥。",
+  litellmUnreachable: "无法连接到 LiteLLM 服务。",
+  litellmRejected: "LiteLLM 拒绝了该请求。",
+  comfyNotQueued: "仅处于排队状态的工作流可安全取消。",
+  comfyInUse: "已被历史运行记录引用的条目无法删除。",
+  comfyUnreachable: "无法连接到 ComfyUI 服务。",
+  comfyRejected: "ComfyUI 拒绝了该请求。",
+  networkDisabled: "请先启用网络管理 Compose 配置与 Docker 访问。",
+  networkRevisionConflict: "网络配置版本已变更，请刷新当前生效策略后重试。",
+  networkRecoveryPending: "当前有待完成的恢复操作，请先恢复上一份有效配置。",
+  networkUninitialized: "网络配置文件不可用，请检查卷权限后重试。",
+  networkPolicyInvalid: "网络策略校验未通过。",
+  networkEngineMissing: "已授权的网络引擎容器未在运行。",
+  networkEngineRejected: "网络引擎拒绝了候选配置。",
+  networkRolledBack: "应用配置失败，已自动回滚至上一份有效配置。",
+  networkRecoveryFailed: "应用失败且自动恢复挂起，请在网络引擎可用后重试恢复。",
   fetching: "正在处理…",
 };
 
@@ -215,18 +376,62 @@ const errors: Partial<Record<string, Copy>> = {
   operation_unavailable: "operationUnavailable",
   docker_disabled: "dockerDisabled",
   docker_unreachable: "dockerUnavailable",
+  catalog_managed: "catalogManaged",
+  deployment_conflict: "deploymentConflict",
+  deployment_busy: "deploymentBusy",
+  version_unchanged: "versionUnchanged",
+  compose_unavailable: "composeUnavailable",
+  ai_duplicate: "aiDuplicate",
+  ai_target_not_allowed: "aiTargetDenied",
+  provider_base_required: "providerBaseRequired",
+  provider_in_use: "providerInUse",
+  ai_vault_disabled: "aiVaultDisabled",
+  ai_vault_invalid: "aiVaultInvalid",
+  litellm_disabled: "litellmDisabled",
+  litellm_unreachable: "litellmUnreachable",
+  litellm_rejected: "litellmRejected",
+  comfy_not_queued: "comfyNotQueued",
+  comfy_in_use: "comfyInUse",
+  comfy_unreachable: "comfyUnreachable",
+  comfy_rejected: "comfyRejected",
+  network_disabled: "networkDisabled",
+  network_revision_conflict: "networkRevisionConflict",
+  network_recovery_pending: "networkRecoveryPending",
+  network_uninitialized: "networkUninitialized",
+  network_policy_invalid: "networkPolicyInvalid",
+  network_engine_missing: "networkEngineMissing",
+  network_engine_rejected: "networkEngineRejected",
+  network_rolled_back: "networkRolledBack",
+  network_recovery_failed: "networkRecoveryFailed",
 };
+
+const detailCodes = new Set([
+  "litellm_rejected",
+  "comfy_rejected",
+  "network_policy_invalid",
+  "network_engine_missing",
+  "network_engine_rejected",
+  "network_rolled_back",
+  "network_upstream_unreachable",
+  "network_proxy_unreachable",
+]);
 
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {
     const key = errors[error.code];
+    if (detailCodes.has(error.code) && error.message) {
+      if (language === "zh-CN" && key) return `${t(key)}（${error.message}）`;
+      return error.message;
+    }
     if (key) return t(key);
-    if (language === "en" && error.message) return error.message;
+    if (error.message) return error.message;
   }
   return t("requestFailed");
 }
 
-export const displayTime = new Intl.DateTimeFormat(language, {
-  dateStyle: "short",
-  timeStyle: "medium",
-});
+export function formatDateTime(value: string): string {
+  return new Intl.DateTimeFormat(language, {
+    dateStyle: "short",
+    timeStyle: "medium",
+  }).format(new Date(value));
+}

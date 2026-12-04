@@ -159,6 +159,29 @@ def add_instance(
         return InstanceView.model_validate(instance)
 
 
+@router.delete(
+    "/instances/{identity}",
+    operation_id="deleteComfyInstance",
+    status_code=204,
+    dependencies=WRITE,
+)
+def remove_instance(identity: UUID, request: Request, admin: Admin) -> Response:
+    with Session(request.app.state.engine) as db:
+        instance = find_instance(db, identity)
+        if db.scalar(
+            select(ComfyRun.id).where(ComfyRun.instance_id == instance.id).limit(1)
+        ):
+            raise ApiProblem(
+                409,
+                "comfy_in_use",
+                "Instances referenced by saved workflow runs cannot be removed.",
+            )
+        db.add(audit_event(admin.username, "ai.comfy.instance.delete", instance.name))
+        db.delete(instance)
+        commit(db)
+    return Response(status_code=204)
+
+
 @router.get("/instances/{identity}/models", operation_id="listComfyModels")
 def list_instance_models(
     identity: UUID,
@@ -198,6 +221,33 @@ def save_workflow(
         db.add(audit_event(admin.username, "ai.comfy.workflow", row.name))
         commit(db)
         return WorkflowView.model_validate(row)
+
+
+@router.delete(
+    "/workflows/{identity}",
+    operation_id="deleteComfyWorkflow",
+    status_code=204,
+    dependencies=WRITE,
+)
+def remove_workflow(identity: UUID, request: Request, admin: Admin) -> Response:
+    with Session(request.app.state.engine) as db:
+        workflow = db.get(ComfyWorkflow, str(identity))
+        if workflow is None:
+            raise ApiProblem(
+                404, "comfy_workflow_missing", "The workflow does not exist."
+            )
+        if db.scalar(
+            select(ComfyRun.id).where(ComfyRun.workflow_id == workflow.id).limit(1)
+        ):
+            raise ApiProblem(
+                409,
+                "comfy_in_use",
+                "Workflows referenced by saved runs cannot be removed.",
+            )
+        db.add(audit_event(admin.username, "ai.comfy.workflow.delete", workflow.name))
+        db.delete(workflow)
+        commit(db)
+    return Response(status_code=204)
 
 
 @router.get("/runs", operation_id="listComfyRuns")

@@ -24,7 +24,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --canvas: #101917;
     --surface: #17221f;
     --rail: #131e1b;
@@ -42,6 +43,30 @@
     --warn: #ffd59b;
     --warn-bg: #473521;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #101917;
+  --surface: #17221f;
+  --rail: #131e1b;
+  --line: #344740;
+  --text: #e5f0ec;
+  --muted: #a5bcb4;
+  --accent: #88dec0;
+  --accent-fill: #87dfc0;
+  --on-accent: #14271e;
+  --selected: #253b33;
+  --good: #9de8c3;
+  --good-bg: #254333;
+  --bad: #ffc1c6;
+  --bad-bg: #492a31;
+  --warn: #ffd59b;
+  --warn-bg: #473521;
 }
 
 body {
@@ -746,4 +771,32 @@ pre {
   padding: 0.75rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.sidebar-prefs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.sidebar-prefs select {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  padding: 0.35rem 0.45rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+@media (max-width: 680px) {
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
 }

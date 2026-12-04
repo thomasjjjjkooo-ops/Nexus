@@ -235,21 +235,102 @@ def ensure_provider_unused(db: Session, item: AiProvider) -> None:
         )
 
 
+def build_model_parameters(
+    kind: str,
+    api_base: str | None,
+    upstream_name: str,
+    credential: str | None,
+    request: Request,
+) -> dict:
+    parameters = {"model": f"{PROVIDER_PREFIX.get(kind, kind)}/{upstream_name}"}
+    if api_base:
+        if api_base not in request.app.state.settings.ai_targets:
+            raise ApiProblem(
+                403,
+                "ai_target_not_allowed",
+                "The provider base is outside the current AI allowlist.",
+            )
+        parameters["api_base"] = api_base
+    if credential:
+        parameters["api_key"] = credential
+    elif kind == "openai_compatible":
+        parameters["api_key"] = "local-provider"
+    return parameters
+
+
 @admin_router.put(
     "/providers/{identity}", operation_id="updateAiProvider", dependencies=WRITE
 )
 def edit_provider(
     identity: UUID, payload: ProviderInput, request: Request, admin: Admin
 ) -> ProviderView:
+    broker = request.app.state.litellm
     with (
         request.app.state.ai_registry_lock,
         Session(request.app.state.engine, expire_on_commit=False) as db,
     ):
         item = find_provider(db, identity)
-        ensure_provider_unused(db, item)
-        update_provider_values(item, payload, request)
-        db.add(audit_event(admin.username, "ai.provider.update", item.name))
-        commit(db)
+        bound = list(
+            db.scalars(
+                select(AiModel)
+                .where(AiModel.provider_id == item.id)
+                .order_by(AiModel.name)
+            )
+        )
+        if not bound:
+            update_provider_values(item, payload, request)
+            db.add(audit_event(admin.username, "ai.provider.update", item.name))
+            commit(db)
+            return provider_view(item)
+
+        normalized_base = (
+            allowed_base(request, payload.api_base) if payload.api_base else None
+        )
+        if payload.kind != item.kind or normalized_base != item.api_base:
+            raise ApiProblem(
+                409,
+                "provider_in_use",
+                "Remove the registered model routes before changing this provider's type or API base.",
+            )
+        rotating_key = "api_key" in payload.model_fields_set
+        if not rotating_key:
+            item.name = payload.name
+            db.add(audit_event(admin.username, "ai.provider.update", item.name))
+            commit(db)
+            return provider_view(item)
+
+        raw_key = payload.api_key.get_secret_value() if payload.api_key else None
+        sealed = request.app.state.ai_vault.seal(raw_key)
+        replacements: list[tuple[AiModel, str, str]] = []
+        try:
+            for model in bound:
+                params = build_model_parameters(
+                    item.kind, item.api_base, model.upstream_name, raw_key, request
+                )
+                new_remote_id = broker.register(model.name, str(uuid4()), params)
+                replacements.append((model, model.remote_id, new_remote_id))
+            item.name = payload.name
+            item.credential = sealed
+            for model, _, new_remote_id in replacements:
+                model.remote_id = new_remote_id
+            db.add(audit_event(admin.username, "ai.provider.rotate_key", item.name))
+            commit(db)
+        except (ApiProblem, SQLAlchemyError):
+            for _, _, new_remote_id in replacements:
+                try:
+                    broker.remove(new_remote_id)
+                except ApiProblem:
+                    logger.warning(
+                        "A rotated model route could not be rolled back in LiteLLM."
+                    )
+            raise
+        for _, old_remote_id, _ in replacements:
+            try:
+                broker.remove(old_remote_id)
+            except ApiProblem:
+                logger.warning(
+                    "An outdated model route could not be removed after key rotation."
+                )
         return provider_view(item)
 
 
@@ -291,22 +372,14 @@ def add_model(payload: ModelInput, request: Request, admin: Admin) -> ModelView:
                 raise ApiProblem(
                     409, "ai_duplicate", "A model already uses this alias."
                 )
-            parameters = {
-                "model": f"{PROVIDER_PREFIX.get(provider.kind, provider.kind)}/{payload.upstream_name}"
-            }
-            if provider.api_base:
-                if provider.api_base not in request.app.state.settings.ai_targets:
-                    raise ApiProblem(
-                        403,
-                        "ai_target_not_allowed",
-                        "The provider base is outside the current AI allowlist.",
-                    )
-                parameters["api_base"] = provider.api_base
             credential = request.app.state.ai_vault.open(provider.credential)
-            if credential:
-                parameters["api_key"] = credential
-            elif provider.kind == "openai_compatible":
-                parameters["api_key"] = "local-provider"
+            parameters = build_model_parameters(
+                provider.kind,
+                provider.api_base,
+                payload.upstream_name,
+                credential,
+                request,
+            )
         identity = str(uuid4())
         remote_id = broker.register(payload.name, identity, parameters)
         try:
@@ -368,7 +441,16 @@ def tokens(usage: object) -> tuple[int | None, int | None]:
 )
 def test_model(identity: UUID, request: Request, _admin: Admin) -> TestResult:
     with Session(request.app.state.engine) as db:
-        alias = find_model(db, identity).name
+        model = find_model(db, identity)
+        provider = find_provider(db, UUID(model.provider_id))
+        alias = model.name
+        api_base = provider.api_base
+    if api_base and api_base not in request.app.state.settings.ai_targets:
+        raise ApiProblem(
+            403,
+            "ai_target_not_allowed",
+            "The provider base is outside the current AI allowlist.",
+        )
     started = monotonic()
     result = request.app.state.litellm.call(
         "/v1/chat/completions",

@@ -152,7 +152,23 @@ class NetworkManager:
 
     def plan(self, revision, policy):
         self.check_policy(policy)
-        before = {kind: self.services.path(kind).read_text() for kind in ENGINES}
+        if any(not self.services.path(kind).exists() for kind in ENGINES):
+            try:
+                self.initialize()
+            except OSError as error:
+                raise ApiProblem(
+                    503,
+                    "network_uninitialized",
+                    "Network configuration files could not be initialized. Check volume permissions and retry.",
+                ) from error
+        try:
+            before = {kind: self.services.path(kind).read_text() for kind in ENGINES}
+        except OSError as error:
+            raise ApiProblem(
+                503,
+                "network_uninitialized",
+                "Active network configuration files are unavailable. Check volume permissions and retry.",
+            ) from error
         live = self.compile(policy)
         changed = {
             kind: candidate

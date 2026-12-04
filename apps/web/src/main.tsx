@@ -11,12 +11,11 @@ import { createRoot } from "react-dom/client";
 import { api, ApiError, getAccount } from "./api";
 import type { Account } from "./api";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
-import { language, t } from "./copy";
+import { t, useLanguage, useTheme } from "./copy";
 import { Dashboard } from "./dashboard";
 import { fetchHealth } from "./health";
 import "./styles.css";
 
-document.documentElement.lang = language;
 const accountKey = ["account"];
 
 const client = new QueryClient({
@@ -152,6 +151,8 @@ function Login({
 }
 
 function App() {
+  useLanguage();
+  useTheme();
   const account = useQuery({
     queryKey: accountKey,
     queryFn: ({ signal }) => getAccount(signal),

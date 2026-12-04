@@ -130,7 +130,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Nexus API", version=__version__, lifespan=lifespan)
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=["127.0.0.1", "localhost", "api"],
+        allowed_hosts=list(settings.allowed_hosts),
         www_redirect=False,
     )
 

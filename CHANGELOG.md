@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- 修复中文界面丢失 Phase 2–4 详细 API 错误反馈的问题，补充完整错误码翻译并保留服务端详细错误说明。
+- 支持已绑定模型的 AI 服务商原地密钥轮换（先注册后清理零停机同步 LiteLLM），并在模型连接测试中复核当前 AI 地址白名单。
+- 支持通过 `NEXUS_ALLOWED_HOSTS` 扩展 `TrustedHostMiddleware` 受信主机，以兼容 Caddy 自定义域名反代。
+- 修复目录部署入队未立即唤醒后台工作线程以及网络配置文件缺失导致 500 的边界异常；新增 ComfyUI 实例与工作流删除入口。
+- 前端新增 URL 路径同步（支持刷新保持页面与浏览器前进/后退）、总览应用状态摘要卡，以及手动语言（English / 简体中文）与主题（跟随系统 / 浅色 / 深色）切换。
+- 扩充单元、集成与 Playwright E2E 测试，覆盖网络管理 API、登录与网关限流（429）、ComfyUI WebSocket 票据安全与实例/工作流管理，以及 Phase 3–4 控制台页面回归。
+- 补全 `.env.example` 与 `README.md` 中的 Phase 3–4 配置说明，并移除 Compose 验收脚本中不兼容 Compose v2 的 `--quiet-build` 参数。
+
 - 添加 Caddy 域名、路径、TLS 与 CIDR 访问控制，以及 Mihomo 和 sing-box 的应用出站分配。
 - 支持网络配置差异、原生组件校验、加载后探测与失败回滚。
 
