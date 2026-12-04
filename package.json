@@ -1,0 +1,33 @@
+{
+  "name": "nexus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/web"
+  ],
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace @nexus/web --",
+    "build": "npm run build --workspace @nexus/web",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test:e2e": "playwright test",
+    "contracts:generate": "uv run --locked --directory apps/server python -m nexus_server.export_openapi > packages/contracts/openapi.json && openapi-typescript packages/contracts/openapi.json -o packages/contracts/api.d.ts && prettier --write packages/contracts/openapi.json packages/contracts/api.d.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.10.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

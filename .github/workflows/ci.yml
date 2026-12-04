@@ -1,0 +1,56 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.6"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: uv sync --locked --directory apps/server
+      - run: npm ci
+      - run: uv run --locked --directory apps/server ruff check . ../../tests
+      - run: uv run --locked --directory apps/server ruff format --check . ../../tests
+      - run: uv run --locked --directory apps/server pytest
+      - run: npm run contracts:generate
+      - run: git diff --exit-code -- packages/contracts
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose config --quiet
+      - run: docker compose up --build --wait --wait-timeout 90
+      - name: Check the API and web proxy
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/health | jq -e '.status == "ok" and .database == "ready"'
+          curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/health | jq -e '.status == "ok" and .database == "ready"'
+      - if: failure()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down

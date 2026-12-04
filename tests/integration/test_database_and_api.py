@@ -1,0 +1,84 @@
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect, text
+
+from nexus_server.config import Settings
+from nexus_server.db import build_engine
+from nexus_server.main import create_app
+
+SERVER_DIR = Path(__file__).resolve().parents[2] / "apps" / "server"
+
+
+@pytest.fixture
+def database(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+    monkeypatch.setenv("NEXUS_DATABASE_URL", url)
+    return url, Config(str(SERVER_DIR / "alembic.ini"))
+
+
+def test_migration_upgrade_repeat_downgrade_and_restore(database):
+    url, config = database
+    command.upgrade(config, "head")
+    command.upgrade(config, "head")
+    command.check(config)
+    engine = build_engine(url)
+    try:
+        with engine.connect() as connection:
+            assert set(connection.scalars(text("SELECT name FROM roles"))) == {
+                "administrator",
+                "developer",
+                "operator",
+                "viewer",
+            }
+        command.downgrade(config, "base")
+        assert "roles" not in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "roles" in inspect(engine).get_table_names()
+    finally:
+        engine.dispose()
+
+
+def test_health_reflects_database_readiness(database):
+    url, config = database
+    with TestClient(create_app(Settings(url)), base_url="http://127.0.0.1") as client:
+        unready = client.get("/api/v1/health")
+        assert unready.status_code == 503
+        assert unready.headers["cache-control"] == "no-store"
+        assert unready.json() == {
+            "error": {
+                "code": "database_unavailable",
+                "message": "The database is unavailable or requires migration.",
+            }
+        }
+
+        command.upgrade(config, "head")
+        ready = client.get("/api/v1/health")
+        assert ready.status_code == 200
+        assert ready.headers["cache-control"] == "no-store"
+        assert ready.json() == {"status": "ok", "database": "ready"}
+
+
+def test_api_error_contract_and_host_boundary(database):
+    url, _ = database
+    with TestClient(create_app(Settings(url)), base_url="http://localhost") as client:
+        missing = client.get("/api/v1/missing")
+        assert missing.status_code == 404
+        assert missing.json() == {"error": {"code": "http_404", "message": "Not Found"}}
+        assert (
+            client.get(
+                "/api/v1/health", headers={"host": "outside.example"}
+            ).status_code
+            == 400
+        )
+        preflight = client.options(
+            "/api/v1/health",
+            headers={
+                "origin": "https://outside.example",
+                "access-control-request-method": "GET",
+            },
+        )
+        assert "access-control-allow-origin" not in preflight.headers
