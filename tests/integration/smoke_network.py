@@ -188,7 +188,6 @@ def run(directory):
         compose(
             "up",
             "--build",
-            "--quiet-build",
             "--wait",
             "--wait-timeout",
             "150",

@@ -70,7 +70,7 @@ def main() -> None:
 
     try:
         compose("config", "--quiet")
-        compose("up", "--build", "--wait", "--wait-timeout", "90", "--quiet-build")
+        compose("up", "--build", "--wait", "--wait-timeout", "90")
         address = compose("port", "web", "5173", capture=True).stdout.strip()
         opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
 

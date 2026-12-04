@@ -110,7 +110,7 @@ def run_smoke(directory: Path) -> None:
         ).splitlines()
 
     try:
-        compose("up", "--build", "--quiet-build", "--wait", "--wait-timeout", "90")
+        compose("up", "--build", "--wait", "--wait-timeout", "90")
         address = compose("port", "web", "5173", capture=True).strip()
         opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
 

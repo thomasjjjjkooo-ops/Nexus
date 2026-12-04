@@ -191,7 +191,6 @@ def smoke(directory: Path, model_file: Path) -> dict:
         compose(
             "up",
             "--build",
-            "--quiet-build",
             "--wait",
             "--wait-timeout",
             "180",
