@@ -23,6 +23,7 @@ import {
 } from "./copy";
 import type { Language, Theme } from "./copy";
 import { Network } from "./network";
+import { Nodes } from "./nodes";
 import { Workflows } from "./workflows";
 
 type View =
@@ -33,6 +34,7 @@ type View =
   | "aiGateway"
   | "workflows"
   | "networkRules"
+  | "nodes"
   | "audit";
 const views: View[] = [
   "overview",
@@ -42,6 +44,7 @@ const views: View[] = [
   "aiGateway",
   "workflows",
   "networkRules",
+  "nodes",
   "audit",
 ];
 const viewPaths: Record<View, string> = {
@@ -52,6 +55,7 @@ const viewPaths: Record<View, string> = {
   aiGateway: "/ai-gateway",
   workflows: "/workflows",
   networkRules: "/network",
+  nodes: "/nodes",
   audit: "/audit",
 };
 
@@ -398,6 +402,7 @@ export function Dashboard({
         {view === "aiGateway" && <AiGateway />}
         {view === "workflows" && <Workflows />}
         {view === "networkRules" && <Network />}
+        {view === "nodes" && <Nodes />}
         {view === "audit" && (
           <>
             {audit.isPending && (

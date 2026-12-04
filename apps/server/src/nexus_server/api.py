@@ -13,6 +13,7 @@ from nexus_server.db import (
     ComfyRun,
     DeploymentOperation,
     NetworkConfiguration,
+    RemoteNode,
     User,
 )
 from nexus_server.problem import NO_CACHE, ErrorResponse, error_response
@@ -46,6 +47,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(AiModel.id).limit(1)).close()
             connection.execute(select(ComfyRun.id).limit(1)).close()
             connection.execute(select(NetworkConfiguration.id).limit(1)).close()
+            connection.execute(select(RemoteNode.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

@@ -797,6 +797,111 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/nodes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Nodes */
+    get: operations["listNodes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/nodes/invitations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Invitations */
+    get: operations["listNodeInvitations"];
+    put?: never;
+    /** Invite */
+    post: operations["issueNodeInvitation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/nodes/invitations/{identity}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revoke Invitation */
+    delete: operations["revokeNodeInvitation"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/nodes/{identity}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Edit Node */
+    put: operations["editNodeMetadata"];
+    post?: never;
+    /** Revoke Node */
+    delete: operations["revokeNode"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/nodes/{identity}/operations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Operations */
+    get: operations["listNodeOperations"];
+    put?: never;
+    /** Queue */
+    post: operations["queueNodeOperation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/nodes/{identity}/operations/{operation}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Operation Detail */
+    get: operations["getNodeOperation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -811,6 +916,35 @@ export interface components {
        * @constant
        */
       role: "administrator";
+    };
+    /** AgentReport */
+    AgentReport: {
+      /** Hostname */
+      hostname: string;
+      /**
+       * Os
+       * @enum {string}
+       */
+      os: "linux" | "darwin" | "windows";
+      /**
+       * Arch
+       * @enum {string}
+       */
+      arch: "amd64" | "arm64";
+      /** Version */
+      version: string;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: "host" | "container";
+      /** Addresses */
+      addresses?: string[];
+      resources: components["schemas"]["Resources"];
+      /** Capabilities */
+      capabilities?: ("inventory" | "logs" | "lifecycle")[];
+      /** Containers */
+      containers?: components["schemas"]["NodeContainer"][];
     };
     /** ApplicationInput */
     ApplicationInput: {
@@ -963,6 +1097,16 @@ export interface components {
       path: string;
       /** Owner */
       owner?: string | null;
+    };
+    /** CommandInput */
+    CommandInput: {
+      /** Container Id */
+      container_id: string;
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "start" | "stop" | "restart" | "logs";
     };
     /** ConfigDiff */
     ConfigDiff: {
@@ -1200,6 +1344,51 @@ export interface components {
       /** Base Url */
       base_url: string;
     };
+    /** InvitationView */
+    InvitationView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Grants */
+      grants: ("inventory" | "logs" | "lifecycle")[];
+      /** Expires At */
+      expires_at: number;
+      /** Used At */
+      used_at: number | null;
+      /** Revoked At */
+      revoked_at: number | null;
+    };
+    /** InviteInput */
+    InviteInput: {
+      /** Name */
+      name: string;
+      /** Grants */
+      grants?: ("inventory" | "logs" | "lifecycle")[];
+    };
+    /** IssuedInvitation */
+    IssuedInvitation: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Grants */
+      grants: ("inventory" | "logs" | "lifecycle")[];
+      /** Expires At */
+      expires_at: number;
+      /** Used At */
+      used_at: number | null;
+      /** Revoked At */
+      revoked_at: number | null;
+      /** Token */
+      token: string;
+    };
     /** IssuedKey */
     IssuedKey: {
       /**
@@ -1243,6 +1432,15 @@ export interface components {
       username: string;
       /** Password */
       password: string;
+    };
+    /** Metadata */
+    Metadata: {
+      /** Name */
+      name: string;
+      /** Group Name */
+      group_name?: string | null;
+      /** Tags */
+      tags?: string[];
     };
     /** ModelInput */
     ModelInput: {
@@ -1307,6 +1505,92 @@ export interface components {
       /** Name */
       name: string;
     };
+    /** NodeContainer */
+    NodeContainer: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Image */
+      image: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state:
+        | "created"
+        | "running"
+        | "paused"
+        | "restarting"
+        | "exited"
+        | "dead"
+        | "removing"
+        | "unknown";
+    };
+    /** NodeView */
+    NodeView: {
+      /** Name */
+      name: string;
+      /** Group Name */
+      group_name?: string | null;
+      /** Tags */
+      tags?: string[];
+      /** Id */
+      id: string;
+      /** Grants */
+      grants: ("inventory" | "logs" | "lifecycle")[];
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "online" | "offline" | "revoked";
+      report: components["schemas"]["AgentReport"] | null;
+      /** Registered At */
+      registered_at: number;
+      /** Last Seen */
+      last_seen: number | null;
+    };
+    /** OperationDetail */
+    OperationDetail: {
+      /** Container Id */
+      container_id: string;
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "start" | "stop" | "restart" | "logs";
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state:
+        | "queued"
+        | "dispatched"
+        | "succeeded"
+        | "failed"
+        | "expired"
+        | "unknown";
+      /** Created At */
+      created_at: number;
+      /** Error */
+      error:
+        | (
+            | "docker_denied"
+            | "docker_unavailable"
+            | "docker_rejected"
+            | "command_expired"
+          )
+        | null;
+      /** Log Text */
+      log_text: string | null;
+      /** Truncated */
+      truncated: boolean;
+    };
     /** OperationStatus */
     OperationStatus: {
       /**
@@ -1331,6 +1615,43 @@ export interface components {
       updated_at: number;
       /** Error */
       error: string | null;
+    };
+    /** OperationView */
+    OperationView: {
+      /** Container Id */
+      container_id: string;
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "start" | "stop" | "restart" | "logs";
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state:
+        | "queued"
+        | "dispatched"
+        | "succeeded"
+        | "failed"
+        | "expired"
+        | "unknown";
+      /** Created At */
+      created_at: number;
+      /** Error */
+      error:
+        | (
+            | "docker_denied"
+            | "docker_unavailable"
+            | "docker_rejected"
+            | "command_expired"
+          )
+        | null;
     };
     /** Policy */
     Policy: {
@@ -1471,6 +1792,13 @@ export interface components {
        */
       web_ui: boolean;
     };
+    /** RegistryView */
+    RegistryView: {
+      /** Enabled */
+      enabled: boolean;
+      /** Nodes */
+      nodes: components["schemas"]["NodeView"][];
+    };
     /** RemoveDeployment */
     RemoveDeployment: {
       /**
@@ -1492,6 +1820,21 @@ export interface components {
        * @default false
        */
       gpu: boolean;
+    };
+    /** Resources */
+    Resources: {
+      /** Cpu Count */
+      cpu_count: number;
+      /** Cpu Percent */
+      cpu_percent?: number | null;
+      /** Memory Total */
+      memory_total?: number | null;
+      /** Memory Used */
+      memory_used?: number | null;
+      /** Disk Total */
+      disk_total?: number | null;
+      /** Disk Used */
+      disk_used?: number | null;
     };
     /** RunTicket */
     RunTicket: {
@@ -4913,6 +5256,442 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ConnectionTest"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  listNodes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RegistryView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listNodeInvitations: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvitationView"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  issueNodeInvitation: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InviteInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IssuedInvitation"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revokeNodeInvitation: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  editNodeMetadata: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Metadata"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NodeView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revokeNode: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  listNodeOperations: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OperationView"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  queueNodeOperation: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CommandInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OperationView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  getNodeOperation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity: string;
+        operation: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OperationDetail"];
         };
       };
       /** @description Authentication required */

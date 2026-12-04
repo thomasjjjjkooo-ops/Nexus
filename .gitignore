@@ -14,3 +14,7 @@ node_modules/
 dist/
 playwright-report/
 test-results/
+.node-tls/
+.nexus-agent/
+/nexus-agent
+/nexus-agent.exe

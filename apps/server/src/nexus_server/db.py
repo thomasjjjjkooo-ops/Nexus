@@ -198,3 +198,58 @@ class NetworkConfiguration(Base):
     policy: Mapped[dict] = mapped_column(JSON)
     pending: Mapped[bool] = mapped_column(Boolean)
     result: Mapped[str] = mapped_column(String(32))
+
+
+class RemoteNode(Base):
+    __tablename__ = "remote_nodes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    public_key: Mapped[str] = mapped_column(String(43), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    group_name: Mapped[str | None] = mapped_column(String(80))
+    tags: Mapped[list[str]] = mapped_column(JSON)
+    grants: Mapped[list[str]] = mapped_column(JSON)
+    report: Mapped[dict | None] = mapped_column(JSON)
+    registered_at: Mapped[int] = mapped_column(BigInteger)
+    last_seen: Mapped[int | None] = mapped_column(BigInteger)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class NodeInvitation(Base):
+    __tablename__ = "node_invitations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    grants: Mapped[list[str]] = mapped_column(JSON)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    used_at: Mapped[int | None] = mapped_column(BigInteger)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class NodeNonce(Base):
+    __tablename__ = "node_nonces"
+
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("remote_nodes.id"), primary_key=True
+    )
+    nonce: Mapped[str] = mapped_column(String(22), primary_key=True)
+    expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
+
+
+class NodeOperation(Base):
+    __tablename__ = "node_operations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    node_id: Mapped[str] = mapped_column(ForeignKey("remote_nodes.id"), index=True)
+    container_id: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(12))
+    state: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    dispatched_at: Mapped[int | None] = mapped_column(BigInteger)
+    finished_at: Mapped[int | None] = mapped_column(BigInteger)
+    error: Mapped[str | None] = mapped_column(String(32))
+    log_text: Mapped[str | None] = mapped_column(Text)
+    truncated: Mapped[bool] = mapped_column(Boolean)

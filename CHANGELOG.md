@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 添加 Go Node Agent、独立 TLS 网关、一次性邀请与按节点签名的心跳。
+- 新增节点监控、分组标签、Docker 容器远程启停与日志，以及离线恢复。
+
 - 修复中文界面丢失 Phase 2–4 详细 API 错误反馈的问题，补充完整错误码翻译并保留服务端详细错误说明。
 - 支持已绑定模型的 AI 服务商原地密钥轮换（先注册后清理零停机同步 LiteLLM），并在模型连接测试中复核当前 AI 地址白名单。
 - 支持通过 `NEXUS_ALLOWED_HOSTS` 扩展 `TrustedHostMiddleware` 受信主机，以兼容 Caddy 自定义域名反代。

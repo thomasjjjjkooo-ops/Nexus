@@ -1,0 +1,42 @@
+services:
+  api:
+    environment:
+      NEXUS_NODES_ENABLED: "1"
+  node-gateway:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    command:
+      - uvicorn
+      - nexus_server.agent_gateway:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8443"
+      - --ssl-certfile
+      - /run/secrets/node-cert
+      - --ssl-keyfile
+      - /run/secrets/node-key
+      - --no-proxy-headers
+      - --no-access-log
+      - --limit-concurrency
+      - "96"
+    environment:
+      NEXUS_DATABASE_URL: sqlite:////data/nexus.db
+    secrets:
+      - node-cert
+      - node-key
+    ports:
+      - "${NEXUS_NODE_BIND:-127.0.0.1}:${NEXUS_NODE_PORT:-8444}:8443"
+    volumes:
+      - nexus-data:/data
+    depends_on:
+      api: { condition: service_healthy }
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+secrets:
+  node-cert:
+    file: ${NEXUS_NODE_TLS_CERT:?Set NEXUS_NODE_TLS_CERT to the certificate PEM path}
+  node-key:
+    file: ${NEXUS_NODE_TLS_KEY:?Set NEXUS_NODE_TLS_KEY to the private key PEM path}

@@ -1,6 +1,6 @@
 # Nexus
 
-Nexus 是个人 AI 基础设施的控制平面。单机控制台提供身份验证、资源监控、应用目录、容器管理、共享 AI 模型网关、ComfyUI 工作流与网络入站/出站规则管理。
+Nexus 是个人 AI 基础设施的控制平面，提供本机与远程节点监控、应用目录、容器管理、共享模型网关、ComfyUI 工作流及网络入站和出站管理。
 
 ## 使用 Docker Compose
 
@@ -51,6 +51,10 @@ Docker Desktop 使用默认的挂载路径与组。Linux 上如果 socket 的路
 ### 启用网络管理
 
 组合 `compose.network.yaml` 与 Docker 管理配置，使用 **网络规则** 创建 Caddy 域名和访问控制规则、检查 TLS 状态，或管理应用的 Mihomo 与 sing-box 出站。 [部署和验收指南](docs/deployment/network-management.md)
+
+### 启用跨设备节点
+
+组合 `compose.nodes.yaml` 启动专用 HTTPS 网关。通过 **节点** 页面签发邀请码、查看 Linux、Windows 和 macOS Agent 的心跳和资源指标，并管理节点明确授权的 Docker 容器。 [部署与复验指南](docs/deployment/distributed-nodes.md)
 
 ## 原生开发
 

@@ -43,6 +43,7 @@ class Settings:
     litellm_key: str | None = field(default=None, repr=False)
     ai_encryption_key: str | None = field(default=None, repr=False)
     allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
+    nodes_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -89,4 +90,5 @@ class Settings:
             litellm_key=secret("NEXUS_LITELLM_KEY"),
             ai_encryption_key=secret("NEXUS_AI_ENCRYPTION_KEY"),
             allowed_hosts=allowed_hosts,
+            nodes_enabled=os.environ.get("NEXUS_NODES_ENABLED") == "1",
         )

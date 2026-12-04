@@ -96,6 +96,7 @@ const english = {
   aiGateway: "Model gateway",
   workflows: "Workflows",
   networkRules: "Network rules",
+  nodes: "Nodes",
   audit: "Audit log",
   administrator: "Administrator",
   languageLabel: "Language",
@@ -227,6 +228,14 @@ const english = {
     "Apply failed and the previous configuration was restored.",
   networkRecoveryFailed:
     "Apply failed and automatic recovery is pending. Retry recovery once the engine is available.",
+  nodesDisabled: "Enable the HTTPS node gateway before enrolling nodes.",
+  nodeMissing: "The registered node was not found.",
+  nodeOffline: "The node is offline or its identity was revoked.",
+  nodeBusy: "Wait for the node's current operation to finish.",
+  nodeForbidden:
+    "This action or container is outside the node's granted capabilities.",
+  nodeOperationMissing: "The node operation was not found.",
+  nodeInviteUnavailable: "This invitation can no longer be revoked.",
   fetching: "Working…",
 };
 
@@ -244,6 +253,7 @@ const chinese: Record<Copy, string> = {
   aiGateway: "模型网关",
   workflows: "工作流",
   networkRules: "网络规则",
+  nodes: "节点",
   audit: "审计日志",
   administrator: "管理员",
   languageLabel: "语言",
@@ -360,6 +370,13 @@ const chinese: Record<Copy, string> = {
   networkEngineRejected: "网络引擎拒绝了候选配置。",
   networkRolledBack: "应用配置失败，已自动回滚至上一份有效配置。",
   networkRecoveryFailed: "应用失败且自动恢复挂起，请在网络引擎可用后重试恢复。",
+  nodesDisabled: "请先启用 HTTPS 节点网关。",
+  nodeMissing: "找不到此注册节点。",
+  nodeOffline: "节点已离线或身份已撤销。",
+  nodeBusy: "请等待此节点的当前操作完成。",
+  nodeForbidden: "此操作或容器不在节点的授权范围内。",
+  nodeOperationMissing: "找不到此节点操作。",
+  nodeInviteUnavailable: "此邀请码已无法撤销。",
   fetching: "正在处理…",
 };
 
@@ -403,6 +420,13 @@ const errors: Partial<Record<string, Copy>> = {
   network_engine_rejected: "networkEngineRejected",
   network_rolled_back: "networkRolledBack",
   network_recovery_failed: "networkRecoveryFailed",
+  nodes_disabled: "nodesDisabled",
+  node_missing: "nodeMissing",
+  node_offline: "nodeOffline",
+  node_busy: "nodeBusy",
+  node_operation_forbidden: "nodeForbidden",
+  node_operation_missing: "nodeOperationMissing",
+  node_invitation_unavailable: "nodeInviteUnavailable",
 };
 
 const detailCodes = new Set([

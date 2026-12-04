@@ -35,6 +35,7 @@ from nexus_server.db import build_engine
 from nexus_server.deployment_worker import DeploymentWorker
 from nexus_server.network_api import router as network_router
 from nexus_server.network_manager import NetworkManager, NetworkSettings
+from nexus_server.nodes_api import router as nodes_router
 from nexus_server.observability import router as observability_router
 from nexus_server.problem import ApiProblem, error_response
 
@@ -181,6 +182,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(gateway_router)
     app.include_router(observability_router)
     app.include_router(network_router)
+    app.include_router(nodes_router)
     return app
 
 

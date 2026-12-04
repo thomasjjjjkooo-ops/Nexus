@@ -800,3 +800,20 @@ pre {
     grid-template-columns: 1fr;
   }
 }
+
+.node-facts {
+  display: grid;
+  gap: 0.7rem;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  margin: 0.85rem 0;
+}
+
+.node-facts dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.node-facts dd {
+  overflow-wrap: anywhere;
+  margin: 0.15rem 0 0;
+}
