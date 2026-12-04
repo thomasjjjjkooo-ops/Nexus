@@ -1,14 +1,20 @@
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from httpx2 import AsyncClient, Client, HTTPError
 
 from nexus_server.problem import ApiProblem
 
 
 class Vault:
-    def __init__(self, key: str | None) -> None:
-        self.cipher = Fernet(key.encode()) if key else None
+    def __init__(self, key: str | None, previous: str | None = None) -> None:
+        if previous and not key:
+            raise ValueError("The previous AI key requires a current AI key.")
+        self.cipher = (
+            MultiFernet([Fernet(value.encode()) for value in (key, previous) if value])
+            if key
+            else None
+        )
 
-    def require(self) -> Fernet:
+    def require(self) -> MultiFernet:
         if self.cipher is None:
             raise ApiProblem(
                 503, "ai_vault_disabled", "Configure a persistent Nexus encryption key."
@@ -17,6 +23,16 @@ class Vault:
 
     def seal(self, value: str | None) -> str | None:
         return self.require().encrypt(value.encode()).decode() if value else None
+
+    def rotate(self, value: str) -> str:
+        try:
+            return self.require().rotate(value.encode()).decode()
+        except InvalidToken:
+            raise ApiProblem(
+                503,
+                "ai_vault_invalid",
+                "A stored provider credential could not be decrypted.",
+            ) from None
 
     def open(self, value: str | None) -> str | None:
         if not value:

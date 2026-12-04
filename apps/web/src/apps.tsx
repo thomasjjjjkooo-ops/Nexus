@@ -202,10 +202,12 @@ export function ApplicationTable({
   apps,
   statuses,
   editable,
+  operable,
 }: {
   apps: RegisteredApp[];
   statuses: StatusQueries;
   editable: boolean;
+  operable: boolean;
 }) {
   const [editor, setEditor] = useState<RegisteredApp | "new" | null>(null);
   const [logApp, setLogApp] = useState<RegisteredApp | null>(null);
@@ -306,31 +308,36 @@ export function ApplicationTable({
                               {t("open")}
                             </a>
                           )}
-                          {editable &&
-                            status?.capabilities?.map((capability) =>
-                              capability === "logs" ? (
-                                <button
-                                  key={capability}
-                                  type="button"
-                                  className="small-button"
-                                  onClick={() => setLogApp(app)}
-                                >
-                                  {t(capability)}
-                                </button>
-                              ) : (
-                                <button
-                                  key={capability}
-                                  type="button"
-                                  className="small-button"
-                                  disabled={change.isPending}
-                                  onClick={() =>
-                                    change.mutate({ app, action: capability })
-                                  }
-                                >
-                                  {t(capability)}
-                                </button>
-                              ),
-                            )}
+                          {operable &&
+                            status?.capabilities
+                              ?.filter(
+                                (capability) =>
+                                  editable || capability !== "logs",
+                              )
+                              .map((capability) =>
+                                capability === "logs" ? (
+                                  <button
+                                    key={capability}
+                                    type="button"
+                                    className="small-button"
+                                    onClick={() => setLogApp(app)}
+                                  >
+                                    {t(capability)}
+                                  </button>
+                                ) : (
+                                  <button
+                                    key={capability}
+                                    type="button"
+                                    className="small-button"
+                                    disabled={change.isPending}
+                                    onClick={() =>
+                                      change.mutate({ app, action: capability })
+                                    }
+                                  >
+                                    {t(capability)}
+                                  </button>
+                                ),
+                              )}
                           {editable && !app.deployment_managed && (
                             <button
                               type="button"

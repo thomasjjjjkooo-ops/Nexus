@@ -1,0 +1,13 @@
+services:
+  api:
+    environment:
+      NEXUS_OIDC_ISSUER: ${NEXUS_OIDC_ISSUER:?Set the OIDC issuer}
+      NEXUS_PUBLIC_ORIGIN: ${NEXUS_PUBLIC_ORIGIN:?Set the external HTTPS origin}
+      NEXUS_OIDC_CLIENT_ID: ${NEXUS_OIDC_CLIENT_ID:?Set the OIDC client ID}
+      NEXUS_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc-secret
+    secrets:
+      - oidc-secret
+
+secrets:
+  oidc-secret:
+    file: ${NEXUS_OIDC_SECRET_PATH:?Set the mounted OIDC client secret file path}

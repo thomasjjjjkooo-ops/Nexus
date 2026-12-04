@@ -36,6 +36,7 @@ from nexus_server.node_protocol import (
     action_grant,
 )
 from nexus_server.problem import ApiProblem, error_response
+from nexus_server.rate_limit import RateLimiter
 
 ROOT = "/agent/v1"
 
@@ -286,9 +287,12 @@ def create_gateway(settings: Settings | None = None):
         openapi_url=None,
     )
 
+    peers = RateLimiter(settings.api_peer_per_minute)
+    enrollments = RateLimiter(30)
+
     @app.exception_handler(ApiProblem)
     async def problem(_request: Request, error: ApiProblem):
-        return error_response(error.status, error.code, error.message)
+        return error_response(error.status, error.code, error.message, error.headers)
 
     @app.exception_handler(ValidationError)
     async def bad_payload(_request: Request, _error: ValidationError):
@@ -309,12 +313,14 @@ def create_gateway(settings: Settings | None = None):
 
     @app.post(ROOT + "/enroll", status_code=204)
     async def enrollment(request: Request):
+        enrollments.reserve(request.client.host if request.client else "unknown")
         payload = Enrollment.model_validate_json(await body(request))
         await run_in_threadpool(enroll, app.state.engine, payload, int(time()))
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     @app.post(ROOT + "/heartbeat")
     async def record_heartbeat(request: Request, response: Response) -> HeartbeatReply:
+        peers.reserve(request.client.host if request.client else "unknown")
         content = await body(request)
         response.headers["Cache-Control"] = "no-store"
         return await run_in_threadpool(

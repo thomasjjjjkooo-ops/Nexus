@@ -1,0 +1,14 @@
+services:
+  api:
+    environment:
+      NEXUS_BACKUP_KEY_FILE: /run/secrets/backup-key
+    secrets:
+      - backup-key
+    volumes:
+      - type: bind
+        source: ${NEXUS_BACKUP_DIRECTORY:?Set an owner-restricted backup directory}
+        target: /backups
+
+secrets:
+  backup-key:
+    file: ${NEXUS_BACKUP_KEY_PATH:?Set the backup encryption key file path}

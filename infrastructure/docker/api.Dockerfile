@@ -23,4 +23,4 @@ COPY catalog/templates ./catalog/templates
 
 USER 10001:10001
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn nexus_server.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn nexus_server.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers --no-access-log"]

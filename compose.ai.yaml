@@ -55,16 +55,4 @@ networks:
 
 configs:
   nexus-litellm:
-    content: |
-      model_list: []
-      general_settings:
-        master_key: os.environ/LITELLM_MASTER_KEY
-        database_url: os.environ/DATABASE_URL
-        store_model_in_db: true
-        disable_spend_logs: true
-        disable_error_logs: true
-      litellm_settings:
-        telemetry: false
-        set_verbose: false
-        turn_off_message_logging: true
-        drop_params: true
+    file: ./infrastructure/docker/litellm.yaml

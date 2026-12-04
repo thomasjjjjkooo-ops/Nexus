@@ -218,7 +218,13 @@ function Invitations() {
   );
 }
 
-function NodeDetails({ node }: { node: Node }) {
+function NodeDetails({
+  node,
+  administrator,
+}: {
+  node: Node;
+  administrator: boolean;
+}) {
   const cache = useQueryClient();
   const path = root + "/" + node.id;
   const [editing, setEditing] = useState(false);
@@ -226,13 +232,14 @@ function NodeDetails({ node }: { node: Node }) {
   const pending = useQuery({
     queryKey: ["nodes", node.id, "operations"],
     queryFn: ({ signal }) => api<Operation[]>(path + "/operations", { signal }),
+    enabled: administrator,
     refetchInterval: 2500,
   });
   const selected = useQuery({
     queryKey: ["nodes", node.id, "operations", selection],
     queryFn: ({ signal }) =>
       api<OperationDetail>(path + "/operations/" + selection, { signal }),
-    enabled: !!selection,
+    enabled: administrator && !!selection,
     refetchInterval: ({ state }) =>
       state.data?.state === "queued" || state.data?.state === "dispatched"
         ? 2500
@@ -295,27 +302,29 @@ function NodeDetails({ node }: { node: Node }) {
             ].join(" · ")}
           {node.group_name && " · " + node.group_name}
         </p>
-        <div className="button-row">
-          <button
-            className="button compact"
-            onClick={() => setEditing(!editing)}
-          >
-            {editing ? t("cancel") : t("edit")}
-          </button>
-          {node.status !== "revoked" && (
+        {administrator && (
+          <div className="button-row">
             <button
-              type="button"
               className="button compact"
-              disabled={revoke.isPending}
-              onClick={() => {
-                if (window.confirm(n("confirmRevoke"))) revoke.mutate();
-              }}
+              onClick={() => setEditing(!editing)}
             >
-              {n("revokeNode")}
+              {editing ? t("cancel") : t("edit")}
             </button>
-          )}
-        </div>
-        {editing && (
+            {node.status !== "revoked" && (
+              <button
+                type="button"
+                className="button compact"
+                disabled={revoke.isPending}
+                onClick={() => {
+                  if (window.confirm(n("confirmRevoke"))) revoke.mutate();
+                }}
+              >
+                {n("revokeNode")}
+              </button>
+            )}
+          </div>
+        )}
+        {administrator && editing && (
           <form
             className="ai-form"
             onSubmit={(event) => {
@@ -429,7 +438,8 @@ function NodeDetails({ node }: { node: Node }) {
                 </small>
               </div>
               <div className="row-actions">
-                {report.capabilities?.includes("lifecycle") &&
+                {administrator &&
+                  report.capabilities?.includes("lifecycle") &&
                   (["start", "stop", "restart"] as const).map((action) => (
                     <button
                       className="small-button"
@@ -442,7 +452,7 @@ function NodeDetails({ node }: { node: Node }) {
                       {n(action)}
                     </button>
                   ))}
-                {report.capabilities?.includes("logs") && (
+                {administrator && report.capabilities?.includes("logs") && (
                   <button
                     className="small-button"
                     disabled={!online || busy}
@@ -457,49 +467,53 @@ function NodeDetails({ node }: { node: Node }) {
             </li>
           ))}
         </ul>
-        {run.isError && <ErrorBanner error={run.error} />}
-        <h3>{n("operations")}</h3>
-        {pending.isError && <ErrorBanner error={pending.error} />}
-        <ul className="ai-list">
-          {pending.data?.map((item) => (
-            <li key={item.id}>
-              <div>
+        {administrator && (
+          <>
+            {run.isError && <ErrorBanner error={run.error} />}
+            <h3>{n("operations")}</h3>
+            {pending.isError && <ErrorBanner error={pending.error} />}
+            <ul className="ai-list">
+              {pending.data?.map((item) => (
+                <li key={item.id}>
+                  <div>
+                    <strong>
+                      {n(item.action)} · {n(item.state)}
+                    </strong>
+                    <small>
+                      {date(item.created_at)}
+                      {item.error && " · " + n(item.error)}
+                    </small>
+                  </div>
+                  <button
+                    className="small-button"
+                    onClick={() => setSelection(item.id)}
+                  >
+                    {n("view")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {selected.isError && <ErrorBanner error={selected.error} />}
+            {selected.data && (
+              <div role="status" className="network-diff">
                 <strong>
-                  {n(item.action)} · {n(item.state)}
+                  {n(selected.data.action)} · {n(selected.data.state)}
                 </strong>
-                <small>
-                  {date(item.created_at)}
-                  {item.error && " · " + n(item.error)}
-                </small>
+                {selected.data.error && <p>{n(selected.data.error)}</p>}
+                {selected.data.log_text != null && (
+                  <pre>{selected.data.log_text}</pre>
+                )}
+                {selected.data.truncated && <p>{n("truncated")}</p>}
               </div>
-              <button
-                className="small-button"
-                onClick={() => setSelection(item.id)}
-              >
-                {n("view")}
-              </button>
-            </li>
-          ))}
-        </ul>
-        {selected.isError && <ErrorBanner error={selected.error} />}
-        {selected.data && (
-          <div role="status" className="network-diff">
-            <strong>
-              {n(selected.data.action)} · {n(selected.data.state)}
-            </strong>
-            {selected.data.error && <p>{n(selected.data.error)}</p>}
-            {selected.data.log_text != null && (
-              <pre>{selected.data.log_text}</pre>
             )}
-            {selected.data.truncated && <p>{n("truncated")}</p>}
-          </div>
+          </>
         )}
       </section>
     </>
   );
 }
 
-export function Nodes() {
+export function Nodes({ administrator }: { administrator: boolean }) {
   const [selected, setSelected] = useState("");
   const query = useQuery({
     queryKey: ["nodes"],
@@ -540,9 +554,15 @@ export function Nodes() {
             ))}
           </ul>
         </section>
-        {enabled && <Invitations />}
+        {administrator && enabled && <Invitations />}
       </div>
-      {current && <NodeDetails node={current} key={current.id} />}
+      {current && (
+        <NodeDetails
+          node={current}
+          administrator={administrator}
+          key={current.id}
+        />
+      )}
     </>
   );
 }

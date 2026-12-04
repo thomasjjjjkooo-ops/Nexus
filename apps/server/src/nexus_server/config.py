@@ -1,6 +1,7 @@
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -24,10 +25,85 @@ def parse_allowed_hosts(raw: str) -> tuple[str, ...]:
 
 def secret(name: str) -> str | None:
     path = os.environ.get(f"{name}_FILE")
-    value = (
-        Path(path).read_text(encoding="utf-8").strip() if path else os.environ.get(name)
-    )
-    return value or None
+    if not path:
+        return os.environ.get(name) or None
+    try:
+        with Path(path).open(encoding="utf-8") as file:
+            value = file.read(65537)
+    except (OSError, UnicodeError):
+        raise ValueError(f"The {name} secret file could not be read.") from None
+    if len(value) > 65536 or not value.strip():
+        raise ValueError(f"The {name} secret file is empty or too large.")
+    if os.environ.get("NEXUS_PRODUCTION") == "1" and os.environ.get(name):
+        raise ValueError(f"Configure {name} using its secret file only.")
+    return value.rstrip("\r\n")
+
+
+def https_url(value: str) -> str:
+    parts = urlsplit(value)
+    if (
+        len(value) > 512
+        or any(ord(char) < 33 or ord(char) > 126 for char in value)
+        or any(char in value for char in "?#%\\")
+        or parts.scheme != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        raise ValueError(
+            "OIDC addresses must be absolute HTTPS URLs without credentials, query or fragments."
+        )
+    _ = parts.port
+    return value
+
+
+@dataclass(frozen=True)
+class OidcSettings:
+    issuer: str
+    origin: str
+    client_id: str
+    client_secret: str = field(repr=False)
+    ca_file: str | None = None
+
+    @property
+    def redirect_uri(self) -> str:
+        return self.origin + "/api/v1/auth/oidc/callback"
+
+    @classmethod
+    def from_env(cls, secure: bool) -> "OidcSettings | None":
+        issuer = os.environ.get("NEXUS_OIDC_ISSUER")
+        if not issuer:
+            return None
+        origin = https_url(os.environ.get("NEXUS_PUBLIC_ORIGIN", "")).rstrip("/")
+        client_id = os.environ.get("NEXUS_OIDC_CLIENT_ID", "")
+        client_secret = secret("NEXUS_OIDC_CLIENT_SECRET")
+        if (
+            not secure
+            or urlsplit(origin).path
+            or not 1 <= len(client_id) <= 256
+            or not client_secret
+            or len(client_secret) > 4096
+        ):
+            raise ValueError(
+                "OIDC requires secure cookies, an HTTPS public origin, a client ID and a client secret."
+            )
+        return cls(
+            https_url(issuer),
+            origin,
+            client_id,
+            client_secret,
+            os.environ.get("NEXUS_OIDC_CA_FILE") or None,
+        )
+
+
+def rate_setting(name: str, default: int) -> int:
+    try:
+        rate = int(os.environ.get(name, str(default)))
+        if 1 <= rate <= 100000:
+            return rate
+    except ValueError:
+        pass
+    raise ValueError(f"{name} must be an integer between 1 and 100000.")
 
 
 @dataclass(frozen=True)
@@ -44,6 +120,12 @@ class Settings:
     ai_encryption_key: str | None = field(default=None, repr=False)
     allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
     nodes_enabled: bool = False
+    oidc: OidcSettings | None = None
+    production: bool = False
+    login_per_minute: int = 8
+    account_per_minute: int = 3600
+    api_peer_per_minute: int = 24000
+    ai_previous_key: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -78,11 +160,25 @@ class Settings:
             raise ValueError(
                 "NEXUS_ALLOWED_HOSTS entries must be valid hostnames or IP addresses without wildcards."
             ) from None
+        secure = os.environ.get("NEXUS_SECURE_COOKIES") == "1"
+        production = os.environ.get("NEXUS_PRODUCTION") == "1"
+        if production:
+            if not secure:
+                raise ValueError("Production mode requires secure cookies.")
+            for name in (
+                "NEXUS_LITELLM_KEY",
+                "NEXUS_AI_ENCRYPTION_KEY",
+                "NEXUS_AI_PREVIOUS_KEY",
+                "NEXUS_OIDC_CLIENT_SECRET",
+                "NEXUS_BACKUP_KEY",
+            ):
+                if os.environ.get(name):
+                    raise ValueError(f"Configure {name} using its secret file only.")
         return cls(
             database_url=os.environ.get("NEXUS_DATABASE_URL", cls.database_url),
             docker_socket=os.environ.get("NEXUS_DOCKER_SOCKET") or None,
             health_targets=allowed_targets,
-            secure_cookies=os.environ.get("NEXUS_SECURE_COOKIES") == "1",
+            secure_cookies=secure,
             runtime_scope=os.environ.get("NEXUS_RUNTIME_SCOPE", "host"),
             catalog_dir=Path(os.environ.get("NEXUS_CATALOG_DIR", str(cls.catalog_dir))),
             ai_targets=ai_targets,
@@ -91,4 +187,10 @@ class Settings:
             ai_encryption_key=secret("NEXUS_AI_ENCRYPTION_KEY"),
             allowed_hosts=allowed_hosts,
             nodes_enabled=os.environ.get("NEXUS_NODES_ENABLED") == "1",
+            oidc=OidcSettings.from_env(secure),
+            production=production,
+            login_per_minute=rate_setting("NEXUS_LOGIN_PER_MINUTE", 8),
+            account_per_minute=rate_setting("NEXUS_ACCOUNT_PER_MINUTE", 3600),
+            api_peer_per_minute=rate_setting("NEXUS_API_PEER_PER_MINUTE", 24000),
+            ai_previous_key=secret("NEXUS_AI_PREVIOUS_KEY"),
         )

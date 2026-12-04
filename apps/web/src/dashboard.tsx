@@ -269,9 +269,20 @@ export function Dashboard({
   signingOut: boolean;
   signOutError: unknown;
 }) {
-  const [view, setView] = useState<View>(() =>
+  const [selectedView, setView] = useState<View>(() =>
     viewFromPath(window.location.pathname),
   );
+  const administrator = account.role === "administrator";
+  const allowedViews = administrator
+    ? views
+    : views.filter(
+        (item) =>
+          item === "overview" ||
+          item === "applications" ||
+          item === "nodes" ||
+          (item === "compute" && account.role === "developer"),
+      );
+  const view = allowedViews.includes(selectedView) ? selectedView : "overview";
   const currentLanguage = useLanguage();
   const currentTheme = useTheme();
   useEffect(() => {
@@ -319,7 +330,7 @@ export function Dashboard({
       <aside className="sidebar">
         <Brand />
         <nav aria-label="Nexus">
-          {views.map((item) => (
+          {allowedViews.map((item) => (
             <button
               key={item}
               type="button"
@@ -352,7 +363,7 @@ export function Dashboard({
         <div className="sidebar-account">
           <div>
             <strong>{account.username}</strong>
-            <small>{t("administrator")}</small>
+            <small>{t(account.role)}</small>
           </div>
           <button
             className="button compact"
@@ -394,7 +405,11 @@ export function Dashboard({
                 key={view}
                 apps={apps}
                 statuses={statuses}
-                editable={view === "applications"}
+                editable={view === "applications" && administrator}
+                operable={
+                  view === "applications" &&
+                  (administrator || account.role === "operator")
+                }
               />
             )}
           </>
@@ -406,8 +421,8 @@ export function Dashboard({
         {view === "aiGateway" && <AiGateway />}
         {view === "workflows" && <Workflows />}
         {view === "networkRules" && <Network />}
-        {view === "nodes" && <Nodes />}
-        {view === "compute" && <Compute />}
+        {view === "nodes" && <Nodes administrator={administrator} />}
+        {view === "compute" && <Compute administrator={administrator} />}
         {view === "audit" && (
           <>
             {audit.isPending && (

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from nexus_server.adapters.base import Operation, ServiceAdapter, ServiceStatus
 from nexus_server.adapters.docker import ContainerSummary, DockerAdapter, LogOutput
-from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
+from nexus_server.auth import AUTH_ERRORS, Admin, Observe, Operate, require_write_header
 from nexus_server.db import Application, AuditEvent, Deployment
 from nexus_server.network import WebURL
 from nexus_server.problem import ApiProblem, ErrorResponse
@@ -147,7 +147,7 @@ def docker_for_app(request: Request, app: Application) -> DockerAdapter:
 
 
 @router.get("", operation_id="listApps")
-def list_apps(request: Request, _admin: Admin) -> list[RegisteredApp]:
+def list_apps(request: Request, _admin: Observe) -> list[RegisteredApp]:
     with Session(request.app.state.engine) as database:
         return [
             app_view(app, deployment)
@@ -190,7 +190,7 @@ def register_app(
 
 
 @router.get("/{app_id}", operation_id="getApp")
-def read_app(app_id: UUID, request: Request, _admin: Admin) -> RegisteredApp:
+def read_app(app_id: UUID, request: Request, _admin: Observe) -> RegisteredApp:
     with Session(request.app.state.engine) as database:
         app = get_app(database, app_id)
         return app_view(app, database.get(Deployment, app.id))
@@ -234,7 +234,7 @@ def remove_app(app_id: UUID, request: Request, admin: Admin) -> Response:
 
 
 @router.get("/{app_id}/status", operation_id="getAppStatus")
-def app_status(app_id: UUID, request: Request, _admin: Admin) -> ServiceStatus:
+def app_status(app_id: UUID, request: Request, _admin: Observe) -> ServiceStatus:
     app = registered_app(request, app_id)
     adapter: ServiceAdapter = (
         request.app.state.docker if app.kind == "docker" else request.app.state.external
@@ -265,7 +265,7 @@ def app_logs(
     dependencies=WRITE,
 )
 def operate_app(
-    app_id: UUID, operation: Operation, request: Request, admin: Admin
+    app_id: UUID, operation: Operation, request: Request, admin: Operate
 ) -> Response:
     lock = request.app.state.deployment_worker.operation_lock(str(app_id))
     if not lock.acquire(blocking=False):

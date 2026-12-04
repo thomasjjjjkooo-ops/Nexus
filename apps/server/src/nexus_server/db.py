@@ -29,6 +29,27 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String(256))
     role: Mapped[str] = mapped_column(ForeignKey(Role.name))
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class OidcAccount(Base):
+    __tablename__ = "oidc_accounts"
+
+    issuer: Mapped[str] = mapped_column(String(512), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey(User.id, ondelete="CASCADE"), unique=True
+    )
+
+
+class OidcTransaction(Base):
+    __tablename__ = "oidc_transactions"
+
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    browser_hash: Mapped[str] = mapped_column(String(64))
+    nonce: Mapped[str] = mapped_column(String(43))
+    verifier: Mapped[str] = mapped_column(String(43))
+    expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
 
 
 class LoginSession(Base):
@@ -268,6 +289,8 @@ class GpuDevice(Base):
 
 class ComputeJob(Base):
     __tablename__ = "compute_jobs"
+
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey(User.id), index=True)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     task_type: Mapped[str] = mapped_column(String(24))

@@ -406,7 +406,8 @@ def test_login_and_gateway_rate_limits(settings):
             limited.status_code == 429
             and limited.json()["error"]["code"] == "login_rate_limited"
         )
-        app.state.login_limiter.attempts.clear()
+        assert limited.headers["Retry-After"]
+        app.state.login_limiter.windows.clear()
         login(client)
         key_resp = client.post(
             API + "/ai/keys", json={"name": "Burst client"}, headers=WRITE

@@ -1,6 +1,10 @@
 # Change Log
 
-## Unreleased
+## v1.0.0 · 2026-12-04
+
+- 增加 HTTPS 生产配置、OIDC Authorization Code + PKCE 登录、四种角色及计算任务的逐账户访问控制。
+- 支持文件注入生产密钥、供应商密钥加密轮换、加密在线备份、写入新卷的恢复和旧会话撤销。
+- 管理 API 限流并返回重试时间。CI 增加语言依赖审计与真实 Keycloak、节点负载及 Docker 恢复演练。
 
 - 新增 NVIDIA GPU 和 Apple 统一内存报告，持久化 GPU 遥测、优先级任务、资源分配与执行结果。
 - 支持 llama.cpp 模型加载和闲置卸载、推理与嵌入，以及 ComfyUI 工作流调度和逐任务取消。

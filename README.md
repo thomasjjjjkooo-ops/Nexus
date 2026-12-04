@@ -2,6 +2,10 @@
 
 Nexus 是个人 AI 基础设施的控制平面，提供本机与远程节点监控、应用目录、容器管理、共享模型网关、GPU 任务调度及网络入站和出站管理。
 
+## 生产部署
+
+Nexus 1.0 提供 HTTPS 控制台、OIDC、四种角色、文件注入密钥和加密备份。 [上线、升级与恢复指南](docs/deployment/production.md)
+
 ## 使用 Docker Compose
 
 需要运行中的 Docker Engine 及支持 `up --wait` 的 Docker Compose v2 或更新版本。在仓库根目录构建并初始化本地管理员。

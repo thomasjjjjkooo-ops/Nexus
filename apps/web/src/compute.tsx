@@ -10,7 +10,7 @@ type Api = components["schemas"];
 type Resources = Api["ComputeView"];
 type Job = Api["JobView"];
 type Input = Api["JobInput"];
-type Workflow = Api["WorkflowView"];
+type Workflow = Api["WorkflowSummary"];
 type Model = Api["ComputeModelView"];
 const root = "/gpu";
 const words = {
@@ -69,6 +69,7 @@ const words = {
   ],
   node_offline: ["Node is offline", "节点离线"],
   resource_busy: ["Resource is busy", "资源正在使用"],
+  restored_backup: ["Interrupted by backup restoration", "已因备份恢复中断"],
   backend_unconfigured: ["Backend is unavailable", "后端未就绪"],
   user_canceled: ["Requested by user", "用户已请求取消"],
   cancel_sent: ["The backend accepted the cancellation", "后端已接受取消请求"],
@@ -201,9 +202,11 @@ function Devices({ devices }: { devices: Resources["devices"] }) {
 
 function Submit({
   executors,
+  administrator,
   onQueued,
 }: {
   executors: Resources["executors"];
+  administrator: boolean;
   onQueued: (id: string) => void;
 }) {
   const [task, setTask] = useState<Input["task_type"]>("llm_inference");
@@ -234,7 +237,8 @@ function Submit({
   ];
   const workflows = useQuery({
     queryKey: ["compute", "workflows"],
-    queryFn: ({ signal }) => api<Workflow[]>("/ai/comfy/workflows", { signal }),
+    queryFn: ({ signal }) =>
+      api<Workflow[]>("/ai/comfy/workflow-options", { signal }),
     enabled: workflow,
   });
   const action = useMutation({
@@ -280,11 +284,13 @@ function Submit({
                 setExecutor("");
               }}
             >
-              {types.map((kind) => (
-                <option value={kind} key={kind}>
-                  {n(kind)}
-                </option>
-              ))}
+              {types
+                .filter((kind) => administrator || !modelTask(kind))
+                .map((kind) => (
+                  <option value={kind} key={kind}>
+                    {n(kind)}
+                  </option>
+                ))}
             </select>
           </label>
           <label>
@@ -354,11 +360,13 @@ function Submit({
           <label>
             {n("priority")}
             <select name="priority" defaultValue="normal">
-              {["high", "normal", "low"].map((value) => (
-                <option key={value} value={value}>
-                  {n(value)}
-                </option>
-              ))}
+              {["high", "normal", "low"]
+                .filter((value) => administrator || value !== "high")
+                .map((value) => (
+                  <option key={value} value={value}>
+                    {n(value)}
+                  </option>
+                ))}
             </select>
           </label>
           {!workflow && !management && task !== "embeddings" && (
@@ -450,7 +458,35 @@ function Models({ executors }: { executors: Resources["executors"] }) {
   );
 }
 
-export function Compute() {
+function WorkflowResults({ run }: { run: string }) {
+  const path = "/ai/comfy/runs/" + run;
+  const details = useQuery({
+    queryKey: ["compute", "workflow", run],
+    queryFn: ({ signal }) => api<Api["RunView"]>(path, { signal }),
+    refetchInterval: (query) =>
+      ["queued", "submitting", "submitted", "running"].includes(
+        query.state.data?.state ?? "queued",
+      )
+        ? 1500
+        : false,
+  });
+  return (
+    <>
+      {details.isError && <ErrorBanner error={details.error} />}
+      {details.data?.artifacts.map((artifact, index) => (
+        <a key={index} href={"/api/v1" + path + "/results/" + index}>
+          <img
+            src={"/api/v1" + path + "/results/" + index}
+            alt={artifact.filename}
+            loading="lazy"
+          />
+        </a>
+      ))}
+    </>
+  );
+}
+
+export function Compute({ administrator }: { administrator: boolean }) {
   const cache = useQueryClient();
   const [selection, setSelection] = useState("");
   const fleet = useQuery({
@@ -486,6 +522,7 @@ export function Compute() {
         <Devices devices={fleet.data.devices} />
         {fleet.data.executors.length ? (
           <Submit
+            administrator={administrator}
             executors={fleet.data.executors}
             onQueued={(id) => {
               setSelection(id);
@@ -546,11 +583,14 @@ export function Compute() {
               {selected.message && " · " + n(selected.message)}
             </p>
             {!active(selected.state) && selected.held && <p>{n("held")}</p>}
-            {selected.comfy_run_id && (
-              <a href={"/workflows?run=" + selected.comfy_run_id}>
-                {n("images")}
-              </a>
-            )}
+            {selected.comfy_run_id &&
+              (administrator ? (
+                <a href={"/workflows?run=" + selected.comfy_run_id}>
+                  {n("images")}
+                </a>
+              ) : (
+                <WorkflowResults run={selected.comfy_run_id} />
+              ))}
             {selected.result && (
               <pre>{JSON.stringify(selected.result, null, 2)}</pre>
             )}

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from nexus_server.auth import AUTH_ERRORS, Admin
+from nexus_server.auth import AUTH_ERRORS, Admin, Observe
 from nexus_server.db import AuditEvent
 
 router = APIRouter(prefix="/api/v1", responses=AUTH_ERRORS)
@@ -46,7 +46,7 @@ class AuditEntry(BaseModel):
 
 
 @router.get("/system/status", operation_id="getSystemStatus")
-def system_status(request: Request, _admin: Admin) -> SystemMetrics:
+def system_status(request: Request, _admin: Observe) -> SystemMetrics:
     settings = request.app.state.settings
     url = make_url(settings.database_url)
     disk_path = Path.cwd()

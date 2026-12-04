@@ -5,10 +5,17 @@ NO_CACHE = {"Cache-Control": "no-store"}
 
 
 class ApiProblem(Exception):
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+    ):
         self.status = status
         self.code = code
         self.message = message
+        self.headers = headers or ({"Retry-After": "60"} if status == 429 else None)
         super().__init__(message)
 
 

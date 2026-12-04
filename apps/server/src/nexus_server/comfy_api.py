@@ -20,11 +20,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from nexus_server.access import Capability
 from nexus_server.ai_gateway import Name, allowed_base, commit
 from nexus_server.applications import audit_event
-from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header, session_admin
+from nexus_server.auth import (
+    AUTH_ERRORS,
+    Admin,
+    ComputeAccess,
+    Principal,
+    require_write_header,
+    session_principal,
+)
 from nexus_server.comfy_worker import ACTIVE
-from nexus_server.db import ComfyInstance, ComfyRun, ComfyWorkflow
+from nexus_server.db import ComfyInstance, ComfyRun, ComfyWorkflow, ComputeJob
 from nexus_server.network import WebURL
 from nexus_server.problem import ApiProblem
 
@@ -120,9 +128,20 @@ def find_run(db: Session, identity: UUID) -> ComfyRun:
     return run
 
 
-def snapshot(engine, identity: UUID) -> RunView:
+def visible_run(db: Session, identity: UUID, principal: Principal) -> ComfyRun:
+    run = find_run(db, identity)
+    if not principal.can(Capability.ADMIN) and not db.scalar(
+        select(ComputeJob.id)
+        .where(ComputeJob.comfy_run_id == run.id, ComputeJob.owner_id == principal.id)
+        .limit(1)
+    ):
+        raise ApiProblem(404, "comfy_run_missing", "The workflow run does not exist.")
+    return run
+
+
+def snapshot(engine, identity: UUID, principal: Principal) -> RunView:
     with Session(engine) as db:
-        return RunView.model_validate(find_run(db, identity))
+        return RunView.model_validate(visible_run(db, identity, principal))
 
 
 @router.get("/instances", operation_id="listComfyInstances")
@@ -200,6 +219,28 @@ def list_instance_models(
     return value[:2000]
 
 
+class WorkflowSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+
+
+@router.get("/workflow-options", operation_id="listComfyWorkflowOptions")
+def workflow_options(
+    request: Request, _principal: ComputeAccess
+) -> list[WorkflowSummary]:
+    with Session(request.app.state.engine) as db:
+        return [
+            WorkflowSummary(id=identity, name=name)
+            for identity, name in db.execute(
+                select(ComfyWorkflow.id, ComfyWorkflow.name).order_by(
+                    ComfyWorkflow.name
+                )
+            )
+        ]
+
+
 @router.get("/workflows", operation_id="listComfyWorkflows")
 def workflows(request: Request, _admin: Admin) -> list[WorkflowView]:
     with Session(request.app.state.engine) as db:
@@ -264,8 +305,8 @@ def runs(request: Request, _admin: Admin) -> list[RunView]:
 
 
 @router.get("/runs/{identity}", operation_id="getComfyRun")
-def get_run(identity: UUID, request: Request, _admin: Admin) -> RunView:
-    return snapshot(request.app.state.engine, identity)
+def get_run(identity: UUID, request: Request, principal: ComputeAccess) -> RunView:
+    return snapshot(request.app.state.engine, identity, principal)
 
 
 @router.post("/runs", operation_id="startComfyRun", status_code=202, dependencies=WRITE)
@@ -328,13 +369,15 @@ def cancel_run(identity: UUID, request: Request, admin: Admin) -> RunView:
     with Session(request.app.state.engine) as db:
         db.add(audit_event(admin.username, "ai.comfy.cancel", str(identity)))
         commit(db)
-    return snapshot(request.app.state.engine, identity)
+    return snapshot(request.app.state.engine, identity, admin)
 
 
 @router.get("/runs/{identity}/results/{index}", operation_id="getComfyImage")
-def get_image(identity: UUID, index: int, request: Request, _admin: Admin) -> Response:
+def get_image(
+    identity: UUID, index: int, request: Request, principal: ComputeAccess
+) -> Response:
     with Session(request.app.state.engine) as db:
-        row = find_run(db, identity)
+        row = visible_run(db, identity, principal)
         if not 0 <= index < len(row.artifacts):
             raise ApiProblem(
                 404, "comfy_image_missing", "The result image does not exist."
@@ -361,11 +404,13 @@ def sign_ticket(key: bytes, identity: UUID, token_hash: str, expires: int) -> st
 @router.post(
     "/runs/{identity}/ticket", operation_id="createComfyEventTicket", dependencies=WRITE
 )
-def issue_ticket(identity: UUID, request: Request, admin: Admin) -> RunTicket:
-    snapshot(request.app.state.engine, identity)
+def issue_ticket(
+    identity: UUID, request: Request, principal: ComputeAccess
+) -> RunTicket:
+    snapshot(request.app.state.engine, identity, principal)
     expires = int(time()) + 30
     digest = sign_ticket(
-        request.app.state.ai_event_key, identity, admin.token_hash, expires
+        request.app.state.ai_event_key, identity, principal.token_hash, expires
     )
     return RunTicket(ticket=f"{expires}.{digest}")
 
@@ -373,7 +418,11 @@ def issue_ticket(identity: UUID, request: Request, admin: Admin) -> RunTicket:
 @router.websocket("/runs/{identity}/events")
 async def events(identity: UUID, socket: WebSocket):
     try:
-        principal = await run_in_threadpool(session_admin, socket)
+        principal = await run_in_threadpool(session_principal, socket)
+        if not principal.can(Capability.COMPUTE):
+            raise ApiProblem(403, "permission_denied", "Compute access is required.")
+        socket.app.state.account_limiter.reserve(str(principal.id))
+        await run_in_threadpool(snapshot, socket.app.state.engine, identity, principal)
     except ApiProblem:
         await socket.close(code=1008)
         return
@@ -398,8 +447,13 @@ async def events(identity: UUID, socket: WebSocket):
         last = None
         for iteration in range(3600):
             if iteration % 12 == 0:
-                await run_in_threadpool(session_admin, socket)
-            row = await run_in_threadpool(snapshot, socket.app.state.engine, identity)
+                principal = await run_in_threadpool(session_principal, socket)
+                if not principal.can(Capability.COMPUTE):
+                    await socket.close(code=1008)
+                    return
+            row = await run_in_threadpool(
+                snapshot, socket.app.state.engine, identity, principal
+            )
             value = row.model_dump(mode="json")
             if last != value:
                 await socket.send_json(value)

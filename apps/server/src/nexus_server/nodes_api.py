@@ -9,7 +9,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from nexus_server.applications import audit_event
-from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header, token_digest
+from nexus_server.auth import (
+    AUTH_ERRORS,
+    Admin,
+    Observe,
+    require_write_header,
+    token_digest,
+)
 from nexus_server.db import NodeInvitation, NodeOperation, RemoteNode
 from nexus_server.node_protocol import (
     INVITATION_WINDOW,
@@ -164,7 +170,7 @@ def lock_node(db, identity):
 
 
 @router.get("", operation_id="listNodes")
-def list_nodes(request: Request, _admin: Admin) -> RegistryView:
+def list_nodes(request: Request, _admin: Observe) -> RegistryView:
     with Session(request.app.state.engine) as db:
         return RegistryView(
             enabled=request.app.state.settings.nodes_enabled,

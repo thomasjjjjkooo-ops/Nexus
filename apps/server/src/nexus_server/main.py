@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 from secrets import token_bytes
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -21,11 +21,11 @@ from nexus_server.adapters.docker import DockerAdapter
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
 from nexus_server.adapters.litellm import LiteLLM, Vault
 from nexus_server.adapters.network_services import NetworkServices
+from nexus_server.adapters.oidc import OidcProvider
 from nexus_server.ai_gateway import admin_router as ai_router
 from nexus_server.ai_gateway import gateway_router
 from nexus_server.api import router
 from nexus_server.applications import router as apps_router
-from nexus_server.auth import LoginLimiter
 from nexus_server.auth import router as auth_router
 from nexus_server.catalog import load_catalog
 from nexus_server.catalog_api import router as catalog_router
@@ -40,7 +40,9 @@ from nexus_server.network_api import router as network_router
 from nexus_server.network_manager import NetworkManager, NetworkSettings
 from nexus_server.nodes_api import router as nodes_router
 from nexus_server.observability import router as observability_router
+from nexus_server.oidc import router as oidc_router
 from nexus_server.problem import ApiProblem, error_response
+from nexus_server.rate_limit import RateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +54,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = build_engine(settings.database_url)
         app.state.settings = settings
-        app.state.login_limiter = LoginLimiter()
+        app.state.oidc = OidcProvider(settings.oidc) if settings.oidc else None
+        app.state.oidc_limiter = RateLimiter(30)
+        app.state.password_slots = BoundedSemaphore(1)
+        app.state.login_limiter = RateLimiter(settings.login_per_minute)
+        app.state.account_limiter = RateLimiter(settings.account_per_minute)
+        app.state.ip_limiter = RateLimiter(settings.api_peer_per_minute)
         probe_client = Client(
             trust_env=False, timeout=2.0, limits=Limits(max_connections=16)
         )
@@ -91,7 +98,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.litellm = LiteLLM(
             settings.litellm_url, settings.litellm_key, ai_http, ai_stream
         )
-        app.state.ai_vault = Vault(settings.ai_encryption_key)
+        app.state.ai_vault = Vault(settings.ai_encryption_key, settings.ai_previous_key)
         app.state.ai_registry_lock = Lock()
         app.state.ai_usage_lock = Lock()
         app.state.ai_event_key = token_bytes(32)
@@ -140,9 +147,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             comfy_http.close()
             ai_http.close()
             await ai_stream.aclose()
+            if app.state.oidc:
+                app.state.oidc.client.close()
             app.state.engine.dispose()
 
-    app = FastAPI(title="Nexus API", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="Nexus API",
+        version=__version__,
+        lifespan=lifespan,
+        openapi_url=None if settings.production else "/openapi.json",
+        docs_url=None if settings.production else "/docs",
+        redoc_url=None if settings.production else "/redoc",
+    )
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=list(settings.allowed_hosts),
@@ -150,15 +166,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     @app.middleware("http")
-    async def prevent_api_caching(request: Request, call_next):
+    async def enforce_api_policy(request: Request, call_next):
+        is_api = request.url.path.startswith(("/api/v1/", "/llm/v1/"))
+        if is_api and request.url.path != "/api/v1/health":
+            try:
+                app.state.ip_limiter.reserve(
+                    request.client.host if request.client else "unknown"
+                )
+            except ApiProblem as error:
+                return error_response(
+                    error.status, error.code, error.message, error.headers
+                )
         response = await call_next(request)
-        if request.url.path.startswith(("/api/v1/", "/llm/v1/")):
+        if is_api:
             response.headers["Cache-Control"] = "no-store"
+            response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     @app.exception_handler(ApiProblem)
     async def api_problem(_request: Request, error: ApiProblem) -> JSONResponse:
-        return error_response(error.status, error.code, error.message)
+        return error_response(error.status, error.code, error.message, error.headers)
 
     @app.exception_handler(SQLAlchemyError)
     async def database_error(
@@ -189,6 +216,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(router)
     app.include_router(auth_router)
+    app.include_router(oidc_router)
     app.include_router(apps_router)
     app.include_router(catalog_router)
     app.include_router(ai_router)

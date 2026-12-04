@@ -4,21 +4,21 @@
 
 - 原生开发服务监听 `127.0.0.1`。Compose 将 Web 和 API 端口发布到宿主机的 `127.0.0.1`。
 - 浏览器通过 Vite 访问同源 API。API 接受本地访问和 Compose 内部 API 服务名，跨源访问默认关闭。
-- Compose 使用非 root 用户、丢弃 Linux capabilities，并开启 `no-new-privileges`。默认 API 挂载自己的 SQLite 命名卷。健康检查与 OpenAPI 文档开放给本地访问，其他管理接口需要管理员会话。
-- 开发环境使用本地回环 HTTP。后续在受信 HTTPS 入口部署时，将 `NEXUS_SECURE_COOKIES` 设为 `1`，并在相应部署环境配置代理、可信主机和访问控制。
+- Compose 使用非 root 用户、丢弃 Linux capabilities，并开启 `no-new-privileges`。默认 API 挂载自己的 SQLite 命名卷。开发模式开放健康检查与 OpenAPI 文档。管理接口根据控制台会话权限授权。
+- 开发环境使用本地回环 HTTP。生产部署在同源 HTTPS 入口使用安全 Cookie 和静态控制台。 [生产部署指南](../deployment/production.md)
 
 ## 身份与权限设计
 
-首次迁移写入四个稳定的角色标识。当前可以通过本地 CLI 一次性初始化管理员。其余角色用于后续授权策略。
+首次迁移写入四个角色。部署者在本机初始化紧急管理员，并通过受控 CLI 管理 OIDC 账户。
 
-| 标识            | 计划授权范围                       |
-| --------------- | ---------------------------------- |
-| `administrator` | 系统配置、账户和显式授权的敏感操作 |
-| `operator`      | 已获授权的节点和服务的运维操作     |
-| `developer`     | 已分配的模型、工作流和开发空间     |
-| `viewer`        | 已授权资源的只读状态               |
+| 标识            | 授权范围                         |
+| --------------- | -------------------------------- |
+| `administrator` | 系统、账户和高权限操作           |
+| `operator`      | 已注册应用的启停、重启和资源状态 |
+| `developer`     | 资源状态、自己的计算任务与结果   |
+| `viewer`        | 系统、节点和应用的只读状态       |
 
-管理员密码在 SQLite 中保存为 Argon2id 哈希。会话令牌通过同源 `HttpOnly`、`SameSite=Strict` Cookie 传输，数据库仅保存令牌摘要。会话有效期为八小时，退出时撤销。登录使用每个 API 进程每分钟八次尝试的本地限速。修改和登录操作要求自定义 `X-Nexus-Request: 1` 头，浏览器跨源请求不获授权。 [Argon2 API](https://argon2-cffi.readthedocs.io/en/stable/api.html)
+本地密码使用 Argon2id。控制台会话通过 `HttpOnly`、`SameSite=Strict` Cookie 传输，数据库仅保存令牌摘要。生产 Cookie 增加 `Secure`。OIDC 使用授权码、S256 PKCE、浏览器绑定的一次性 state、nonce 和签名 ID Token，账户使用 `issuer + sub` 绑定。角色变化或停用撤销已有会话。写入需要自定义 `X-Nexus-Request: 1` 请求头，跨源请求不获授权。API 按连接来源及账户限流，登录、节点注册和模型请求有单独额度。 [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
 
 ## Docker 管理边界
 

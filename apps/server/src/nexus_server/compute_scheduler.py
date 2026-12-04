@@ -193,7 +193,7 @@ class ComputeScheduler:
         job.message = reason
         return False
 
-    def submit(self, spec, actor):
+    def submit(self, spec, actor, *, owner_id=None):
         if not self.executors:
             raise ApiProblem(
                 503, "compute_disabled", "Configure at least one compute executor."
@@ -221,6 +221,7 @@ class ComputeScheduler:
                         "This model was not loaded by the scheduler.",
                     )
             job = empty_job(spec)
+            job.owner_id = owner_id
             db.add(job)
             if not spec.allow_queue and not self.reserve_now(db, job, spec):
                 raise ApiProblem(
@@ -248,7 +249,7 @@ class ComputeScheduler:
             db, job, spec, [JobInput.model_validate(peer) for peer in peers]
         )
 
-    def cancel(self, identity, actor):
+    def cancel(self, identity, actor, *, owner_id=None):
         with Session(self.engine, expire_on_commit=False) as db:
             db.execute(
                 update(ComputeJob)
@@ -256,7 +257,7 @@ class ComputeScheduler:
                 .values(updated_at=ComputeJob.updated_at)
             )
             job = db.get(ComputeJob, identity)
-            if not job:
+            if not job or (owner_id is not None and job.owner_id != owner_id):
                 raise ApiProblem(
                     404, "compute_job_missing", "The compute task does not exist."
                 )

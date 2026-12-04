@@ -6,7 +6,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
+from nexus_server.access import Capability
+from nexus_server.auth import AUTH_ERRORS, ComputeAccess, require_write_header
 from nexus_server.compute_policy import (
     ComputeKind,
     EngineID,
@@ -112,7 +113,7 @@ def job_view(job, detail=False):
 
 
 @router.get("", operation_id="getComputeResources")
-def resources(request: Request, _admin: Admin) -> ComputeView:
+def resources(request: Request, _principal: ComputeAccess) -> ComputeView:
     manager = request.app.state.compute
     with Session(manager.engine) as db:
         now = int(time())
@@ -147,21 +148,26 @@ def resources(request: Request, _admin: Admin) -> ComputeView:
 
 
 @router.get("/jobs", operation_id="listComputeJobs")
-def jobs(request: Request, _admin: Admin) -> list[JobView]:
+def jobs(request: Request, principal: ComputeAccess) -> list[JobView]:
     with Session(request.app.state.compute.engine) as db:
+        statement = select(ComputeJob)
+        if not principal.can(Capability.ADMIN):
+            statement = statement.where(ComputeJob.owner_id == principal.id)
         latest = db.scalars(
-            select(ComputeJob)
-            .order_by(ComputeJob.created_at.desc(), ComputeJob.id.desc())
-            .limit(100)
+            statement.order_by(
+                ComputeJob.created_at.desc(), ComputeJob.id.desc()
+            ).limit(100)
         )
         return [job_view(row) for row in latest]
 
 
 @router.get("/jobs/{identity}", operation_id="getComputeJob")
-def get_job(identity: UUID, request: Request, _admin: Admin) -> JobDetail:
+def get_job(identity: UUID, request: Request, principal: ComputeAccess) -> JobDetail:
     with Session(request.app.state.compute.engine) as db:
         row = db.get(ComputeJob, str(identity))
-        if not row:
+        if not row or (
+            not principal.can(Capability.ADMIN) and row.owner_id != principal.id
+        ):
             raise ApiProblem(
                 404, "compute_job_missing", "The compute task does not exist."
             )
@@ -171,20 +177,38 @@ def get_job(identity: UUID, request: Request, _admin: Admin) -> JobDetail:
 @router.post(
     "/jobs", operation_id="submitComputeJob", status_code=202, dependencies=WRITE
 )
-def submit(payload: JobInput, request: Request, admin: Admin) -> JobView:
-    return job_view(request.app.state.compute.submit(payload, admin.username))
+def submit(payload: JobInput, request: Request, principal: ComputeAccess) -> JobView:
+    if not principal.can(Capability.ADMIN) and (
+        payload.task_type in ("model_load", "model_unload")
+        or payload.priority == "high"
+    ):
+        raise ApiProblem(
+            403,
+            "permission_denied",
+            "Only administrators can manage model residency or use high priority.",
+        )
+    return job_view(
+        request.app.state.compute.submit(
+            payload, principal.username, owner_id=principal.id
+        )
+    )
 
 
 @router.post(
     "/jobs/{identity}/cancel", operation_id="cancelComputeJob", dependencies=WRITE
 )
-def cancel(identity: UUID, request: Request, admin: Admin) -> JobView:
-    return job_view(request.app.state.compute.cancel(str(identity), admin.username))
+def cancel(identity: UUID, request: Request, principal: ComputeAccess) -> JobView:
+    owner_id = None if principal.can(Capability.ADMIN) else principal.id
+    return job_view(
+        request.app.state.compute.cancel(
+            str(identity), principal.username, owner_id=owner_id
+        )
+    )
 
 
 @router.get("/executors/{identity}/models", operation_id="listComputeModels")
 async def models(
-    identity: EngineID, request: Request, _admin: Admin
+    identity: EngineID, request: Request, _principal: ComputeAccess
 ) -> list[ComputeModelView]:
     manager = request.app.state.compute
     executor = manager.executors.get(identity)

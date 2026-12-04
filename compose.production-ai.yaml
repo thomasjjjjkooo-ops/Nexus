@@ -1,0 +1,80 @@
+services:
+  api:
+    environment:
+      NEXUS_LITELLM_URL: http://litellm:4000
+      NEXUS_LITELLM_KEY_FILE: /run/secrets/litellm-key
+      NEXUS_AI_ENCRYPTION_KEY_FILE: /run/secrets/ai-key
+      NEXUS_AI_ALLOWED_BASES: ${NEXUS_AI_ALLOWED_BASES:-}
+    secrets:
+      - litellm-key
+      - ai-key
+  litellm-db:
+    image: postgres:17.10-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_DB: litellm
+      POSTGRES_PASSWORD_FILE: /run/secrets/litellm-db-password
+    secrets:
+      - litellm-db-password
+    volumes:
+      - litellm-data:/var/lib/postgresql/data
+    networks: [ai-database]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, pg_isready, -U, litellm, -d, litellm]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.111.0@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
+    command: [--config, /nexus-litellm.yaml, --host, 0.0.0.0, --port, "4000"]
+    entrypoint: [python, /nexus-start-litellm.py]
+    secrets:
+      - litellm-key
+      - litellm-salt
+      - litellm-db-password
+    configs:
+      - source: nexus-litellm
+        target: /nexus-litellm.yaml
+      - source: nexus-litellm-start
+        target: /nexus-start-litellm.py
+    networks: [default, ai-database]
+    restart: unless-stopped
+    depends_on:
+      litellm-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          CMD,
+          python,
+          -c,
+          "from urllib.request import urlopen; urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3).close()",
+        ]
+      interval: 5s
+      timeout: 4s
+      start_period: 45s
+      retries: 24
+
+volumes:
+  litellm-data:
+
+networks:
+  ai-database:
+    internal: true
+
+configs:
+  nexus-litellm:
+    file: ./infrastructure/docker/litellm.yaml
+  nexus-litellm-start:
+    file: ./infrastructure/docker/start_litellm.py
+
+secrets:
+  litellm-key:
+    file: ${NEXUS_LITELLM_KEY_PATH:?Set the LiteLLM master key file path}
+  litellm-salt:
+    file: ${NEXUS_LITELLM_SALT_PATH:?Set the LiteLLM salt file path}
+  litellm-db-password:
+    file: ${NEXUS_LITELLM_DB_PASSWORD_PATH:?Set the LiteLLM database password file path}
+  ai-key:
+    file: ${NEXUS_AI_KEY_PATH:?Set the Nexus encryption key file path}

@@ -15,6 +15,8 @@ from nexus_server.db import (
     DeploymentOperation,
     GpuDevice,
     NetworkConfiguration,
+    OidcAccount,
+    OidcTransaction,
     RemoteNode,
     User,
 )
@@ -43,15 +45,17 @@ class HealthResponse(BaseModel):
 def health(request: Request, response: Response) -> HealthResponse | JSONResponse:
     try:
         with request.app.state.engine.connect() as connection:
-            connection.execute(select(User.id).limit(1)).close()
+            connection.execute(select(User.disabled).limit(1)).close()
             connection.execute(select(Application.id).limit(1)).close()
             connection.execute(select(DeploymentOperation.id).limit(1)).close()
             connection.execute(select(AiModel.id).limit(1)).close()
             connection.execute(select(ComfyRun.id).limit(1)).close()
             connection.execute(select(NetworkConfiguration.id).limit(1)).close()
             connection.execute(select(RemoteNode.id).limit(1)).close()
-            connection.execute(select(ComputeJob.id).limit(1)).close()
+            connection.execute(select(ComputeJob.owner_id).limit(1)).close()
             connection.execute(select(GpuDevice.identity).limit(1)).close()
+            connection.execute(select(OidcAccount.user_id).limit(1)).close()
+            connection.execute(select(OidcTransaction.state_hash).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

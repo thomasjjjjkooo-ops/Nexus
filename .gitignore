@@ -19,3 +19,5 @@ test-results/
 /nexus-agent
 /nexus-agent.exe
 /models/
+.nexus-secrets/
+*.backup

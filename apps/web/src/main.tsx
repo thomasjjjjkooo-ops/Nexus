@@ -5,7 +5,7 @@ import {
   useMutation,
   useQuery,
 } from "@tanstack/react-query";
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api, ApiError, getAccount } from "./api";
@@ -27,13 +27,19 @@ const client = new QueryClient({
   }),
 });
 
-function clearAccount() {
-  void client.cancelQueries({ queryKey: accountKey }, { revert: false });
-  client.setQueryData(accountKey, null);
+function clearPrivateQueries() {
   client.removeQueries({
     predicate: (query) =>
-      query.queryKey[0] !== "account" && query.queryKey[0] !== "health",
+      !["account", "health", "auth-methods"].includes(
+        String(query.queryKey[0]),
+      ),
   });
+}
+
+function clearAccount() {
+  void client.cancelQueries({ queryKey: accountKey }, { revert: false });
+  clearPrivateQueries();
+  client.setQueryData(accountKey, null);
 }
 
 function HealthStrip() {
@@ -87,6 +93,18 @@ function Login({
   pending: boolean;
   accountError: unknown;
 }) {
+  const methods = useQuery({
+    queryKey: ["auth-methods"],
+    queryFn: ({ signal }) =>
+      api<{ enabled: boolean }>("/auth/methods", { signal }),
+  });
+  const [oidcFailed] = useState(
+    () => new URLSearchParams(window.location.search).get("oidc") === "failed",
+  );
+  useEffect(() => {
+    if (oidcFailed)
+      window.history.replaceState(null, "", window.location.pathname);
+  }, [oidcFailed]);
   const signIn = useMutation({
     mutationFn: (body: { username: string; password: string }) =>
       api<Account>("/auth/login", { method: "POST", body }),
@@ -144,6 +162,12 @@ function Login({
             {t(signIn.isPending ? "fetching" : "signIn")}
           </button>
         </form>
+        {methods.data?.enabled && (
+          <a className="button" href="/api/v1/auth/oidc/start">
+            {t("oidcSignIn")}
+          </a>
+        )}
+        {oidcFailed && <p role="alert">{t("oidcFailed")}</p>}
         <HealthStrip />
       </section>
     </main>
@@ -155,8 +179,19 @@ function App() {
   useTheme();
   const account = useQuery({
     queryKey: accountKey,
-    queryFn: ({ signal }) => getAccount(signal),
+    queryFn: async ({ signal }) => {
+      const next = await getAccount(signal);
+      const previous = client.getQueryData<Account | null>(accountKey);
+      if (
+        previous &&
+        (previous.username !== next?.username || previous.role !== next?.role)
+      ) {
+        clearPrivateQueries();
+      }
+      return next;
+    },
     refetchInterval: 30000,
+    refetchOnWindowFocus: true,
   });
   const signOut = useMutation({
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
@@ -165,8 +200,12 @@ function App() {
       if (error instanceof ApiError && error.status === 401) clearAccount();
     },
   });
+  const currentIdentity = account.data
+    ? account.data.username + ":" + account.data.role
+    : null;
   return account.data ? (
     <Dashboard
+      key={currentIdentity}
       account={account.data}
       onSignOut={() => signOut.mutate()}
       signingOut={signOut.isPending}

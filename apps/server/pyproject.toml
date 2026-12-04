@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nexus-server"
-version = "0.1.0"
+version = "1.0.0"
 requires-python = ">=3.12"
 dependencies = [
     "alembic==1.20.1",
@@ -19,6 +19,7 @@ dependencies = [
     "sqlalchemy==2.1.9",
     "uvicorn==0.55.0",
     "websockets==17.4",
+    "joserfc==1.8.0",
 ]
 
 [dependency-groups]
