@@ -14,7 +14,7 @@ from http.cookiejar import CookieJar
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import (
     HTTPCookieProcessor,
     HTTPSHandler,
@@ -512,7 +512,8 @@ def run(directory):
             "verify",
             "/backups/production.nexus",
         )
-        environment["NEXUS_HTTPS_PORT"] = "0"
+        restore_port = free_ports(1)[0]
+        environment["NEXUS_HTTPS_PORT"] = str(restore_port)
         project(
             restore_name,
             "run",
@@ -528,10 +529,16 @@ def run(directory):
             "/data/nexus.db",
         )
         project(restore_name, "up", "--wait", "--wait-timeout", "90", "api", "web")
-        address = project(restore_name, "port", "web", "8443").stdout.strip()
-        restored = "https://localhost:" + address.rsplit(":", 1)[-1]
+        restored = f"https://localhost:{restore_port}"
         fresh, restored_cookies = session(ca)
-        fresh(restored, SUFFIX + "/health")
+
+        def restored_ready():
+            try:
+                return fresh(restored, SUFFIX + "/health")[0]["database"] == "ready"
+            except (URLError, AssertionError):
+                return False
+
+        wait(restored_ready, timeout=30)
         cookie = next(item for item in cookies if item.value == auth_cookie)
         restored_cookies.set_cookie(cookie)
         fresh(restored, SUFFIX + "/auth/me", status=401)
@@ -554,6 +561,7 @@ def run(directory):
         assert "production-viewer viewer disabled" in form
         project(restore_name, "kill", "-s", "SIGKILL", "api")
         project(restore_name, "up", "--wait", "--wait-timeout", "90", "api", "web")
+        wait(restored_ready, timeout=30)
         assert len(fresh(restored, SUFFIX + "/apps")[0]) == 100
         logs = compose("logs", "--no-color", "api", "web").stdout
         assert all(
