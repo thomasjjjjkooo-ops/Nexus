@@ -56,15 +56,16 @@ def workspace(target: Path):
 
 
 def install(staged: Path, target: Path) -> None:
-    with staged.open("rb") as file:
+    with staged.open("r+b") as file:
         os.fsync(file.fileno())
     # A hard link creates the destination atomically and can never replace it.
     os.link(staged, target)
-    directory = os.open(target.absolute().parent, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    if os.name != "nt":
+        directory = os.open(target.absolute().parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
 
 def check_database(path: Path, configurations: Config | None = None) -> str:

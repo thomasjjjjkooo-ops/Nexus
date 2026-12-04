@@ -146,7 +146,7 @@ def read_executors():
         keys = {}
         for entry in entries:
             if entry.api_key_file:
-                value = Path(entry.api_key_file).read_text().strip()
+                value = Path(entry.api_key_file).read_text(encoding="utf-8").strip()
                 if not value:
                     raise ValueError("The model API key is empty.")
                 keys[entry.id] = SecretStr(value)

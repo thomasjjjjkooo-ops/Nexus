@@ -57,7 +57,7 @@ def system_status(request: Request, _admin: Observe) -> SystemMetrics:
     ):
         disk_path = Path(url.database).resolve().parent
     memory = psutil.virtual_memory()
-    disk = psutil.disk_usage(disk_path)
+    disk = psutil.disk_usage(str(disk_path))
     network_before = psutil.net_io_counters()
     started = monotonic()
     cpu = psutil.cpu_percent(interval=0.15)

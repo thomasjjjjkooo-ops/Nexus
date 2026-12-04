@@ -38,16 +38,19 @@ CONFIG_DIRECTORY = Path("/network")
 
 
 def atomic_config(path: Path, contents: str):
-    with NamedTemporaryFile(
-        dir=path.parent, mode="w", encoding="utf-8", delete=False
-    ) as file:
-        pending = Path(file.name)
-        try:
+    pending: Path | None = None
+    try:
+        with NamedTemporaryFile(
+            dir=path.parent, mode="w", encoding="utf-8", newline="\n", delete=False
+        ) as file:
+            pending = Path(file.name)
             file.write(contents)
             file.flush()
             os.fsync(file.fileno())
-            os.replace(pending, path)
-        finally:
+        os.replace(pending, path)
+        pending = None
+    finally:
+        if pending is not None:
             pending.unlink(missing_ok=True)
 
 

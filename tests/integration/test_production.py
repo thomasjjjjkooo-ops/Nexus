@@ -1,3 +1,4 @@
+import os
 from base64 import urlsafe_b64encode
 from dataclasses import replace
 from pathlib import Path
@@ -342,7 +343,8 @@ def test_encrypted_backup_restore_and_secret_rotation(instance, tmp_path):
             old.open(credential)
     assert create(source, archive, key) == "0008"
     assert marker.encode() not in archive.read_bytes()
-    assert archive.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert archive.stat().st_mode & 0o777 == 0o600
     assert restore(archive, replacement, key, config=config, verify_only=True) == "0008"
     assert not replacement.exists()
     with pytest.raises(InvalidTag):
@@ -351,13 +353,21 @@ def test_encrypted_backup_restore_and_secret_rotation(instance, tmp_path):
     assert restore(archive, replacement, key, config=config) == "0008"
     with pytest.raises(ValueError, match="already exists"):
         restore(archive, replacement, key, config=config)
-    with Session(build_engine(f"sqlite:///{replacement}")) as db:
-        assert db.scalar(select(Application.name)) == "Retained storage"
-        assert db.scalar(select(LoginSession.token_hash)) is None
-        assert db.scalar(select(AiClientKey.revoked_at)) is not None
-        assert db.scalar(select(User.disabled).where(User.username == "backup-viewer"))
-        assert db.scalar(select(ComputeJob.state)) == "interrupted"
-        assert Vault(new_key).open(db.scalar(select(AiProvider.credential))) == marker
+    restored = build_engine(f"sqlite:///{replacement.as_posix()}")
+    try:
+        with Session(restored) as db:
+            assert db.scalar(select(Application.name)) == "Retained storage"
+            assert db.scalar(select(LoginSession.token_hash)) is None
+            assert db.scalar(select(AiClientKey.revoked_at)) is not None
+            assert db.scalar(
+                select(User.disabled).where(User.username == "backup-viewer")
+            )
+            assert db.scalar(select(ComputeJob.state)) == "interrupted"
+            assert (
+                Vault(new_key).open(db.scalar(select(AiProvider.credential))) == marker
+            )
+    finally:
+        restored.dispose()
     engine.dispose()
 
 

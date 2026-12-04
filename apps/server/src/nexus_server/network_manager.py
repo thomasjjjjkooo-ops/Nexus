@@ -120,7 +120,7 @@ class NetworkManager:
         for kind in ENGINES:
             backup = self.services.path(kind, "previous")
             if backup.exists():
-                contents[kind] = backup.read_text()
+                contents[kind] = backup.read_text(encoding="utf-8")
                 atomic_config(self.services.path(kind), contents[kind])
         for kind, config in contents.items():
             identity = self.services.container(kind, optional=True)
@@ -162,7 +162,10 @@ class NetworkManager:
                     "Network configuration files could not be initialized. Check volume permissions and retry.",
                 ) from error
         try:
-            before = {kind: self.services.path(kind).read_text() for kind in ENGINES}
+            before = {
+                kind: self.services.path(kind).read_text(encoding="utf-8")
+                for kind in ENGINES
+            }
         except OSError as error:
             raise ApiProblem(
                 503,
@@ -218,7 +221,7 @@ class NetworkManager:
             for kind in changed:
                 atomic_config(
                     self.services.path(kind, "previous"),
-                    self.services.path(kind).read_text(),
+                    self.services.path(kind).read_text(encoding="utf-8"),
                 )
             self.record(revision, previous, pending=True, result="applying")
             try:

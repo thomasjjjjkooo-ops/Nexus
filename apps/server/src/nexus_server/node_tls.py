@@ -23,7 +23,8 @@ def key_bytes(key):
 
 
 def write(path, data, permissions):
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, permissions)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(path, flags, permissions)
     with os.fdopen(descriptor, "wb") as stream:
         stream.write(data)
 

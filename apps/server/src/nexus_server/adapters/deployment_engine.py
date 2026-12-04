@@ -45,10 +45,12 @@ class DeploymentEngine:
         self.closing = Event()
 
     def executable(self) -> str:
-        path = (
-            shutil.which("docker")
-            or "/Applications/Docker.app/Contents/Resources/bin/docker"
+        fallback = (
+            r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
+            if os.name == "nt"
+            else "/Applications/Docker.app/Contents/Resources/bin/docker"
         )
+        path = shutil.which("docker") or fallback
         if not self.socket:
             raise ApiProblem(
                 503,
@@ -87,6 +89,7 @@ class DeploymentEngine:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
             errors="replace",
             start_new_session=os.name == "posix",
         ) as process:

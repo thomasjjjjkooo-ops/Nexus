@@ -2,7 +2,9 @@ from secrets import token_urlsafe
 
 import pytest
 
+from nexus_server.adapters.network_services import atomic_config
 from nexus_server.config import Settings
+from nexus_server.node_tls import create_tls_files
 
 
 def test_defaults_to_local_database(monkeypatch):
@@ -38,7 +40,7 @@ def test_production_uses_file_secrets_and_configured_https_origin(
 ):
     key = token_urlsafe(32)
     location = tmp_path / "oidc-secret"
-    location.write_text(key + "\n")
+    location.write_text(key + "\n", encoding="utf-8")
     monkeypatch.setenv("NEXUS_PRODUCTION", "1")
     monkeypatch.setenv(
         "NEXUS_OIDC_ISSUER", "https://login.example/application/o/nexus/"
@@ -67,3 +69,21 @@ def test_production_uses_file_secrets_and_configured_https_origin(
     monkeypatch.setenv("NEXUS_PUBLIC_ORIGIN", "http://nexus.example")
     with pytest.raises(ValueError, match="HTTPS"):
         Settings.from_env()
+
+
+def test_atomic_config_replaces_existing_file_with_lf_utf8(tmp_path):
+    target = tmp_path / "active"
+    atomic_config(target, "first\nline\n")
+    atomic_config(target, "second\n中文\n")
+    raw = target.read_bytes()
+    assert raw == "second\n中文\n".encode()
+    assert b"\r\n" not in raw
+
+
+def test_node_tls_writes_lf_pem_files(tmp_path):
+    directory = tmp_path / "tls"
+    create_tls_files(directory, ["127.0.0.1", "nexus.internal"])
+    for name in ("ca.pem", "ca-key.pem", "server.pem", "server-key.pem"):
+        data = (directory / name).read_bytes()
+        assert data.startswith(b"-----BEGIN ")
+        assert b"\r\n" not in data
