@@ -152,7 +152,11 @@ func execute(ctx context.Context, engine *dockerEngine, job command) result {
 		outcome.LogText, outcome.Truncated, outcome.Error = engine.logs(ctx, path, detail.Config.Tty)
 		return outcome
 	}
-	response, err := engine.request(ctx, http.MethodPost, path+"/"+job.Action+"?t=5")
+	actionPath := path + "/" + job.Action
+	if job.Action != "start" {
+		actionPath += "?t=5"
+	}
+	response, err := engine.request(ctx, http.MethodPost, actionPath)
 	if err != nil {
 		outcome.Error = "docker_unavailable"
 		return outcome

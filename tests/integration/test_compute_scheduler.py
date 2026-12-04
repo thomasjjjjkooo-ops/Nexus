@@ -2,12 +2,13 @@ from time import time
 from types import SimpleNamespace
 
 from httpx2 import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_nodes import settings  # noqa: F401 - fixture
 
 from nexus_server.compute_policy import JobInput
 from nexus_server.compute_scheduler import ComputeScheduler
-from nexus_server.db import ComputeJob, GpuDevice, RemoteNode
+from nexus_server.db import ComputeJob, ComputeModel, GpuDevice, RemoteNode
 
 
 def spec(**options):
@@ -126,5 +127,90 @@ def test_cuda_missing_or_stale_sample_never_satisfies_a_memory_request(
             db.commit()
         (launched,) = manager.queue_tick()
         assert launched[0] == job.id
+    finally:
+        engine.dispose()
+
+
+def test_memory_pressure_queues_unload_for_idle_owned_model_before_timeout(
+    settings,  # noqa: F811 - pytest fixture
+    monkeypatch,
+):
+    from nexus_server.db import build_engine
+
+    identity = "c" * 64
+    monkeypatch.setenv(
+        "NEXUS_GPU_EXECUTORS",
+        '[{"id":"cuda-test","kind":"llama","compute":"cuda",'
+        f'"base_url":"http://fixture:8080","node_id":"{identity}","device_id":"GPU-test",'
+        '"models":[{"name":"model-a","idle_seconds":600},{"name":"model-b","idle_seconds":600}]}]',
+    )
+    engine = build_engine(settings.database_url)
+    manager = scheduler(engine)
+    now = int(time())
+    try:
+        with Session(engine) as db:
+            node = RemoteNode(
+                id=identity,
+                public_key="d" * 43,
+                name="CUDA fixture",
+                tags=[],
+                grants=[],
+                registered_at=now,
+                last_seen=now,
+                report={"gpus": [{"id": "GPU-test", "sampled_at": now}]},
+            )
+            db.add(node)
+            db.flush()
+            db.add(
+                GpuDevice(
+                    node_id=identity,
+                    identity="GPU-test",
+                    sampled_at=now,
+                    metrics={"backend": "cuda", "free_mib": 512},
+                )
+            )
+            db.add(
+                ComputeModel(
+                    executor_id="cuda-test",
+                    name="model-a",
+                    owned=True,
+                    observed_state="loaded",
+                    last_used_at=now,
+                )
+            )
+            db.commit()
+
+        # Blocked job requesting the same model must not trigger a self-defeating unload.
+        same = manager.submit(
+            spec(compute="cuda", model="model-a", estimated_memory_mib=2048), "test"
+        )
+        assert manager.queue_tick() == []
+        manager.idle_models()
+        with Session(engine) as db:
+            unloads = db.scalars(
+                select(ComputeJob).where(ComputeJob.task_type == "model_unload")
+            ).all()
+            assert unloads == []
+        manager.cancel(same.id, "test")
+
+        # Blocked job requesting a different model on the same GPU triggers a high-priority unload.
+        waiting = manager.submit(
+            spec(compute="cuda", model="model-b", estimated_memory_mib=2048), "test"
+        )
+        assert manager.queue_tick() == []
+        manager.idle_models()
+        manager.idle_models()  # Idempotent: does not queue duplicate unloads.
+        with Session(engine) as db:
+            assert db.get(ComputeJob, waiting.id).message == "insufficient_memory"
+            unloads = db.scalars(
+                select(ComputeJob).where(ComputeJob.task_type == "model_unload")
+            ).all()
+            assert len(unloads) == 1
+            assert unloads[0].spec["model"] == "model-a"
+            assert unloads[0].priority == 2
+        (launched,) = manager.queue_tick()
+        assert (
+            launched[2].task_type == "model_unload" and launched[2].model == "model-a"
+        )
     finally:
         engine.dispose()

@@ -614,39 +614,77 @@ class ComputeScheduler:
     def idle_models(self):
         now = int(time())
         with Session(self.engine) as db:
+            pending = db.scalars(
+                select(ComputeJob).where(
+                    ComputeJob.state.in_(("queued", *ACTIVE))
+                    | ComputeJob.executor_lock.is_not(None)
+                )
+            ).all()
+            pending_specs = [
+                (item, JobInput.model_validate(item.spec)) for item in pending
+            ]
+            blocked_resources: dict[str, list[tuple[ComputeJob, JobInput]]] = {}
+            for item, spec in pending_specs:
+                if item.state != "queued" or item.message != "insufficient_memory":
+                    continue
+                for candidate in self.executors.values():
+                    if compatible(spec, candidate):
+                        blocked_resources.setdefault(candidate.resource_key, []).append(
+                            (item, spec)
+                        )
             for row in db.scalars(
                 select(ComputeModel).where(ComputeModel.owned.is_(True))
             ):
+                if row.observed_state == "unloaded":
+                    continue
                 executor = self.executors.get(row.executor_id)
                 if not executor or executor.kind != "llama":
                     continue
                 model = next(
                     (item for item in executor.models if item.name == row.name), None
                 )
-                if not model or now - row.last_used_at < model.idle_seconds:
+                if not model:
                     continue
-                pending = db.scalars(
-                    select(ComputeJob).where(
-                        ComputeJob.state.in_(("queued", *ACTIVE))
-                        | (ComputeJob.executor_lock == executor.id)
-                    )
-                ).all()
                 if any(
                     item.executor_lock == executor.id
+                    or item.device_lock == executor.resource_key
                     or (
-                        item.spec.get("model") == row.name
-                        and compatible(JobInput.model_validate(item.spec), executor)
+                        spec.task_type == "model_unload"
+                        and spec.executor == executor.id
+                        and spec.model == row.name
                     )
-                    for item in pending
+                    for item, spec in pending_specs
                 ):
+                    continue
+                waiting_for_model = [
+                    item.priority
+                    for item, spec in pending_specs
+                    if spec.model == row.name and compatible(spec, executor)
+                ]
+                timed_out = (
+                    now - row.last_used_at >= model.idle_seconds
+                    and not waiting_for_model
+                )
+                pressure_jobs = [
+                    item.priority
+                    for item, spec in blocked_resources.get(executor.resource_key, ())
+                    if not (spec.model == row.name and compatible(spec, executor))
+                ]
+                pressure = bool(pressure_jobs) and (
+                    not waiting_for_model or max(pressure_jobs) > max(waiting_for_model)
+                )
+                if not timed_out and not pressure:
                     continue
                 spec = JobInput(
                     task_type="model_unload",
                     model=row.name,
                     executor=executor.id,
                     compute=executor.compute,
+                    priority="high" if pressure else "normal",
                 )
-                db.add(empty_job(spec))
+                job = empty_job(spec)
+                db.add(job)
+                pending_specs.append((job, spec))
             db.commit()
 
     async def maintenance(self, held):

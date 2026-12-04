@@ -1,5 +1,11 @@
 # Change Log
 
+## Unreleased
+
+- 显存或内存不足导致计算任务排队时，主动为同一设备上的空闲自有模型排入高优先级官方卸载任务（仍要求路由确认空闲，不终止未知进程）。
+- 补全 Phase 6 计算调度与 OIDC 错误码的中英文映射。
+- 修正 Node Agent Docker `start` 操作不再附带多余的 `?t=5` 查询参数。
+
 ## v1.0.0 · 2026-12-04
 
 - 增加 HTTPS 生产配置、OIDC Authorization Code + PKCE 登录、四种角色及计算任务的逐账户访问控制。

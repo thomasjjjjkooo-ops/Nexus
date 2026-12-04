@@ -81,3 +81,35 @@ func TestDockerRefusesUnmanagedAndReadOnlyOperations(t *testing.T) {
 		t.Fatalf("unsupported command was not rejected: %+v, %d requests", got, calls)
 	}
 }
+
+func TestDockerLifecycleQueryParameters(t *testing.T) {
+	identity := strings.Repeat("b", 64)
+	var posts []string
+	engine := &dockerEngine{client: &http.Client{Transport: dockerTransport(func(request *http.Request) (*http.Response, error) {
+		if request.Method == http.MethodGet {
+			response := `{"Id":"` + identity + `","Config":{"Labels":{"io.nexus.node-managed":"true"}}}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
+		}
+		posts = append(posts, request.URL.RequestURI())
+		return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}}
+	for _, action := range []string{"start", "stop", "restart"} {
+		job := command{ID: action, Action: action, ContainerID: identity, ExpiresAt: time.Now().Unix() + 30}
+		if got := execute(t.Context(), engine, job); got.Error != "" {
+			t.Fatalf("%s failed: %+v", action, got)
+		}
+	}
+	want := []string{
+		"/v1.48/containers/" + identity + "/start",
+		"/v1.48/containers/" + identity + "/stop?t=5",
+		"/v1.48/containers/" + identity + "/restart?t=5",
+	}
+	if len(posts) != len(want) {
+		t.Fatalf("expected %d POST requests, got %v", len(want), posts)
+	}
+	for index := range want {
+		if posts[index] != want[index] {
+			t.Fatalf("POST %d = %q, want %q", index, posts[index], want[index])
+		}
+	}
+}
