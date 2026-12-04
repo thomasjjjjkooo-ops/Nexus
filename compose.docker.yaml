@@ -1,0 +1,13 @@
+services:
+  api:
+    environment:
+      NEXUS_DOCKER_SOCKET: /run/nexus-docker.sock
+    group_add:
+      - "${NEXUS_DOCKER_GID:-0}"
+    volumes:
+      - type: bind
+        source: ${NEXUS_DOCKER_SOCKET_PATH:-/var/run/docker.sock}
+        target: /run/nexus-docker.sock
+        read_only: true
+        bind:
+          create_host_path: false

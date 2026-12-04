@@ -50,6 +50,10 @@ jobs:
           set -euo pipefail
           curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/health | jq -e '.status == "ok" and .database == "ready"'
           curl --fail --silent --show-error http://127.0.0.1:5173/api/v1/health | jq -e '.status == "ok" and .database == "ready"'
+      - name: Exercise the Docker adapter with disposable containers
+        run: |
+          export NEXUS_DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)"
+          python3 tests/integration/smoke_compose.py
       - if: failure()
         run: docker compose logs --no-color
       - if: always()

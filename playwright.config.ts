@@ -18,6 +18,7 @@ export default defineConfig({
       command:
         "uv run --locked --directory apps/server python ../../tests/e2e/serve_api.py",
       url: apiURL + "/api/v1/health",
+      env: { NEXUS_DOCKER_SOCKET: "", NEXUS_SECURE_COOKIES: "" },
       gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
       reuseExistingServer: false,
     },

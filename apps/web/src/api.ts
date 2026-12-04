@@ -1,0 +1,68 @@
+import type { components } from "@nexus/contracts";
+
+type Schema = components["schemas"];
+export type Account = Schema["Account"];
+export type Activity = Schema["AuditEntry"];
+export type AppInput = Schema["ApplicationInput"];
+export type ContainerList = Schema["DockerContainers"];
+export type LogOutput = Schema["LogOutput"];
+export type RegisteredApp = Schema["RegisteredApp"];
+export type ServiceStatus = Schema["ServiceStatus"];
+export type SystemMetrics = Schema["SystemMetrics"];
+export type Operation = "start" | "stop" | "restart";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(
+  path: string,
+  options: {
+    method?: "GET" | "POST" | "PUT" | "DELETE";
+    body?: unknown;
+    signal?: AbortSignal;
+  } = {},
+): Promise<T> {
+  const method = options.method ?? "GET";
+  const headers = new Headers();
+  if (method !== "GET") headers.set("X-Nexus-Request", "1");
+  if (options.body !== undefined)
+    headers.set("Content-Type", "application/json");
+  const timeout = AbortSignal.timeout(15000);
+  const response = await fetch("/api/v1" + path, {
+    method,
+    headers,
+    credentials: "same-origin",
+    cache: "no-store",
+    signal: options.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  if (!response.ok) {
+    const problem: Partial<Schema["ErrorResponse"]> = await response
+      .json()
+      .catch(() => ({}));
+    throw new ApiError(
+      response.status,
+      problem?.error?.code ?? "",
+      problem?.error?.message ?? "",
+    );
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+export async function getAccount(signal: AbortSignal): Promise<Account | null> {
+  try {
+    return await api<Account>("/auth/me", { signal });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  }
+}

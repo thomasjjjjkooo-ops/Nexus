@@ -22,10 +22,12 @@ def database(tmp_path, monkeypatch):
 
 def test_migration_upgrade_repeat_downgrade_and_restore(database):
     url, config = database
+    command.upgrade(config, "0001")
+    engine = build_engine(url)
+    assert "users" not in inspect(engine).get_table_names()
     command.upgrade(config, "head")
     command.upgrade(config, "head")
     command.check(config)
-    engine = build_engine(url)
     try:
         with engine.connect() as connection:
             assert set(connection.scalars(text("SELECT name FROM roles"))) == {

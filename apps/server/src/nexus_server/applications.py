@@ -1,0 +1,241 @@
+from time import time
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from nexus_server.adapters.base import Operation, ServiceAdapter, ServiceStatus
+from nexus_server.adapters.docker import ContainerSummary, DockerAdapter, LogOutput
+from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
+from nexus_server.db import Application, AuditEvent
+from nexus_server.network import WebURL
+from nexus_server.problem import ApiProblem, ErrorResponse
+
+Kind = Literal["external", "docker"]
+WRITE = [Depends(require_write_header)]
+APP_ERRORS = AUTH_ERRORS | {
+    404: {"model": ErrorResponse, "description": "Application or container not found"},
+    409: {
+        "model": ErrorResponse,
+        "description": "Conflict with the application or container state",
+    },
+    502: {"model": ErrorResponse, "description": "Docker returned an error"},
+    503: {"model": ErrorResponse, "description": "Docker unavailable"},
+}
+router = APIRouter(prefix="/api/v1/apps", responses=APP_ERRORS)
+
+
+class ApplicationInput(BaseModel):
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+    kind: Kind
+    ui_url: WebURL
+    health_url: WebURL | None = None
+    container_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validate_binding(self) -> "ApplicationInput":
+        if (self.kind == "docker") != (self.container_id is not None):
+            raise ValueError("A container ID is required for Docker applications only.")
+        return self
+
+
+class RegisteredApp(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    kind: Kind
+    ui_url: str
+    health_url: str | None
+    container_id: str | None
+
+
+class DockerContainers(BaseModel):
+    enabled: bool
+    containers: list[ContainerSummary]
+
+
+def get_app(database: Session, app_id: UUID) -> Application:
+    app = database.get(Application, str(app_id))
+    if app is None:
+        raise ApiProblem(
+            404, "application_missing", "The application is not registered."
+        )
+    return app
+
+
+def registered_app(request: Request, app_id: UUID) -> Application:
+    with Session(request.app.state.engine) as database:
+        return get_app(database, app_id)
+
+
+def validate_configuration(
+    request: Request, payload: ApplicationInput, existing: Application | None = None
+) -> None:
+    if (
+        payload.health_url
+        and str(payload.health_url) not in request.app.state.settings.health_targets
+    ):
+        raise ApiProblem(
+            403,
+            "health_target_not_allowed",
+            "The probe URL is outside the configured allowlist.",
+        )
+    if payload.container_id and (
+        existing is None or payload.container_id != existing.container_id
+    ):
+        request.app.state.docker.inspect(payload.container_id)
+
+
+def commit_configuration(database: Session) -> None:
+    try:
+        database.commit()
+    except IntegrityError as error:
+        raise ApiProblem(
+            409, "application_duplicate", "The name or container is already registered."
+        ) from error
+
+
+def audit_event(
+    actor: str, action: str, subject: str, outcome: str = "success"
+) -> AuditEvent:
+    return AuditEvent(
+        at=int(time()), actor=actor, action=action, subject=subject, outcome=outcome
+    )
+
+
+def docker_for_app(request: Request, app: Application) -> DockerAdapter:
+    if app.kind != "docker":
+        raise ApiProblem(
+            409,
+            "operation_unavailable",
+            "External applications only support health checks.",
+        )
+    return request.app.state.docker
+
+
+@router.get("", operation_id="listApps")
+def list_apps(request: Request, _admin: Admin) -> list[RegisteredApp]:
+    with Session(request.app.state.engine) as database:
+        return [
+            RegisteredApp.model_validate(app)
+            for app in database.scalars(
+                select(Application).order_by(Application.name, Application.id)
+            )
+        ]
+
+
+@router.get("/docker/containers", operation_id="listDockerContainers")
+def list_docker_containers(request: Request, _admin: Admin) -> DockerContainers:
+    adapter: DockerAdapter = request.app.state.docker
+    return DockerContainers(
+        enabled=adapter.client is not None,
+        containers=adapter.containers() if adapter.client else [],
+    )
+
+
+@router.post("", operation_id="registerApp", status_code=201, dependencies=WRITE)
+def register_app(
+    payload: ApplicationInput, request: Request, admin: Admin
+) -> RegisteredApp:
+    validate_configuration(request, payload)
+    with Session(request.app.state.engine, expire_on_commit=False) as database:
+        app = Application(id=str(uuid4()), **payload.model_dump(mode="json"))
+        database.add(app)
+        database.add(audit_event(admin.username, "app.register", app.name))
+        commit_configuration(database)
+        return RegisteredApp.model_validate(app)
+
+
+@router.get("/{app_id}", operation_id="getApp")
+def read_app(app_id: UUID, request: Request, _admin: Admin) -> RegisteredApp:
+    return RegisteredApp.model_validate(registered_app(request, app_id))
+
+
+@router.put("/{app_id}", operation_id="updateApp", dependencies=WRITE)
+def edit_app(
+    app_id: UUID, payload: ApplicationInput, request: Request, admin: Admin
+) -> RegisteredApp:
+    existing = registered_app(request, app_id)
+    validate_configuration(request, payload, existing)
+    with Session(request.app.state.engine, expire_on_commit=False) as database:
+        app = get_app(database, app_id)
+        for key, value in payload.model_dump(mode="json").items():
+            setattr(app, key, value)
+        database.add(audit_event(admin.username, "app.update", app.name))
+        commit_configuration(database)
+        return RegisteredApp.model_validate(app)
+
+
+@router.delete(
+    "/{app_id}", operation_id="unregisterApp", status_code=204, dependencies=WRITE
+)
+def remove_app(app_id: UUID, request: Request, admin: Admin) -> Response:
+    with Session(request.app.state.engine) as database:
+        app = get_app(database, app_id)
+        database.add(audit_event(admin.username, "app.unregister", app.name))
+        database.delete(app)
+        database.commit()
+    return Response(status_code=204)
+
+
+@router.get("/{app_id}/status", operation_id="getAppStatus")
+def app_status(app_id: UUID, request: Request, _admin: Admin) -> ServiceStatus:
+    app = registered_app(request, app_id)
+    adapter: ServiceAdapter = (
+        request.app.state.docker if app.kind == "docker" else request.app.state.external
+    )
+    return adapter.status(app)
+
+
+@router.get("/{app_id}/logs", operation_id="getAppLogs")
+def app_logs(
+    app_id: UUID,
+    request: Request,
+    admin: Admin,
+    tail: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> LogOutput:
+    app = registered_app(request, app_id)
+    adapter = docker_for_app(request, app)
+    logs = adapter.logs(app.container_id, tail)
+    with Session(request.app.state.engine) as database:
+        database.add(audit_event(admin.username, "app.logs", app.name))
+        database.commit()
+    return logs
+
+
+@router.post(
+    "/{app_id}/{operation}",
+    operation_id="operateApp",
+    status_code=204,
+    dependencies=WRITE,
+)
+def operate_app(
+    app_id: UUID, operation: Operation, request: Request, admin: Admin
+) -> Response:
+    app = registered_app(request, app_id)
+    adapter = docker_for_app(request, app)
+    engine = request.app.state.engine
+    with Session(engine, expire_on_commit=False) as database:
+        event = audit_event(admin.username, f"app.{operation}", app.name, "pending")
+        database.add(event)
+        database.commit()
+    outcome = "failed"
+    try:
+        adapter.operate(app.container_id, operation)
+        outcome = "success"
+    finally:
+        with Session(engine) as database:
+            database.execute(
+                update(AuditEvent)
+                .where(AuditEvent.id == event.id)
+                .values(outcome=outcome)
+            )
+            database.commit()
+    return Response(status_code=204)

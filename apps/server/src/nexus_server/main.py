@@ -5,13 +5,22 @@ from http import HTTPStatus
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from httpx2 import Client, HTTPTransport, Limits, Timeout
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from nexus_server import __version__
-from nexus_server.api import error_response, router
+from nexus_server.adapters.docker import DockerAdapter
+from nexus_server.adapters.external import ExternalAdapter, HttpProbe
+from nexus_server.api import router
+from nexus_server.applications import router as apps_router
+from nexus_server.auth import LoginLimiter
+from nexus_server.auth import router as auth_router
 from nexus_server.config import Settings
 from nexus_server.db import build_engine
+from nexus_server.observability import router as observability_router
+from nexus_server.problem import ApiProblem, error_response
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,9 +29,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = build_engine(settings.database_url)
+        app.state.settings = settings
+        app.state.login_limiter = LoginLimiter()
+        probe_client = Client(
+            trust_env=False, timeout=2.0, limits=Limits(max_connections=16)
+        )
+        docker_client = None
+        if settings.docker_socket:
+            docker_client = Client(
+                base_url="http://docker/v1.48",
+                transport=HTTPTransport(uds=settings.docker_socket),
+                trust_env=False,
+                timeout=Timeout(8, connect=2),
+            )
+        probe = HttpProbe(probe_client, settings.health_targets)
+        app.state.external = ExternalAdapter(probe)
+        app.state.docker = DockerAdapter(docker_client, probe)
         try:
             yield
         finally:
+            if docker_client is not None:
+                docker_client.close()
+            probe_client.close()
             app.state.engine.dispose()
 
     app = FastAPI(title="Nexus API", version=__version__, lifespan=lifespan)
@@ -31,6 +59,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allowed_hosts=["127.0.0.1", "localhost", "api"],
         www_redirect=False,
     )
+
+    @app.middleware("http")
+    async def prevent_api_caching(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/v1/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(ApiProblem)
+    async def api_problem(_request: Request, error: ApiProblem) -> JSONResponse:
+        return error_response(error.status, error.code, error.message)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(
+        _request: Request, _error: SQLAlchemyError
+    ) -> JSONResponse:
+        return error_response(
+            503, "database_unavailable", "The database could not complete the request."
+        )
 
     @app.exception_handler(HTTPException)
     async def http_error(_request: Request, error: HTTPException) -> JSONResponse:
@@ -52,6 +99,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return error_response(422, "invalid_request", "Request validation failed.")
 
     app.include_router(router)
+    app.include_router(auth_router)
+    app.include_router(apps_router)
+    app.include_router(observability_router)
     return app
 
 

@@ -1,0 +1,166 @@
+import hashlib
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from httpx2 import Client, MockTransport, Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from nexus_server.adapters.external import ExternalAdapter, HttpProbe
+from nexus_server.admin import create_admin
+from nexus_server.auth import COOKIE
+from nexus_server.config import Settings
+from nexus_server.db import LoginSession, User, build_engine
+from nexus_server.main import create_app
+
+API = "/api/v1"
+WRITE = {"X-Nexus-Request": "1"}
+ACCOUNT = {"username": "test-admin", "password": "test-only-console-credentials"}
+PROBE = "http://service.internal/health"
+EXTERNAL = {
+    "name": "Files",
+    "kind": "external",
+    "ui_url": "https://service.example/",
+    "health_url": PROBE,
+}
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'nexus.db').as_posix()}"
+    monkeypatch.setenv("NEXUS_DATABASE_URL", url)
+    config = Path(__file__).resolve().parents[2] / "apps/server/alembic.ini"
+    command.upgrade(Config(str(config)), "head")
+    return Settings(database_url=url, health_targets=frozenset({PROBE}))
+
+
+def initialize(settings):
+    engine = build_engine(settings.database_url)
+    try:
+        create_admin(engine, ACCOUNT["username"], ACCOUNT["password"])
+    finally:
+        engine.dispose()
+
+
+def login(client):
+    response = client.post(API + "/auth/login", json=ACCOUNT, headers=WRITE)
+    assert response.status_code == 200
+    return response
+
+
+def test_login_initialization_cookie_and_revocation(settings):
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        for path in ("/apps", "/system/status", "/audit"):
+            assert client.get(API + path).status_code == 401
+        assert client.post(API + "/auth/login", json=ACCOUNT).status_code == 403
+        assert (
+            client.post(API + "/auth/login", json=ACCOUNT, headers=WRITE).json()[
+                "error"
+            ]["code"]
+            == "admin_not_initialized"
+        )
+        initialize(settings)
+        with pytest.raises(ValueError, match="already initialized"):
+            initialize(settings)
+        rejected = client.post(
+            API + "/auth/login",
+            json={**ACCOUNT, "password": "incorrect"},
+            headers=WRITE,
+        )
+        assert rejected.status_code == 401
+        response = login(client)
+        assert response.headers["cache-control"] == "no-store"
+        cookie = response.headers["set-cookie"]
+        assert "HttpOnly" in cookie and "SameSite=strict" in cookie
+        token = client.cookies.get(COOKIE)
+        with Session(client.app.state.engine) as database:
+            assert database.scalar(select(User.password_hash)).startswith("$argon2id$")
+            assert (
+                database.scalar(select(LoginSession.token_hash))
+                == hashlib.sha256(token.encode()).hexdigest()
+            )
+        assert client.get(API + "/auth/me").json()["username"] == ACCOUNT["username"]
+        assert client.post(API + "/auth/logout").status_code == 403
+        assert client.post(API + "/auth/logout", headers=WRITE).status_code == 204
+        client.cookies.set(COOKIE, token)
+        assert client.get(API + "/auth/me").status_code == 401
+
+
+def test_apps_and_sessions_persist_across_restart(settings):
+    initialize(settings)
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        login(client)
+        assert client.post(API + "/apps", json=EXTERNAL).status_code == 403
+        denied = client.post(
+            API + "/apps",
+            json={**EXTERNAL, "health_url": PROBE + "/other"},
+            headers=WRITE,
+        )
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "health_target_not_allowed"
+        invalid = client.post(
+            API + "/apps",
+            json={**EXTERNAL, "ui_url": "https://user:secret@service.example/"},
+            headers=WRITE,
+        )
+        assert invalid.status_code == 422 and "secret" not in invalid.text
+        saved = client.post(API + "/apps", json=EXTERNAL, headers=WRITE)
+        assert saved.status_code == 201
+        app_id = saved.json()["id"]
+        token = client.cookies.get(COOKIE)
+        assert (
+            client.post(API + f"/apps/{app_id}/restart", headers=WRITE).status_code
+            == 409
+        )
+        assert client.get(API + "/apps/docker/containers").json() == {
+            "enabled": False,
+            "containers": [],
+        }
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        client.cookies.set(COOKIE, token)
+        assert client.get(API + "/apps").json()[0]["id"] == app_id
+        assert (
+            client.put(
+                API + f"/apps/{app_id}",
+                json={**EXTERNAL, "name": "OpenList"},
+                headers=WRITE,
+            ).status_code
+            == 200
+        )
+        assert client.get(API + f"/apps/{app_id}").json()["name"] == "OpenList"
+        metrics = client.get(API + "/system/status").json()
+        assert (
+            metrics["memory"]["total_bytes"] > 0 and metrics["disk"]["total_bytes"] > 0
+        )
+        assert client.delete(API + f"/apps/{app_id}", headers=WRITE).status_code == 204
+        assert client.get(API + "/apps").json() == []
+        assert {"app.register", "app.update", "app.unregister"} <= {
+            item["action"] for item in client.get(API + "/audit").json()
+        }
+
+
+def test_probe_refuses_redirects(settings):
+    initialize(settings)
+    destinations = []
+
+    def redirect(request):
+        destinations.append(str(request.url))
+        return Response(302, headers={"Location": "http://private.example/secret"})
+
+    app = create_app(settings)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        with Client(transport=MockTransport(redirect)) as transport:
+            app.state.external = ExternalAdapter(
+                HttpProbe(transport, settings.health_targets)
+            )
+            login(client)
+            response = client.post(API + "/apps", json=EXTERNAL, headers=WRITE)
+            assert response.status_code == 201
+            status = client.get(
+                API + "/apps/" + response.json()["id"] + "/status"
+            ).json()
+            assert status["health"] == "unhealthy"
+            assert destinations == [PROBE]
