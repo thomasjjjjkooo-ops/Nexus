@@ -1,18 +1,20 @@
 """Run the catalog acceptance path with real Compose projects and disposable volumes."""
 
+import io
 import json
 import os
 import secrets
 import shutil
 import socket
 import subprocess
+import tarfile
 from http.cookiejar import CookieJar
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
-from smoke_compose import ROOT, wait_for
+from smoke_compose import FIXTURE_IMAGE, ROOT, wait_for
 
 CADDY = "caddy:2.11.2-alpine@sha256:834468128c7696cec0ceea6172f7d692daf645ae51983ca76e39da54a97c570d"
 MARKER = "catalog-volume-marker"
@@ -24,7 +26,7 @@ def free_port() -> int:
         return listener.getsockname()[1]
 
 
-def fixture_catalog(directory: Path) -> Path:
+def fixture_catalog(directory: Path, volume_name: str) -> tuple[Path, bytes]:
     catalog = directory / "catalog"
     shutil.copytree(ROOT / "catalog/templates", catalog)
     caddy = catalog / "caddy.yaml"
@@ -40,6 +42,15 @@ def fixture_catalog(directory: Path) -> Path:
         encoding="utf-8",
         newline="\n",
     )
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w") as bundle:
+        for entry in sorted(catalog.iterdir()):
+            if entry.is_file():
+                data = entry.read_bytes()
+                info = tarfile.TarInfo(name=entry.name)
+                info.size = len(data)
+                info.mode = 0o644
+                bundle.addfile(info, io.BytesIO(data))
     override = directory / "compose.fixture.yaml"
     override.write_text(
         json.dumps(
@@ -49,19 +60,20 @@ def fixture_catalog(directory: Path) -> Path:
                         "environment": {"NEXUS_CATALOG_DIR": "/catalog-test"},
                         "volumes": [
                             {
-                                "type": "bind",
-                                "source": str(catalog),
+                                "type": "volume",
+                                "source": "catalog-fixture",
                                 "target": "/catalog-test",
                                 "read_only": True,
                             }
                         ],
                     }
-                }
+                },
+                "volumes": {"catalog-fixture": {"external": True, "name": volume_name}},
             }
         ),
         encoding="utf-8",
     )
-    return override
+    return override, archive.getvalue()
 
 
 def run_smoke(directory: Path) -> None:
@@ -70,7 +82,8 @@ def run_smoke(directory: Path) -> None:
         raise RuntimeError("Run this check with Docker CLI available.")
     project = "nexus-catalog-smoke-" + secrets.token_hex(4)
     port_conflict_name = project + "-port"
-    fixture = fixture_catalog(directory)
+    catalog_volume = project + "-catalog"
+    fixture, catalog_archive = fixture_catalog(directory, catalog_volume)
     environment = {**os.environ, "NEXUS_API_PORT": "0", "NEXUS_WEB_PORT": "0"}
     owner = None
 
@@ -117,6 +130,27 @@ def run_smoke(directory: Path) -> None:
         ).splitlines()
 
     try:
+        docker("volume", "create", catalog_volume, capture=True)
+        subprocess.run(  # noqa: S603
+            [
+                executable,
+                "run",
+                "--rm",
+                "-i",
+                "-v",
+                f"{catalog_volume}:/catalog-test",
+                FIXTURE_IMAGE,
+                "python",
+                "-c",
+                "import sys, tarfile; "
+                "tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall('/catalog-test', filter='data')",
+            ],
+            cwd=ROOT,
+            env=environment,
+            input=catalog_archive,
+            check=True,
+            timeout=120,
+        )
         compose("up", "--build", "--wait", "--wait-timeout", "90")
         address = compose("port", "web", "5173", capture=True).strip()
         opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
@@ -339,6 +373,7 @@ def run_smoke(directory: Path) -> None:
                 docker("volume", "rm", *remaining_volumes, capture=True, check=False)
         docker("rm", "-f", port_conflict_name, capture=True, check=False)
         compose("down", "--volumes", check=False)
+        docker("volume", "rm", "-f", catalog_volume, capture=True, check=False)
 
 
 if __name__ == "__main__":

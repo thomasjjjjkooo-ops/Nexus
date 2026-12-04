@@ -122,5 +122,8 @@
 
 - 后端 33 项 pytest、前端 5 项标准无头 Playwright E2E（含 `chromium-headless-shell`）、Go Node Agent 5 项单元测试（`gofmt`、`go vet`、`go test` 及 `windows/amd64` / `linux/amd64` 构建）全部通过；Ruff、ESLint、Prettier（全仓已跟踪文件）、TypeScript/Vite 构建及 `npm run contracts:generate` 契约一致性检查通过。
 - 原生 `alembic upgrade head` + `uvicorn` 实机探针验证通过，`GET /api/v1/system/status` 正常返回 Windows 本机监控指标。
-- Docker Desktop 实机运行 `tests/integration/smoke_compose.py` 通过（覆盖 `api`/`web` 镜像构建、未授权容器拒绝、容器启停/重启/日志、离线探测、API 重启持久化与审计）。
-- 尚待复验项：`smoke_catalog.py` / `smoke_nodes.py` 等依赖宿主机临时目录 bind mount 的集成脚本在 Windows Docker Desktop (`docker-vmm`) 上需先在桌面端批准 `%TEMP%` 的 File Sharing 授权后再运行。
+- Docker Desktop 实机运行以下集成验收全部通过：
+  - `tests/integration/smoke_compose.py`（Phase 1：镜像构建、未授权容器拒绝、容器启停/重启/日志、离线探测、API 重启持久化与审计）。
+  - `tests/integration/smoke_catalog.py`（Phase 2：Caddy 与 OpenList 模板校验、端口冲突预检、更新失败自动回滚、升级、API 重启与数据卷保留/恢复/删除）。
+  - `tests/integration/smoke_nodes.py`（Phase 5：Windows 原生 `nexus-agent.exe` 与 Linux 容器 Agent 双节点同时接入独立 HTTPS 网关、Chromium 浏览器读取远程容器日志、作用域内容器启停重启、离线保留指标、删除邀请码后密钥重连及身份撤销）。
+- 尚待按需在 Windows 宿主机复验的其余大型重镜像编排脚本：`smoke_ai.py`、`smoke_network.py`、`smoke_compute.py` 与 `smoke_production.py`（含 Keycloak/LiteLLM/ComfyUI/llama.cpp 等大型上游镜像，已在 GitHub Actions Ubuntu CI 持续验收）。

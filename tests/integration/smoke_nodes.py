@@ -1,12 +1,14 @@
 """Exercise a native agent and an isolated Linux agent with genuine Docker operations."""
 
 import base64
+import io
 import json
 import os
 import secrets
 import shutil
 import ssl
 import subprocess
+import tarfile
 from http.cookiejar import CookieJar
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,8 +40,33 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
     )
     project = "nexus-node-smoke-" + secrets.token_hex(4)
     names = {kind: project + "-" + kind for kind in ("agent", "managed", "unmanaged")}
+    tls_volume = project + "-tls"
+    linux_volume = project + "-linux"
     ca = directory / "tls"
     create_tls_files(ca, ["127.0.0.1", "node-gateway"])
+    tls_override = directory / "compose.tls.yaml"
+    tls_override.write_text(
+        "\n".join(
+            [
+                "services:",
+                "  node-gateway:",
+                "    secrets: !reset []",
+                "    volumes:",
+                "      - type: volume",
+                "        source: node-tls-fixture",
+                "        target: /run/secrets",
+                "        read_only: true",
+                "secrets: !reset {}",
+                "volumes:",
+                "  node-tls-fixture:",
+                "    external: true",
+                f"    name: {tls_volume}",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
     environment = {
         **os.environ,
         "NEXUS_API_PORT": "0",
@@ -81,6 +108,36 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
             )
         return result.stdout.strip()
 
+    def populate_volume(volume: str, entries: list[tuple[str, bytes, int]]) -> None:
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as bundle:
+            for name, payload, mode in entries:
+                info = tarfile.TarInfo(name=name)
+                info.size = len(payload)
+                info.mode = mode
+                bundle.addfile(info, io.BytesIO(payload))
+        cli("volume", "create", volume)
+        subprocess.run(  # noqa: S603 - fixed Docker CLI and archive stream
+            [
+                docker,
+                "run",
+                "--rm",
+                "-i",
+                "-v",
+                f"{volume}:/target",
+                IMAGE,
+                "python",
+                "-c",
+                "import sys, tarfile; "
+                "tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall('/target', filter='data')",
+            ],
+            cwd=ROOT,
+            env=environment,
+            input=archive.getvalue(),
+            check=True,
+            timeout=120,
+        )
+
     def compose(*args, **kwargs):
         return cli(
             "compose",
@@ -90,6 +147,8 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
             "compose.yaml",
             "-f",
             "compose.nodes.yaml",
+            "-f",
+            str(tls_override),
             *args,
             **kwargs,
         )
@@ -127,6 +186,13 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
 
     try:
         print("Starting the separate HTTPS gateway and Nexus console", flush=True)
+        populate_volume(
+            tls_volume,
+            [
+                ("node-cert", (ca / "server.pem").read_bytes(), 0o644),
+                ("node-key", (ca / "server-key.pem").read_bytes(), 0o644),
+            ],
+        )
         compose("up", "--build", "--wait", "--wait-timeout", "100")
         web = "http://" + compose("port", "web", "5173")
         gateway = "https://" + compose("port", "node-gateway", "8443")
@@ -206,6 +272,15 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
                 "-c",
                 f"echo {MARKER}; exec sleep 300",
             )
+        populate_volume(
+            linux_volume,
+            [
+                ("ca.pem", (linux / "ca.pem").read_bytes(), 0o644),
+                ("key", (linux / "key").read_bytes(), 0o600),
+                ("invite", (linux / "invite").read_bytes(), 0o600),
+                ("nexus-agent", linux_bin.read_bytes(), 0o755),
+            ],
+        )
         cli(
             "run",
             "-d",
@@ -221,13 +296,11 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
             "--security-opt",
             "no-new-privileges",
             "--mount",
-            f"type=bind,source={linux},target=/identity",
-            "--mount",
-            f"type=bind,source={linux_bin},target=/nexus-agent,readonly",
+            f"type=volume,source={linux_volume},target=/identity",
             "--mount",
             "type=bind,source=/var/run/docker.sock,target=/run/docker.sock,readonly",
             IMAGE,
-            "/nexus-agent",
+            "/identity/nexus-agent",
             "--server",
             "https://node-gateway:8443",
             "--ca",
@@ -374,7 +447,16 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
             {"action": "restart", "container_id": containers["managed"]},
             409,
         )
-        (linux / "invite").unlink()
+        cli(
+            "run",
+            "--rm",
+            "--mount",
+            f"type=volume,source={linux_volume},target=/identity",
+            IMAGE,
+            "rm",
+            "-f",
+            "/identity/invite",
+        )
         cli("start", names["agent"])
         wait_for(
             lambda: linux_node().get("status") == "online",
@@ -421,6 +503,7 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
         for name in names.values():
             cli("rm", "-f", name, check=False)
         compose("down", "--volumes", "--timeout", "8")
+        cli("volume", "rm", "-f", tls_volume, linux_volume, check=False)
 
 
 if __name__ == "__main__":
