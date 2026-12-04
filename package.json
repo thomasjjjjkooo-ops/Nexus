@@ -16,7 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:e2e": "playwright test",
-    "contracts:generate": "uv run --locked --directory apps/server python -m nexus_server.export_openapi > packages/contracts/openapi.json && openapi-typescript packages/contracts/openapi.json -o packages/contracts/api.d.ts && prettier --write packages/contracts/openapi.json packages/contracts/api.d.ts"
+    "contracts:generate": "uv run --locked --directory apps/server python -m nexus_server.export_openapi --output ../../packages/contracts/openapi.json && openapi-typescript packages/contracts/openapi.json -o packages/contracts/api.d.ts && prettier --write packages/contracts/openapi.json packages/contracts/api.d.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
