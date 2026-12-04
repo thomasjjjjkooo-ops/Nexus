@@ -164,3 +164,36 @@ def test_probe_refuses_redirects(settings):
             ).json()
             assert status["health"] == "unhealthy"
             assert destinations == [PROBE]
+
+
+def test_catalog_preflight_and_explicit_deploy_confirmation(settings):
+    initialize(settings)
+    payload = {
+        "template_id": "caddy",
+        "name": "Fixture",
+        "version": "2.11.2",
+        "ports": {"http": 8089},
+    }
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        assert client.get(API + "/catalog/templates").status_code == 401
+        login(client)
+        preview = client.post(API + "/catalog/preview", json=payload, headers=WRITE)
+        assert preview.status_code == 200
+        assert "host_ip: 127.0.0.1" in preview.json()["plan"]["compose_yaml"]
+        assert preview.json()["blockers"]
+        assert (
+            client.post(
+                API + "/catalog/deployments", json=payload, headers=WRITE
+            ).status_code
+            == 422
+        )
+        disabled = client.post(
+            API + "/catalog/deployments",
+            json={**payload, "confirm": True},
+            headers=WRITE,
+        )
+        assert (
+            disabled.status_code == 503
+            and disabled.json()["error"]["code"] == "docker_disabled"
+        )
+        assert client.get(API + "/catalog/deployments").json() == []

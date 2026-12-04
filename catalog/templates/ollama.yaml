@@ -1,0 +1,20 @@
+id: ollama
+name: Ollama
+category: ai
+source: https://docs.ollama.com/docker
+versions:
+  - version: "0.20.0"
+    image: ollama/ollama:0.20.0@sha256:6eb118589b440c05b62e7e5e73a0bdf7240f6c79d968e60e6fd49f919eee5733
+    download_bytes: { amd64: 3647537342, arm64: 3158123475 }
+  - version: "0.19.0"
+    image: ollama/ollama:0.19.0@sha256:bf240c2847a8bc7b2c630b85dab5d1dedcba257b551d5fc9b290ce544d59272a
+    download_bytes: { amd64: 3647175204, arm64: 3157767020 }
+ports: [{ key: http, container: 11434, default: 11434 }]
+volumes: [{ key: models, path: /root/.ollama }]
+environment:
+  - key: OLLAMA_KEEP_ALIVE
+    default: 5m
+    options: [0s, 5m, 30m]
+healthcheck: { type: command, command: [ollama, list] }
+requirements: { cpu_cores: 2, memory_mib: 2048 }
+web_ui: false

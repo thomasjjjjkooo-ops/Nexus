@@ -296,14 +296,16 @@ export function ApplicationTable({
                       </td>
                       <td role="cell">
                         <div className="row-actions">
-                          <a
-                            className="small-button"
-                            href={app.ui_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            {t("open")}
-                          </a>
+                          {app.web_ui !== false && (
+                            <a
+                              className="small-button"
+                              href={app.ui_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              {t("open")}
+                            </a>
+                          )}
                           {editable &&
                             status?.capabilities?.map((capability) =>
                               capability === "logs" ? (
@@ -329,7 +331,7 @@ export function ApplicationTable({
                                 </button>
                               ),
                             )}
-                          {editable && (
+                          {editable && !app.deployment_managed && (
                             <button
                               type="button"
                               className="small-button"
@@ -338,7 +340,7 @@ export function ApplicationTable({
                               {t("edit")}
                             </button>
                           )}
-                          {editable && (
+                          {editable && !app.deployment_managed && (
                             <button
                               type="button"
                               className="small-button muted"

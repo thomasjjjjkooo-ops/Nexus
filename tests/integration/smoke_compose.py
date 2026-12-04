@@ -17,8 +17,8 @@ PROBE = "http://nexus-probe:8000/"
 MARKER = "nexus-phase-one-smoke"
 
 
-def wait_for(check, message):
-    deadline = monotonic() + 30
+def wait_for(check, message, timeout=30):
+    deadline = monotonic() + timeout
     last_error = None
     while monotonic() < deadline:
         try:

@@ -1,0 +1,33 @@
+id: litellm
+name: LiteLLM
+category: ai
+source: https://docs.litellm.ai/docs/proxy/docker_quick_start
+versions:
+  - version: "1.111.0"
+    image: ghcr.io/berriai/litellm:v1.111.0@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
+    download_bytes: { amd64: 707786340, arm64: 707534165 }
+  - version: "1.109.1"
+    image: ghcr.io/berriai/litellm:v1.109.1@sha256:11175975a3093e05e92faee2fe2fe3412a3ae2fcaa849eb0fe25d5f0d8bcb2e9
+    download_bytes: { amd64: 423211368, arm64: 430505291 }
+runtime:
+  command: [--config, /nexus-litellm.yaml, --host, 0.0.0.0, --port, "4000"]
+  configs:
+    /nexus-litellm.yaml: |
+      model_list: []
+      litellm_settings:
+        telemetry: false
+ports: [{ key: http, container: 4000, default: 4000 }]
+volumes: []
+healthcheck:
+  type: http
+  path: /health/liveliness
+  command:
+    [
+      python,
+      -c,
+      "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=2).close()",
+    ]
+  start_seconds: 45
+requirements: { cpu_cores: 1, memory_mib: 1024 }
+web_ui: false
+documented_setup: https://docs.litellm.ai/docs/proxy/configuration/overview

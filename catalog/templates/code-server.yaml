@@ -1,0 +1,27 @@
+id: code-server
+name: code-server
+category: development
+source: https://coder.com/docs/code-server/install
+versions:
+  - version: "4.115.0"
+    image: codercom/code-server:4.115.0@sha256:cbd5e05849367e521f774b760602cb9e0a8da1f159eaf89600490eec34129fe5
+    download_bytes: { amd64: 295380509, arm64: 293232802 }
+  - version: "4.112.0"
+    image: codercom/code-server:4.112.0@sha256:ddd9b0b854fec5a3c65ec0095b5c59fb8505ad44d8a18d00d6fcf6a3179692dd
+    download_bytes: { amd64: 261042111, arm64: 260317084 }
+runtime:
+  entrypoint: [dumb-init, /usr/bin/code-server]
+  command: [--bind-addr, "0.0.0.0:8080", /home/coder/project]
+ports: [{ key: http, container: 8080, default: 8082 }]
+volumes:
+  - { key: configuration, path: /home/coder/.config }
+  - { key: local, path: /home/coder/.local }
+  - { key: project, path: /home/coder/project }
+healthcheck:
+  {
+    type: http,
+    path: /healthz,
+    command: [curl, -fsS, "http://127.0.0.1:8080/healthz"],
+  }
+requirements: { cpu_cores: 1, memory_mib: 1024 }
+documented_setup: https://coder.com/docs/code-server/FAQ

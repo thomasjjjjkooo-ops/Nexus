@@ -1,0 +1,25 @@
+id: mihomo
+name: Mihomo
+category: network
+source: https://wiki.metacubex.one/en/config/inbound/
+image_source: https://hub.docker.com/r/metacubex/mihomo
+versions:
+  - version: "1.19.21"
+    image: metacubex/mihomo:v1.19.21@sha256:6b69b7537ca8195f07df18640fd3987ab0347dd79c83883af4231f9db806c510
+    download_bytes: { amd64: 28601064, arm64: 27779866 }
+  - version: "1.19.19"
+    image: metacubex/mihomo:v1.19.19@sha256:83011b0589bf4d340de389cc903c899055ba0f6f065e58120cc359726ab63e49
+    download_bytes: { amd64: 28433347, arm64: 27661522 }
+runtime:
+  command: [-d, /root/.config/mihomo, -f, /nexus-mihomo.yaml]
+  configs:
+    /nexus-mihomo.yaml: |
+      mixed-port: 7890
+      allow-lan: true
+      bind-address: 0.0.0.0
+      mode: direct
+ports: [{ key: mixed, container: 7890, default: 7890 }]
+volumes: [{ key: data, path: /root/.config/mihomo }]
+healthcheck: { type: process }
+requirements: { cpu_cores: 1, memory_mib: 128 }
+web_ui: false

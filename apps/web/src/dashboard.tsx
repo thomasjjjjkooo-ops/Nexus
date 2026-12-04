@@ -9,11 +9,18 @@ import type {
   SystemMetrics,
 } from "./api";
 import { ApplicationTable } from "./apps";
+import { Catalog, Deployments } from "./catalog";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
 import { language, t } from "./copy";
 
-type View = "overview" | "applications" | "audit";
-const views: View[] = ["overview", "applications", "audit"];
+type View = "overview" | "applications" | "catalog" | "deployments" | "audit";
+const views: View[] = [
+  "overview",
+  "applications",
+  "catalog",
+  "deployments",
+  "audit",
+];
 const numberFormat = new Intl.NumberFormat(language, {
   maximumFractionDigits: 1,
 });
@@ -173,14 +180,15 @@ export function Dashboard({
   signOutError: unknown;
 }) {
   const [view, setView] = useState<View>("overview");
+  const showApplications = view === "overview" || view === "applications";
   const applications = useQuery({
     queryKey: ["apps"],
     queryFn: ({ signal }) => api<RegisteredApp[]>("/apps", { signal }),
-    enabled: view !== "audit",
+    enabled: showApplications,
   });
   const apps = applications.data ?? [];
   const statuses = useQueries({
-    queries: (view === "audit" ? [] : apps).map((app) => ({
+    queries: (showApplications ? apps : []).map((app) => ({
       queryKey: ["app-status", app.id],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         api<ServiceStatus>("/apps/" + app.id + "/status", { signal }),
@@ -245,7 +253,7 @@ export function Dashboard({
             {system.data && <ResourceCards data={system.data} />}
           </>
         )}
-        {view !== "audit" && (
+        {showApplications && (
           <>
             {applications.isPending && (
               <p role="status" className="muted">
@@ -263,6 +271,10 @@ export function Dashboard({
             )}
           </>
         )}
+        {view === "catalog" && (
+          <Catalog onQueued={() => setView("deployments")} />
+        )}
+        {view === "deployments" && <Deployments />}
         {view === "audit" && (
           <>
             {audit.isPending && (

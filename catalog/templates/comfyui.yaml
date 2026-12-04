@@ -1,0 +1,31 @@
+id: comfyui
+name: ComfyUI
+category: ai
+source: https://docs.comfy.org/installation/system_requirements
+image_source: https://github.com/offloadr/docker-comfyui
+versions:
+  - version: "0.47.0-cpu"
+    image: ghcr.io/offloadr/comfyui-base:cpu-v0.47.0@sha256:bbfcb74529d774bb7066a269ce0238f36b6fcb70f815f6c2fedc1e2770691afe
+    download_bytes: { amd64: 1521643125 }
+  - version: "0.46.0-cpu"
+    image: ghcr.io/offloadr/comfyui-base:cpu-v0.46.0@sha256:3250dea696cb40edf20fde357d16594dd1a137b31427c63d930eced528998d48
+    download_bytes: { amd64: 1570798262 }
+runtime:
+  command: [--cpu]
+ports: [{ key: http, container: 8188, default: 8188 }]
+volumes:
+  - { key: models, path: /comfyui/models }
+  - { key: user, path: /comfyui/user }
+  - { key: input, path: /comfyui/input }
+  - { key: output, path: /comfyui/output }
+healthcheck:
+  type: http
+  path: /system_stats
+  command:
+    [
+      /opt/venv/bin/python,
+      -c,
+      "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=2).close()",
+    ]
+  start_seconds: 60
+requirements: { cpu_cores: 2, memory_mib: 4096 }

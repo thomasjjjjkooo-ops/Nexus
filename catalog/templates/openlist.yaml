@@ -1,0 +1,22 @@
+id: openlist
+name: OpenList
+category: storage
+source: https://doc.oplist.org/guide/installation/docker
+versions:
+  - version: "4.2.0"
+    image: openlistteam/openlist:v4.2.0-lite@sha256:43f8d21522c1db2637eb47a362ac62368268edd89d60c2345fc4da4d848675a9
+    download_bytes: { amd64: 39097964, arm64: 37290653 }
+  - version: "4.1.10"
+    image: openlistteam/openlist:v4.1.10-lite@sha256:54584713165a4f98ecde0aca9953811c0484dbbbaddad4f81267e3c7c73d1c77
+    download_bytes: { amd64: 34708368, arm64: 32712329 }
+ports: [{ key: http, container: 5244, default: 5244 }]
+volumes: [{ key: data, path: /opt/openlist/data, owner: "1001:1001" }]
+environment: [{ key: UMASK, default: "022", options: ["022", "027", "077"] }]
+healthcheck:
+  {
+    type: http,
+    path: /ping,
+    command: [wget, -q, -O, /dev/null, "http://127.0.0.1:5244/ping"],
+  }
+requirements: { cpu_cores: 1, memory_mib: 256 }
+documented_setup: https://doc.oplist.org/guide/installation/docker

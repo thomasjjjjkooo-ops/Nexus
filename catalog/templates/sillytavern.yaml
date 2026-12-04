@@ -1,0 +1,32 @@
+id: sillytavern
+name: SillyTavern
+category: ai
+source: https://docs.sillytavern.app/installation/docker/
+versions:
+  - version: "1.17.0"
+    image: ghcr.io/sillytavern/sillytavern:1.17.0@sha256:c7bce05ad2572df75d44f3b2e637d9fdad87392d40d42f725c6d8481b5f917b0
+    download_bytes: { amd64: 208595330, arm64: 209535233 }
+  - version: "1.16.0"
+    image: ghcr.io/sillytavern/sillytavern:1.16.0@sha256:d435e4c6beeeb259b0ca5e4ea9d409f1d85c994f22ab76e1d2c14f6d77d88dfd
+    download_bytes: { amd64: 206390267, arm64: 207347331 }
+ports: [{ key: http, container: 8000, default: 8081 }]
+volumes:
+  - { key: config, path: /home/node/app/config }
+  - { key: data, path: /home/node/app/data }
+  - {
+      key: extensions,
+      path: /home/node/app/public/scripts/extensions/third-party,
+    }
+  - { key: plugins, path: /home/node/app/plugins }
+healthcheck:
+  type: http
+  path: /
+  command:
+    [
+      node,
+      -e,
+      "fetch('http://127.0.0.1:8000/').then(r => {if (r.status >= 400) process.exit(1)}, () => process.exit(1))",
+    ]
+  start_seconds: 25
+requirements: { cpu_cores: 1, memory_mib: 512 }
+documented_setup: https://docs.sillytavern.app/installation/docker/

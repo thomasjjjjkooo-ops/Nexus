@@ -24,6 +24,6 @@
 
 Docker Socket 是高权限入口，显式启用的 Compose 叠加文件会把本地 socket 提供给 API 进程。只读挂载限制对 socket 文件的写入，进程仍可通过 socket 调用 Engine 的有副作用方法。请在自身可信的本地环境使用此模式。
 
-注册、日志读取和生命周期操作都会检查容器的完整 ID 与 `io.nexus.managed=true` 标签。Nexus 只实现受管容器的状态、日志、启动、停止和重启。原生界面链接由浏览器打开，应用配置里的健康检查地址只允许访问部署者明确配置的完整 URL。探测禁用环境代理和 HTTP 重定向。 [Docker daemon socket 保护](https://docs.docker.com/engine/security/protect-access/)
+注册、日志读取和生命周期操作都会检查容器的完整 ID 与 `io.nexus.managed=true` 标签。应用目录可在显式确认后运行固定镜像，并为独立 Compose 项目设置部署归属标签。应用模板不挂载 Docker socket 或宿主机路径。原生界面链接由浏览器打开，应用配置里的健康检查地址只允许访问部署者明确配置的完整 URL。探测禁用环境代理和 HTTP 重定向。 [Docker daemon socket 保护](https://docs.docker.com/engine/security/protect-access/)
 
 审计记录保留初始化、登录结果、应用配置变更、日志读取和生命周期操作。生命周期请求先持久化待确认事件，随后写入结果。容器日志按请求读取并限制输出大小。

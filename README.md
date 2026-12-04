@@ -1,6 +1,6 @@
 # Nexus
 
-Nexus 是个人 AI 基础设施的控制平面。单机控制台提供本地管理员登录、系统资源监控、应用注册与健康检查、Docker 生命周期和日志，以及操作审计。
+Nexus 是个人 AI 基础设施的控制平面。单机控制台提供身份验证、系统资源监控、应用目录和 Docker Compose 部署，也能接入已有应用并管理受授权的容器。
 
 ## 使用 Docker Compose
 
@@ -33,6 +33,16 @@ Docker Desktop 使用默认的挂载路径与组。Linux 上如果 socket 的路
 ### 注册外部服务
 
 选择 **外部服务**，填写名称和原生界面网址。若需要健康检查，把 API 进程可直接访问的完整探测网址加入 `NEXUS_HEALTH_TARGETS`，例如 `http://host.docker.internal:8080/health`。多个网址用逗号分隔。更新 Compose 环境后重新执行启动命令，再在应用表单填入相同的探测网址。仅填写原生界面网址时，应用仍可从控制台打开，健康状态显示为未知。
+
+### 从应用目录部署
+
+1. 使用 `compose.docker.yaml` 启用 Docker 管理，在控制台打开 **应用目录**。可以先选择轻量的 **Caddy** 模板。
+2. 选择固定版本，填写宿主机端口和模板提供的环境变量选项。点击 **检查并预览**，核对镜像大小、资源、数据卷、端口冲突和生成的 Compose YAML。
+3. 点击 **部署** 后，Nexus 才会拉取镜像和创建容器。在 **部署** 页面查看进度、实际失败原因、当前版本和持久卷。服务就绪后会加入 **应用**。
+4. 在 **部署** 页面可以切换到另一个固定版本。更新会短暂停机，复制数据卷后启动并检查候选版本。启动失败时，Nexus 用原镜像和原卷恢复旧服务。成功更新后，旧数据卷仍保留供恢复使用。
+5. 移除时可以保留数据并稍后恢复，也可以输入应用名称确认永久删除该部署拥有的数据卷。
+
+默认只发布本地回环端口。模板没有模型、供应商凭据或应用账户的自动配置。各应用的初始化方式见目录条目中的上游文档。ComfyUI 当前使用注明发布方的 CPU 镜像，该镜像只提供 Linux amd64 架构。 [目录模板规范](catalog/README.md)
 
 ## 原生开发
 
@@ -71,7 +81,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Playwright 在 15173、18000 和 18001 端口运行独立 Web、API 和测试 HTTP 服务，并使用临时数据库。运行 `python3 tests/integration/smoke_compose.py` 可在当前 Docker context 下执行完整容器验收。该脚本创建和清理独立测试项目及测试容器。在 Linux 上使用非默认 Docker socket 组时，先按上文设置环境变量。
+Playwright 在 15173、18000 和 18001 端口运行独立 Web、API 和测试 HTTP 服务，并使用临时数据库。在当前 Docker context 下运行 `python3 tests/integration/smoke_compose.py` 验证容器管理，运行 `python3 tests/integration/smoke_catalog.py` 验证目录部署、更新失败恢复和数据选择。脚本创建并清理独立测试项目。
 
 修改后端 API 模型后，用 `npm run contracts:generate` 更新 OpenAPI 和 TypeScript 类型。
 

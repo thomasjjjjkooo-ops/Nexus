@@ -54,6 +54,7 @@ jobs:
         run: |
           export NEXUS_DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)"
           python3 tests/integration/smoke_compose.py
+          python3 tests/integration/smoke_catalog.py
       - if: failure()
         run: docker compose logs --no-color
       - if: always()

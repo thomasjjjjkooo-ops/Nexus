@@ -1,0 +1,24 @@
+id: open-webui
+name: Open WebUI
+category: ai
+source: https://docs.openwebui.com/getting-started/quick-start/
+versions:
+  - version: "0.9.0"
+    image: ghcr.io/open-webui/open-webui:v0.9.0@sha256:eb874c0530209dd5ca21a4d0a7cc42e69f2ee85f0e7b90ae94659cd415c27c6d
+    download_bytes: { amd64: 1704864515, arm64: 1543570204 }
+  - version: "0.8.10"
+    image: ghcr.io/open-webui/open-webui:v0.8.10@sha256:ee057955040ce91e3e787e4b7978c9c23e828972c68d01d787ed40f9a307df9f
+    download_bytes: { amd64: 1690275944, arm64: 1527456907 }
+ports: [{ key: http, container: 8080, default: 3000 }]
+volumes: [{ key: data, path: /app/backend/data }]
+environment:
+  - key: ENABLE_OLLAMA_API
+    default: "false"
+    options: ["false", "true"]
+healthcheck:
+  type: http
+  path: /health
+  command: [curl, -fsS, "http://127.0.0.1:8080/health"]
+  start_seconds: 90
+requirements: { cpu_cores: 2, memory_mib: 2048 }
+documented_setup: https://docs.openwebui.com/getting-started/quick-start/

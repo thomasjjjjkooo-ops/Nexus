@@ -1,4 +1,13 @@
-from sqlalchemy import BigInteger, ForeignKey, String, create_engine, event
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    ForeignKey,
+    String,
+    Text,
+    create_engine,
+    event,
+)
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -50,6 +59,36 @@ class AuditEvent(Base):
     action: Mapped[str] = mapped_column(String(48))
     subject: Mapped[str | None] = mapped_column(String(100))
     outcome: Mapped[str] = mapped_column(String(16))
+
+
+class Deployment(Base):
+    __tablename__ = "deployments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    template_id: Mapped[str] = mapped_column(String(48))
+    state: Mapped[str] = mapped_column(String(16))
+    plan: Mapped[dict] = mapped_column(JSON)
+    volume_names: Mapped[list[str]] = mapped_column(JSON)
+    last_operation_id: Mapped[str] = mapped_column(String(36))
+
+
+class DeploymentOperation(Base):
+    __tablename__ = "deployment_operations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    deployment_id: Mapped[str] = mapped_column(ForeignKey(Deployment.id), index=True)
+    actor: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16), index=True)
+    step: Mapped[str] = mapped_column(String(32))
+    started_from: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+    plan: Mapped[dict] = mapped_column(JSON)
+    restart_previous: Mapped[bool] = mapped_column(Boolean, default=False)
+    remove_data: Mapped[bool] = mapped_column(Boolean, default=False)
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 def build_engine(database_url: str) -> Engine:

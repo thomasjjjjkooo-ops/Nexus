@@ -1,0 +1,41 @@
+id: caddy
+name: Caddy
+category: network
+source: https://hub.docker.com/_/caddy
+versions:
+  - version: "2.11.2"
+    image: caddy:2.11.2-alpine@sha256:834468128c7696cec0ceea6172f7d692daf645ae51983ca76e39da54a97c570d
+    download_bytes: { amd64: 23755423, arm64: 22603337 }
+  - version: "2.10.2"
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    download_bytes: { amd64: 22502233, arm64: 21437645 }
+runtime:
+  command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+  configs:
+    /etc/caddy/Caddyfile: |
+      {
+        log {
+          level {$NEXUS_LOG_LEVEL:INFO}
+        }
+      }
+      :80 {
+        respond /healthz "ok"
+        root * /srv
+        file_server browse
+      }
+ports: [{ key: http, container: 80, default: 8080 }]
+volumes:
+  - { key: data, path: /data }
+  - { key: config, path: /config }
+  - { key: site, path: /srv }
+environment:
+  - key: NEXUS_LOG_LEVEL
+    default: INFO
+    options: [INFO, WARN, ERROR]
+healthcheck:
+  {
+    type: http,
+    path: /healthz,
+    command: [wget, -q, -O, /dev/null, "http://127.0.0.1/healthz"],
+  }
+requirements: { cpu_cores: 1, memory_mib: 128 }

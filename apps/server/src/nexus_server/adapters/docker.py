@@ -110,6 +110,7 @@ class DockerAdapter:
             )
             for item in response.json()
             if (item.get("Labels") or {}).get(MANAGED_LABEL) == "true"
+            and not (item.get("Labels") or {}).get("io.nexus.deployment")
         ]
 
     def inspect(self, container_id: str | None) -> dict:

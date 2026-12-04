@@ -145,6 +145,114 @@ pre {
 .mobile-check-label {
   display: none;
 }
+.catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 0.8rem;
+}
+.catalog-card,
+.deployment-card {
+  padding: 1rem;
+}
+.catalog-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+.catalog-card > .button {
+  margin-top: auto;
+}
+.catalog-card > p,
+.catalog-card > .muted,
+.catalog-links,
+.catalog-facts {
+  font-size: 0.82rem;
+}
+.catalog-links,
+.deployment-ports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+.catalog-links {
+  color: var(--accent);
+  padding-bottom: 0.35rem;
+}
+.catalog-facts {
+  display: grid;
+  margin: 1rem 0;
+  gap: 0.5rem;
+}
+.catalog-facts > div {
+  display: grid;
+  grid-template-columns: 8.6rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.catalog-facts dt {
+  color: var(--muted);
+}
+.catalog-facts dd,
+.deployment-card code {
+  overflow-wrap: anywhere;
+}
+.deployment-checks {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+  margin-top: 1rem;
+}
+.deployment-checks > pre {
+  width: 100%;
+}
+.deployments-list {
+  display: grid;
+  gap: 0.8rem;
+}
+.deployment-card {
+  display: grid;
+  gap: 0.65rem;
+}
+.deployment-card p,
+.deployment-card details,
+.deployment-ports,
+.deployment-card ul {
+  font-size: 0.82rem;
+}
+.deployment-header,
+.deployment-progress {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+.deployment-card summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.deployment-card details > :is(pre, ul),
+.deployment-card .error-banner > pre {
+  margin-top: 0.5rem;
+}
+.deployment-action {
+  display: grid;
+  gap: 0.65rem;
+  max-width: 32rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+.radio-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+}
+.radio-option input {
+  appearance: auto;
+  width: auto;
+  margin: 0;
+}
 .row-actions,
 .button-row,
 .status-pair {
@@ -462,6 +570,10 @@ pre {
   }
   .fields {
     grid-template-columns: 1fr;
+  }
+  .catalog-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
   }
   td:last-child {
     min-width: 10rem;

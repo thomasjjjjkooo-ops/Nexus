@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from nexus_server.adapters.base import Operation, ServiceAdapter, ServiceStatus
 from nexus_server.adapters.docker import ContainerSummary, DockerAdapter, LogOutput
 from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
-from nexus_server.db import Application, AuditEvent
+from nexus_server.db import Application, AuditEvent, Deployment
 from nexus_server.network import WebURL
 from nexus_server.problem import ApiProblem, ErrorResponse
 
@@ -54,6 +54,8 @@ class RegisteredApp(BaseModel):
     ui_url: str
     health_url: str | None
     container_id: str | None
+    deployment_managed: bool = False
+    web_ui: bool = True
 
 
 class DockerContainers(BaseModel):
@@ -75,6 +77,24 @@ def registered_app(request: Request, app_id: UUID) -> Application:
         return get_app(database, app_id)
 
 
+def app_view(app: Application, deployment: Deployment | None) -> RegisteredApp:
+    return RegisteredApp.model_validate(app).model_copy(
+        update={
+            "deployment_managed": deployment is not None,
+            "web_ui": deployment.plan["web_ui"] if deployment else True,
+        }
+    )
+
+
+def require_manual_registration(database: Session, app_id: str) -> None:
+    if database.get(Deployment, app_id) is not None:
+        raise ApiProblem(
+            409,
+            "catalog_managed",
+            "Use the deployment controls to modify or remove this catalog application.",
+        )
+
+
 def validate_configuration(
     request: Request, payload: ApplicationInput, existing: Application | None = None
 ) -> None:
@@ -90,7 +110,13 @@ def validate_configuration(
     if payload.container_id and (
         existing is None or payload.container_id != existing.container_id
     ):
-        request.app.state.docker.inspect(payload.container_id)
+        container = request.app.state.docker.inspect(payload.container_id)
+        if (container["Config"].get("Labels") or {}).get("io.nexus.deployment"):
+            raise ApiProblem(
+                409,
+                "catalog_managed",
+                "This container is already managed by the catalog.",
+            )
 
 
 def commit_configuration(database: Session) -> None:
@@ -124,9 +150,11 @@ def docker_for_app(request: Request, app: Application) -> DockerAdapter:
 def list_apps(request: Request, _admin: Admin) -> list[RegisteredApp]:
     with Session(request.app.state.engine) as database:
         return [
-            RegisteredApp.model_validate(app)
-            for app in database.scalars(
-                select(Application).order_by(Application.name, Application.id)
+            app_view(app, deployment)
+            for app, deployment in database.execute(
+                select(Application, Deployment)
+                .outerjoin(Deployment, Application.id == Deployment.id)
+                .order_by(Application.name, Application.id)
             )
         ]
 
@@ -146,6 +174,14 @@ def register_app(
 ) -> RegisteredApp:
     validate_configuration(request, payload)
     with Session(request.app.state.engine, expire_on_commit=False) as database:
+        if database.scalar(
+            select(Deployment.id).where(Deployment.name == payload.name)
+        ):
+            raise ApiProblem(
+                409,
+                "application_duplicate",
+                "The name is already reserved by a catalog deployment.",
+            )
         app = Application(id=str(uuid4()), **payload.model_dump(mode="json"))
         database.add(app)
         database.add(audit_event(admin.username, "app.register", app.name))
@@ -155,7 +191,9 @@ def register_app(
 
 @router.get("/{app_id}", operation_id="getApp")
 def read_app(app_id: UUID, request: Request, _admin: Admin) -> RegisteredApp:
-    return RegisteredApp.model_validate(registered_app(request, app_id))
+    with Session(request.app.state.engine) as database:
+        app = get_app(database, app_id)
+        return app_view(app, database.get(Deployment, app.id))
 
 
 @router.put("/{app_id}", operation_id="updateApp", dependencies=WRITE)
@@ -166,6 +204,15 @@ def edit_app(
     validate_configuration(request, payload, existing)
     with Session(request.app.state.engine, expire_on_commit=False) as database:
         app = get_app(database, app_id)
+        require_manual_registration(database, app.id)
+        if database.scalar(
+            select(Deployment.id).where(Deployment.name == payload.name)
+        ):
+            raise ApiProblem(
+                409,
+                "application_duplicate",
+                "The name is already reserved by a catalog deployment.",
+            )
         for key, value in payload.model_dump(mode="json").items():
             setattr(app, key, value)
         database.add(audit_event(admin.username, "app.update", app.name))
@@ -179,6 +226,7 @@ def edit_app(
 def remove_app(app_id: UUID, request: Request, admin: Admin) -> Response:
     with Session(request.app.state.engine) as database:
         app = get_app(database, app_id)
+        require_manual_registration(database, app.id)
         database.add(audit_event(admin.username, "app.unregister", app.name))
         database.delete(app)
         database.commit()
@@ -219,11 +267,35 @@ def app_logs(
 def operate_app(
     app_id: UUID, operation: Operation, request: Request, admin: Admin
 ) -> Response:
+    lock = request.app.state.deployment_worker.operation_lock(str(app_id))
+    if not lock.acquire(blocking=False):
+        raise ApiProblem(
+            409,
+            "deployment_busy",
+            "Wait for the current application operation to finish.",
+        )
+    try:
+        operate_registered_app(app_id, operation, request, admin.username)
+    finally:
+        lock.release()
+    return Response(status_code=204)
+
+
+def operate_registered_app(
+    app_id: UUID, operation: Operation, request: Request, actor: str
+) -> None:
     app = registered_app(request, app_id)
     adapter = docker_for_app(request, app)
     engine = request.app.state.engine
     with Session(engine, expire_on_commit=False) as database:
-        event = audit_event(admin.username, f"app.{operation}", app.name, "pending")
+        deployment = database.get(Deployment, app.id)
+        if deployment and deployment.state != "active":
+            raise ApiProblem(
+                409,
+                "deployment_busy",
+                "Wait for the current deployment operation to finish.",
+            )
+        event = audit_event(actor, f"app.{operation}", app.name, "pending")
         database.add(event)
         database.commit()
     outcome = "failed"
@@ -238,4 +310,3 @@ def operate_app(
                 .values(outcome=outcome)
             )
             database.commit()
-    return Response(status_code=204)

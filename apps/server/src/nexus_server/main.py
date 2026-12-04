@@ -11,14 +11,18 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from nexus_server import __version__
+from nexus_server.adapters.deployment_engine import DeploymentEngine
 from nexus_server.adapters.docker import DockerAdapter
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
 from nexus_server.api import router
 from nexus_server.applications import router as apps_router
 from nexus_server.auth import LoginLimiter
 from nexus_server.auth import router as auth_router
+from nexus_server.catalog import load_catalog
+from nexus_server.catalog_api import router as catalog_router
 from nexus_server.config import Settings
 from nexus_server.db import build_engine
+from nexus_server.deployment_worker import DeploymentWorker
 from nexus_server.observability import router as observability_router
 from nexus_server.problem import ApiProblem, error_response
 
@@ -45,9 +49,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         probe = HttpProbe(probe_client, settings.health_targets)
         app.state.external = ExternalAdapter(probe)
         app.state.docker = DockerAdapter(docker_client, probe)
+        app.state.catalog = load_catalog(settings.catalog_dir)
+        app.state.deployment_engine = DeploymentEngine(
+            app.state.docker, settings.docker_socket, settings.runtime_scope
+        )
+        worker = DeploymentWorker(
+            app.state.engine, app.state.deployment_engine, app.state.catalog
+        )
+        app.state.deployment_worker = worker
+        if settings.docker_socket:
+            worker.start()
         try:
             yield
         finally:
+            if settings.docker_socket:
+                worker.close()
             if docker_client is not None:
                 docker_client.close()
             probe_client.close()
@@ -101,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(auth_router)
     app.include_router(apps_router)
+    app.include_router(catalog_router)
     app.include_router(observability_router)
     return app
 

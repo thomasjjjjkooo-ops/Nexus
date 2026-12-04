@@ -1,0 +1,25 @@
+id: sing-box
+name: sing-box
+category: network
+source: https://sing-box.sagernet.org/installation/docker/
+versions:
+  - version: "1.13.5"
+    image: ghcr.io/sagernet/sing-box:v1.13.5@sha256:8772c662c8e349d3afb0c233ccc3864d7df69ce840d5aa25db4c248d5bcb44f7
+    download_bytes: { amd64: 30550286, arm64: 29254983 }
+  - version: "1.13.0"
+    image: ghcr.io/sagernet/sing-box:v1.13.0@sha256:d12357595495228bd673b4b3ef8d882c774ce7c4369bd22e89a2761029c53758
+    download_bytes: { amd64: 30365833, arm64: 29080439 }
+runtime:
+  command: [-D, /var/lib/sing-box, -C, /etc/sing-box, run]
+  configs:
+    /etc/sing-box/config.json: |
+      {
+        "inbounds": [{"type":"mixed","tag":"local","listen":"0.0.0.0","listen_port":7890}],
+        "outbounds": [{"type":"direct","tag":"direct"}],
+        "route": {"final":"direct"}
+      }
+ports: [{ key: mixed, container: 7890, default: 7891 }]
+volumes: [{ key: data, path: /var/lib/sing-box }]
+healthcheck: { type: process }
+requirements: { cpu_cores: 1, memory_mib: 128 }
+web_ui: false

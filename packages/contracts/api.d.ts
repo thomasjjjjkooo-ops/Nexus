@@ -177,6 +177,126 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/catalog/templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Templates */
+    get: operations["listCatalogTemplates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview */
+    post: operations["previewDeployment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/deployments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Deployments */
+    get: operations["listDeployments"];
+    put?: never;
+    /** Deploy */
+    post: operations["deployCatalogApp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/operations/{operation_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read Operation */
+    get: operations["getDeploymentOperation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/deployments/{identity}/update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Upgrade */
+    post: operations["updateDeployment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/deployments/{identity}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore */
+    post: operations["restoreDeployment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalog/deployments/{identity}/remove": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Remove */
+    post: operations["removeDeployment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/system/status": {
     parameters: {
       query?: never;
@@ -270,6 +390,137 @@ export interface components {
       /** Total Bytes */
       total_bytes: number;
     };
+    /** CatalogEnvironment */
+    CatalogEnvironment: {
+      /** Key */
+      key: string;
+      /** Default */
+      default: string;
+      /** Options */
+      options: string[];
+    };
+    /** CatalogHealth */
+    CatalogHealth: {
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "http" | "command" | "process";
+      /** Path */
+      path?: string | null;
+      /** Command */
+      command?: string[];
+      /**
+       * Start Seconds
+       * @default 10
+       */
+      start_seconds: number;
+    };
+    /** CatalogPort */
+    CatalogPort: {
+      /** Key */
+      key: string;
+      /** Container */
+      container: number;
+      /** Default */
+      default: number;
+    };
+    /** CatalogTemplate */
+    CatalogTemplate: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: "storage" | "ai" | "development" | "network";
+      /** Source */
+      source: string;
+      /** Image Source */
+      image_source?: string | null;
+      /** Versions */
+      versions: components["schemas"]["CatalogVersion"][];
+      runtime?: components["schemas"]["RuntimeDefinition"];
+      /** Ports */
+      ports: components["schemas"]["CatalogPort"][];
+      /** Volumes */
+      volumes: components["schemas"]["CatalogVolume"][];
+      /** Environment */
+      environment?: components["schemas"]["CatalogEnvironment"][];
+      healthcheck: components["schemas"]["CatalogHealth"];
+      requirements: components["schemas"]["ResourceRequirements"];
+      /**
+       * Capabilities
+       * @default [
+       *       "start",
+       *       "stop",
+       *       "restart",
+       *       "logs"
+       *     ]
+       */
+      capabilities: ["start", "stop", "restart", "logs"];
+      /**
+       * Web Ui
+       * @default true
+       */
+      web_ui: boolean;
+      /** Documented Setup */
+      documented_setup?: string | null;
+    };
+    /** CatalogVersion */
+    CatalogVersion: {
+      /** Version */
+      version: string;
+      /** Image */
+      image: string;
+      /** Download Bytes */
+      download_bytes: {
+        [key: string]: number;
+      };
+      /** Command */
+      command?: string[] | null;
+    };
+    /** CatalogVolume */
+    CatalogVolume: {
+      /** Key */
+      key: string;
+      /** Path */
+      path: string;
+      /** Owner */
+      owner?: string | null;
+    };
+    /** ConfirmAction */
+    ConfirmAction: {
+      /**
+       * Confirm
+       * @constant
+       */
+      confirm: true;
+    };
+    /** ConfirmDeployment */
+    ConfirmDeployment: {
+      /** Template Id */
+      template_id: string;
+      /** Name */
+      name: string;
+      /** Version */
+      version: string;
+      /** Ports */
+      ports: {
+        [key: string]: number;
+      };
+      /** Environment */
+      environment?: {
+        [key: string]: string;
+      };
+      /**
+       * Confirm
+       * @constant
+       */
+      confirm: true;
+    };
     /** ContainerSummary */
     ContainerSummary: {
       /** Id */
@@ -280,6 +531,72 @@ export interface components {
       image: string;
       /** State */
       state: string;
+    };
+    /** DeployInput */
+    DeployInput: {
+      /** Template Id */
+      template_id: string;
+      /** Name */
+      name: string;
+      /** Version */
+      version: string;
+      /** Ports */
+      ports: {
+        [key: string]: number;
+      };
+      /** Environment */
+      environment?: {
+        [key: string]: string;
+      };
+    };
+    /** DeploymentPlan */
+    DeploymentPlan: {
+      /** Version */
+      version: string;
+      /** Project */
+      project: string;
+      /** Image */
+      image: string;
+      /** Ports */
+      ports: {
+        [key: string]: number;
+      };
+      /** Environment */
+      environment: {
+        [key: string]: string;
+      };
+      /** Volumes */
+      volumes: {
+        [key: string]: string;
+      };
+      /** Volume Owners */
+      volume_owners?: {
+        [key: string]: string;
+      };
+      /** Compose Yaml */
+      compose_yaml: string;
+      /** Web Ui */
+      web_ui: boolean;
+      /** Wait Seconds */
+      wait_seconds: number;
+    };
+    /** DeploymentStatus */
+    DeploymentStatus: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Template Id */
+      template_id: string;
+      /** State */
+      state: string;
+      plan: components["schemas"]["DeploymentPlan"];
+      /** Volume Names */
+      volume_names: string[];
+      operation: components["schemas"]["OperationStatus"];
     };
     /** DockerContainers */
     DockerContainers: {
@@ -338,6 +655,41 @@ export interface components {
       /** Tx Bytes Per Second */
       tx_bytes_per_second: number;
     };
+    /** OperationStatus */
+    OperationStatus: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Deployment Id
+       * Format: uuid
+       */
+      deployment_id: string;
+      /** Kind */
+      kind: string;
+      /** State */
+      state: string;
+      /** Step */
+      step: string;
+      /** Created At */
+      created_at: number;
+      /** Updated At */
+      updated_at: number;
+      /** Error */
+      error: string | null;
+    };
+    /** Preflight */
+    Preflight: {
+      plan: components["schemas"]["DeploymentPlan"];
+      /** Architecture */
+      architecture: string | null;
+      /** Download Bytes */
+      download_bytes: number | null;
+      /** Blockers */
+      blockers: string[];
+    };
     /** RegisteredApp */
     RegisteredApp: {
       /**
@@ -358,6 +710,55 @@ export interface components {
       health_url: string | null;
       /** Container Id */
       container_id: string | null;
+      /**
+       * Deployment Managed
+       * @default false
+       */
+      deployment_managed: boolean;
+      /**
+       * Web Ui
+       * @default true
+       */
+      web_ui: boolean;
+    };
+    /** RemoveDeployment */
+    RemoveDeployment: {
+      /**
+       * Confirm
+       * @constant
+       */
+      confirm: true;
+      /** Retain Data */
+      retain_data: boolean;
+    };
+    /** ResourceRequirements */
+    ResourceRequirements: {
+      /** Cpu Cores */
+      cpu_cores: number;
+      /** Memory Mib */
+      memory_mib: number;
+      /**
+       * Gpu
+       * @default false
+       */
+      gpu: boolean;
+    };
+    /** RuntimeDefinition */
+    RuntimeDefinition: {
+      /**
+       * Type
+       * @default docker
+       * @constant
+       */
+      type: "docker";
+      /** Entrypoint */
+      entrypoint?: string[];
+      /** Command */
+      command?: string[];
+      /** Configs */
+      configs?: {
+        [key: string]: string;
+      };
     };
     /** ServiceStatus */
     ServiceStatus: {
@@ -408,6 +809,16 @@ export interface components {
       memory: components["schemas"]["Capacity"];
       disk: components["schemas"]["Capacity"];
       network: components["schemas"]["NetworkRate"] | null;
+    };
+    /** UpdateDeployment */
+    UpdateDeployment: {
+      /**
+       * Confirm
+       * @constant
+       */
+      confirm: true;
+      /** Version */
+      version: string;
     };
     /** ValidationError */
     ValidationError: {
@@ -1363,6 +1774,618 @@ export interface operations {
         };
       };
       /** @description Docker unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listCatalogTemplates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CatalogTemplate"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Template, deployment or operation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Deployment name or state conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Docker access unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  previewDeployment: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DeployInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Preflight"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Template, deployment or operation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Deployment name or state conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Docker access unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listDeployments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeploymentStatus"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Template, deployment or operation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Deployment name or state conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Docker access unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  deployCatalogApp: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmDeployment"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OperationStatus"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Template, deployment or operation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Deployment name or state conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Docker access unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getDeploymentOperation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        operation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OperationStatus"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Template, deployment or operation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Deployment name or state conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Docker access unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  updateDeployment: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateDeployment"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OperationStatus"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Template, deployment or operation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Deployment name or state conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Docker access unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  restoreDeployment: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmAction"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OperationStatus"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Template, deployment or operation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Deployment name or state conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Docker access unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  removeDeployment: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoveDeployment"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OperationStatus"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Template, deployment or operation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Deployment name or state conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Docker access unavailable */
       503: {
         headers: {
           [name: string]: unknown;
