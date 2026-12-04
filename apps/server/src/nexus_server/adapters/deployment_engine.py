@@ -45,19 +45,40 @@ class DeploymentEngine:
         self.closing = Event()
 
     def executable(self) -> str:
-        fallback = (
-            r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
-            if os.name == "nt"
-            else "/Applications/Docker.app/Contents/Resources/bin/docker"
+        candidates = [shutil.which("docker")]
+        if os.name == "nt":
+            local_app_data = os.environ.get("LOCALAPPDATA")
+            if local_app_data:
+                candidates.append(
+                    str(
+                        Path(local_app_data)
+                        / "Programs"
+                        / "DockerDesktop"
+                        / "resources"
+                        / "bin"
+                        / "docker.exe"
+                    )
+                )
+            candidates.append(
+                r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
+            )
+        else:
+            candidates.append("/Applications/Docker.app/Contents/Resources/bin/docker")
+        path = next(
+            (
+                candidate
+                for candidate in candidates
+                if candidate and Path(candidate).is_file()
+            ),
+            "",
         )
-        path = shutil.which("docker") or fallback
         if not self.socket:
             raise ApiProblem(
                 503,
                 "docker_disabled",
                 "Enable local Docker access before deploying from the catalog.",
             )
-        if not Path(path).is_file():
+        if not path:
             raise ApiProblem(
                 503,
                 "compose_unavailable",

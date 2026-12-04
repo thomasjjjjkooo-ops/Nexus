@@ -118,8 +118,9 @@
 
 ### Windows 原生兼容性验收记录
 
-2026-12-05 在 Windows (win32) 上使用 Python 3.12.13（`uv 0.11.11`）、Node.js 24.16.0 与 Chromium 159 验证。
+2026-12-05 在 Windows (win32) 上使用 Python 3.12.13（`uv 0.11.11`）、Node.js 24.16.0、Go 1.26.11、Docker Desktop 29.10.1（Compose v5.8.1）与 Chromium 159 验证。
 
-- 33 项 pytest（含新增的原子配置替换与 TLS 二进制 PEM 单元测试）和 5 项 Playwright E2E 全部通过；Ruff、ESLint、Prettier（全仓已跟踪文件）、TypeScript/Vite 构建及 `npm run contracts:generate` 契约一致性检查通过。
+- 后端 33 项 pytest、前端 5 项标准无头 Playwright E2E（含 `chromium-headless-shell`）、Go Node Agent 5 项单元测试（`gofmt`、`go vet`、`go test` 及 `windows/amd64` / `linux/amd64` 构建）全部通过；Ruff、ESLint、Prettier（全仓已跟踪文件）、TypeScript/Vite 构建及 `npm run contracts:generate` 契约一致性检查通过。
 - 原生 `alembic upgrade head` + `uvicorn` 实机探针验证通过，`GET /api/v1/system/status` 正常返回 Windows 本机监控指标。
-- 尚待在具备 Docker Desktop 与 Go 1.26+ 的 Windows 宿主机上实机复验的内容：Compose 叠加冒烟测试（`tests/integration/smoke_*.py`）与 Windows Node Agent 本地编译及命名管道容器管理。
+- Docker Desktop 实机运行 `tests/integration/smoke_compose.py` 通过（覆盖 `api`/`web` 镜像构建、未授权容器拒绝、容器启停/重启/日志、离线探测、API 重启持久化与审计）。
+- 尚待复验项：`smoke_catalog.py` / `smoke_nodes.py` 等依赖宿主机临时目录 bind mount 的集成脚本在 Windows Docker Desktop (`docker-vmm`) 上需先在桌面端批准 `%TEMP%` 的 File Sharing 授权后再运行。

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 修复 `tests/integration/smoke_catalog.py` 在 Windows 下硬编码 `/tmp` 临时目录导致的 `FileNotFoundError`，补齐集成冒烟脚本的显式 UTF-8 编码，并在 `deployment_engine.py` 中补充 Windows 用户级 Docker Desktop CLI 探测路径。
 - 修复 Windows 原生运行兼容性：`observability.py` 磁盘监测路径转为字符串、`network_services.py` 关闭临时文件句柄后再原子替换、`backup.py` 适配 Windows 可写句柄 `fsync` 与跳过 POSIX 目录 `fsync`、`node_tls.py` 使用二进制模式写出 LF PEM 证书，并补齐文件与子进程显式 UTF-8 编码及 Windows Docker CLI 探测路径。
 - 新增 `.gitattributes` 统一仓库 LF 换行符，为 `export_openapi.py` 增加 `--output` UTF-8 LF 写出参数以保证 `npm run contracts:generate` 与 Prettier 校验在 Windows 下一致。
 - GitHub Actions 新增 `windows-quality` 跨平台质量检查任务，并在双语 README 中补充 Windows 原生开发说明。

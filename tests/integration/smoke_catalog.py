@@ -33,9 +33,13 @@ def fixture_catalog(directory: Path) -> Path:
     download_bytes: {{amd64: 23755423, arm64: 22603337}}
     command: [sh, -c, "printf overwritten > /srv/marker.txt; exit 19"]
 """
-    original = caddy.read_text()
+    original = caddy.read_text(encoding="utf-8")
     assert original.count("\nruntime:") == 1
-    caddy.write_text(original.replace("\nruntime:", "\n" + fixture + "runtime:"))
+    caddy.write_text(
+        original.replace("\nruntime:", "\n" + fixture + "runtime:"),
+        encoding="utf-8",
+        newline="\n",
+    )
     override = directory / "compose.fixture.yaml"
     override.write_text(
         json.dumps(
@@ -54,7 +58,8 @@ def fixture_catalog(directory: Path) -> Path:
                     }
                 }
             }
-        )
+        ),
+        encoding="utf-8",
     )
     return override
 
@@ -75,6 +80,8 @@ def run_smoke(directory: Path) -> None:
             cwd=ROOT,
             env=environment,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             input=input_text,
             capture_output=capture,
             check=check,
@@ -335,5 +342,6 @@ def run_smoke(directory: Path) -> None:
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory(prefix="nexus-catalog-smoke-", dir="/tmp") as task:
+    temp_root = "/tmp" if os.name != "nt" else None  # noqa: S108 - Docker Desktop macOS bind mount
+    with TemporaryDirectory(prefix="nexus-catalog-smoke-", dir=temp_root) as task:
         run_smoke(Path(task).resolve())

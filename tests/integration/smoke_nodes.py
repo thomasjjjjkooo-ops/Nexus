@@ -69,6 +69,8 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
             cwd=ROOT,
             env=environment,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             capture_output=True,
             input=data,
             timeout=240,
@@ -117,8 +119,8 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
         config = directory / kind
         config.mkdir(mode=0o700)
         key = base64.b64encode(secrets.token_bytes(32)).decode()
-        (config / "key").write_text(key)
-        (config / "invite").write_text(token)
+        (config / "key").write_text(key, encoding="utf-8")
+        (config / "invite").write_text(token, encoding="utf-8")
         shutil.copyfile(ca / "ca.pem", config / "ca.pem")
         private.extend([key, token])
         return config
@@ -300,6 +302,8 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
                 }
             ),
             text=True,
+            encoding="utf-8",
+            errors="replace",
             capture_output=True,
             timeout=80,
         )
@@ -384,7 +388,7 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
         logs = (
             compose("logs", "--no-color")
             + cli("logs", names["agent"])
-            + native_file.read_text()
+            + native_file.read_text(encoding="utf-8", errors="replace")
         )
         assert all(secret not in logs for secret in private), (
             "An agent credential appeared in normal logs."
@@ -400,7 +404,14 @@ def run(directory: Path, native_bin: Path, linux_bin: Path):
             flush=True,
         )
         if (directory / "native.log").exists():
-            print(safe((directory / "native.log").read_text()[-1500:]), flush=True)
+            print(
+                safe(
+                    (directory / "native.log").read_text(
+                        encoding="utf-8", errors="replace"
+                    )[-1500:]
+                ),
+                flush=True,
+            )
         print(safe(cli("logs", names["agent"], check=False)[-1500:]), flush=True)
         raise
     finally:

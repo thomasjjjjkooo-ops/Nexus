@@ -60,6 +60,8 @@ def main() -> None:
             env=environment,
             check=check,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             capture_output=capture,
             input=input_text,
             timeout=240,
