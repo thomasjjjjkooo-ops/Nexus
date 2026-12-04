@@ -16,7 +16,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
 COPY apps/server/pyproject.toml apps/server/uv.lock ./
 COPY apps/server/src ./src
 RUN uv sync --locked --no-dev --no-editable \
-    && install -d -m 0750 -o 10001 -g 10001 /data
+    && install -d -m 0750 -o 10001 -g 10001 /data /network/caddy /network/mihomo /network/singbox
 COPY apps/server/alembic.ini ./
 COPY apps/server/migrations ./migrations
 COPY catalog/templates ./catalog/templates

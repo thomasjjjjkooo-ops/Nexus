@@ -3635,6 +3635,401 @@
           }
         }
       }
+    },
+    "/api/v1/network": {
+      "get": {
+        "summary": "State",
+        "operationId": "getNetworkConfiguration",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/network/preview": {
+      "post": {
+        "summary": "Preview",
+        "operationId": "previewNetworkConfiguration",
+        "parameters": [
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigDiff"
+                  },
+                  "title": "Response Previewnetworkconfiguration"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/network/apply": {
+      "post": {
+        "summary": "Apply",
+        "operationId": "applyNetworkConfiguration",
+        "parameters": [
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedProposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/network/recover": {
+      "post": {
+        "summary": "Recover",
+        "operationId": "recoverNetworkConfiguration",
+        "parameters": [
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/network/tls/{domain}": {
+      "get": {
+        "summary": "Tls",
+        "operationId": "getNetworkTls",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Domain"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TlsStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/network/test/{application}": {
+      "post": {
+        "summary": "Test Application",
+        "operationId": "testNetworkEgress",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": ["comfyui", "code-server"],
+              "type": "string",
+              "title": "Application"
+            }
+          },
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3706,6 +4101,21 @@
         "type": "object",
         "required": ["name", "kind", "ui_url"],
         "title": "ApplicationInput"
+      },
+      "ApplicationOption": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "engine": {
+            "type": "string",
+            "title": "Engine"
+          }
+        },
+        "type": "object",
+        "required": ["id", "engine"],
+        "title": "ApplicationOption"
       },
       "AuditEntry": {
         "properties": {
@@ -4055,6 +4465,21 @@
         "required": ["key", "path"],
         "title": "CatalogVolume"
       },
+      "ConfigDiff": {
+        "properties": {
+          "engine": {
+            "type": "string",
+            "title": "Engine"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": ["engine", "text"],
+        "title": "ConfigDiff"
+      },
       "ConfirmAction": {
         "properties": {
           "confirm": {
@@ -4117,6 +4542,42 @@
         "type": "object",
         "required": ["template_id", "name", "version", "ports", "confirm"],
         "title": "ConfirmDeployment"
+      },
+      "ConfirmedProposal": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "title": "Confirm"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["revision", "policy", "confirm"],
+        "title": "ConfirmedProposal"
+      },
+      "ConnectionTest": {
+        "properties": {
+          "application": {
+            "type": "string",
+            "title": "Application"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": ["application", "duration_ms"],
+        "title": "ConnectionTest"
       },
       "ContainerSummary": {
         "properties": {
@@ -4418,6 +4879,51 @@
         "required": ["filename", "subfolder", "type"],
         "title": "ImageView"
       },
+      "IngressRule": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Domain"
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,47}$",
+            "title": "Target"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^/[A-Za-z0-9_/-]{0,180}$",
+            "title": "Path",
+            "default": "/"
+          },
+          "tls": {
+            "type": "string",
+            "enum": ["http", "internal", "public"],
+            "title": "Tls",
+            "default": "internal"
+          },
+          "allow": {
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "type": "array",
+            "maxItems": 24,
+            "title": "Allow"
+          },
+          "access_log": {
+            "type": "boolean",
+            "title": "Access Log",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["domain", "target"],
+        "title": "IngressRule"
+      },
       "InstanceInput": {
         "properties": {
           "name": {
@@ -4622,6 +5128,75 @@
         "required": ["rx_bytes_per_second", "tx_bytes_per_second"],
         "title": "NetworkRate"
       },
+      "NetworkState": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          },
+          "pending": {
+            "type": "boolean",
+            "title": "Pending"
+          },
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetOption"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "applications": {
+            "items": {
+              "$ref": "#/components/schemas/ApplicationOption"
+            },
+            "type": "array",
+            "title": "Applications"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/ProxyEndpoint"
+            },
+            "type": "array",
+            "title": "Endpoints"
+          },
+          "credentials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Credentials"
+          },
+          "probe_enabled": {
+            "type": "boolean",
+            "title": "Probe Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "revision",
+          "policy",
+          "pending",
+          "result",
+          "targets",
+          "applications",
+          "endpoints",
+          "credentials",
+          "probe_enabled"
+        ],
+        "title": "NetworkState"
+      },
       "NewKey": {
         "properties": {
           "name": {
@@ -4692,6 +5267,48 @@
         ],
         "title": "OperationStatus"
       },
+      "Policy": {
+        "properties": {
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/IngressRule"
+            },
+            "type": "array",
+            "maxItems": 48,
+            "title": "Routes"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ProxyNode"
+            },
+            "type": "array",
+            "maxItems": 48,
+            "title": "Nodes"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ProxyGroup"
+            },
+            "type": "array",
+            "maxItems": 24,
+            "title": "Groups"
+          },
+          "assignments": {
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            },
+            "propertyNames": {
+              "enum": ["comfyui", "code-server"]
+            },
+            "type": "object",
+            "title": "Assignments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Policy"
+      },
       "Preflight": {
         "properties": {
           "plan": {
@@ -4730,6 +5347,22 @@
         "type": "object",
         "required": ["plan", "architecture", "download_bytes", "blockers"],
         "title": "Preflight"
+      },
+      "Proposal": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["revision", "policy"],
+        "title": "Proposal"
       },
       "ProviderInput": {
         "properties": {
@@ -4829,6 +5462,96 @@
         "type": "object",
         "required": ["id", "name", "kind", "api_base", "has_api_key"],
         "title": "ProviderView"
+      },
+      "ProxyEndpoint": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Host"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["host", "port"],
+        "title": "ProxyEndpoint"
+      },
+      "ProxyGroup": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,47}$",
+            "title": "Name"
+          },
+          "members": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,47}$"
+            },
+            "type": "array",
+            "maxItems": 24,
+            "minItems": 1,
+            "title": "Members"
+          },
+          "selected": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,47}$",
+            "title": "Selected"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["name", "members", "selected"],
+        "title": "ProxyGroup"
+      },
+      "ProxyNode": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Host"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,47}$",
+            "title": "Name"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": ["http", "socks5"],
+            "title": "Protocol"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,47}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["host", "port", "name", "protocol"],
+        "title": "ProxyNode"
       },
       "RegisteredApp": {
         "properties": {
@@ -5225,6 +5948,21 @@
         ],
         "title": "SystemMetrics"
       },
+      "TargetOption": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": ["id", "name"],
+        "title": "TargetOption"
+      },
       "TestResult": {
         "properties": {
           "text": {
@@ -5261,6 +5999,47 @@
         "type": "object",
         "required": ["text", "duration_ms", "input_tokens", "output_tokens"],
         "title": "TestResult"
+      },
+      "TlsStatus": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "title": "Domain"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer"
+          }
+        },
+        "type": "object",
+        "required": ["domain", "mode", "state"],
+        "title": "TlsStatus"
       },
       "UpdateDeployment": {
         "properties": {

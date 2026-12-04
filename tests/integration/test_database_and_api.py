@@ -27,11 +27,17 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
     assert "users" not in inspect(engine).get_table_names()
     command.upgrade(config, "0003")
     assert "ai_models" not in inspect(engine).get_table_names()
+    command.upgrade(config, "0004")
+    assert "network_configurations" not in inspect(engine).get_table_names()
     command.upgrade(config, "head")
     command.upgrade(config, "head")
     command.check(config)
     try:
         with engine.connect() as connection:
+            assert (
+                connection.scalar(text("SELECT revision FROM network_configurations"))
+                == 0
+            )
             assert set(connection.scalars(text("SELECT name FROM roles"))) == {
                 "administrator",
                 "developer",

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 添加 Caddy 域名、路径、TLS 与 CIDR 访问控制，以及 Mihomo 和 sing-box 的应用出站分配。
+- 支持网络配置差异、原生组件校验、加载后探测与失败回滚。
+
 - 接入 LiteLLM 模型网关，新增供应商与模型管理、连接测试、独立的应用密钥及 Token 用量。
 - 接入 ComfyUI 工作流提交、WebSocket 进度、运行历史与图片查看和下载。
 - 提供 SillyTavern、Open WebUI、code-server 的 Compose 配置与 Docker Desktop 验收脚本。

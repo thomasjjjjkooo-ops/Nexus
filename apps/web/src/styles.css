@@ -697,3 +697,53 @@ pre {
     display: inline;
   }
 }
+
+.network-editor {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.network-status,
+.network-diff {
+  margin-bottom: 1rem;
+}
+
+.network-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.network-checkbox {
+  display: inline-flex !important;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.network-checkbox > input {
+  width: auto;
+  margin: 0;
+}
+
+.network-members,
+.network-assignment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.network-members {
+  margin: 0.75rem 0;
+}
+
+.network-diff pre {
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}

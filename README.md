@@ -48,6 +48,10 @@ Docker Desktop 使用默认的挂载路径与组。Linux 上如果 socket 的路
 
 组合 `compose.ai.yaml` 和 `compose.ai-clients.yaml` 可启动 LiteLLM、ComfyUI、SillyTavern、Open WebUI 与 code-server。在 **模型网关** 配置供应商、注册模型、生成应用密钥和查看用量。在 **工作流** 提交 ComfyUI API 格式工作流、查看实时节点状态和获取图片。 [AI 服务部署与 Docker Desktop 验收](docs/deployment/ai-services.md)
 
+### 启用网络管理
+
+组合 `compose.network.yaml` 与 Docker 管理配置，使用 **网络规则** 创建 Caddy 域名和访问控制规则、检查 TLS 状态，或管理应用的 Mihomo 与 sing-box 出站。 [部署和验收指南](docs/deployment/network-management.md)
+
 ## 原生开发
 
 需要 Python 3.12 或更新版本、uv 0.11.6 和 Node.js 24。工具链版本记录在 `.python-version` 与 `.node-version`。

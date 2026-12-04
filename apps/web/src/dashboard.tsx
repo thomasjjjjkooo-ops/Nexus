@@ -13,6 +13,7 @@ import { AiGateway } from "./ai";
 import { Catalog, Deployments } from "./catalog";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
 import { language, t } from "./copy";
+import { Network } from "./network";
 import { Workflows } from "./workflows";
 
 type View =
@@ -22,6 +23,7 @@ type View =
   | "deployments"
   | "aiGateway"
   | "workflows"
+  | "networkRules"
   | "audit";
 const views: View[] = [
   "overview",
@@ -30,6 +32,7 @@ const views: View[] = [
   "deployments",
   "aiGateway",
   "workflows",
+  "networkRules",
   "audit",
 ];
 const numberFormat = new Intl.NumberFormat(language, {
@@ -288,6 +291,7 @@ export function Dashboard({
         {view === "deployments" && <Deployments />}
         {view === "aiGateway" && <AiGateway />}
         {view === "workflows" && <Workflows />}
+        {view === "networkRules" && <Network />}
         {view === "audit" && (
           <>
             {audit.isPending && (

@@ -1,0 +1,76 @@
+services:
+  api:
+    environment:
+      NEXUS_NETWORK_PROJECT: ${COMPOSE_PROJECT_NAME:-nexus}
+      NEXUS_NETWORK_TARGETS: '${NEXUS_NETWORK_TARGETS:-{"comfyui":{"name":"ComfyUI","url":"http://comfyui:8188","health_path":"/system_stats"},"code-server":{"name":"code-server","url":"http://code-server:8080","health_path":"/healthz"}}}'
+      NEXUS_NETWORK_PROXY_ENDPOINTS: ${NEXUS_NETWORK_PROXY_ENDPOINTS:-[]}
+      NEXUS_NETWORK_PROBE: ${NEXUS_NETWORK_PROBE:-}
+      NEXUS_NETWORK_CREDENTIALS_FILE: ${NEXUS_NETWORK_CREDENTIALS_FILE:-}
+    volumes:
+      - network-caddy:/network/caddy
+      - network-mihomo:/network/mihomo
+      - network-singbox:/network/singbox
+  nexus-ingress:
+    image: caddy:2.11.2-alpine@sha256:834468128c7696cec0ceea6172f7d692daf645ae51983ca76e39da54a97c570d
+    command: [caddy, run, --config, /nexus/active, --adapter, caddyfile]
+    user: "10001:10001"
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    labels: { io.nexus.managed: "true", io.nexus.network-engine: caddy }
+    ports:
+      - "${NEXUS_INGRESS_BIND:-127.0.0.1}:${NEXUS_INGRESS_HTTP_PORT:-8083}:80"
+      - "${NEXUS_INGRESS_BIND:-127.0.0.1}:${NEXUS_INGRESS_HTTPS_PORT:-8443}:443"
+    environment:
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /tmp
+    volumes:
+      - type: volume
+        source: network-caddy
+        target: /nexus
+        read_only: true
+        volume: { nocopy: true }
+      - network-caddy-data:/data
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:19080/ready"]
+      interval: 3s
+      timeout: 2s
+      retries: 12
+  nexus-mihomo:
+    image: metacubex/mihomo:v1.19.21@sha256:6b69b7537ca8195f07df18640fd3987ab0347dd79c83883af4231f9db806c510
+    user: "10001:10001"
+    command: [-d, /tmp, -f, /nexus/active]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    labels: { io.nexus.managed: "true", io.nexus.network-engine: mihomo }
+    volumes:
+      - type: volume
+        source: network-mihomo
+        target: /nexus
+        read_only: true
+        volume: { nocopy: true }
+    depends_on:
+      api: { condition: service_healthy }
+  nexus-singbox:
+    image: ghcr.io/sagernet/sing-box:v1.13.5@sha256:8772c662c8e349d3afb0c233ccc3864d7df69ce840d5aa25db4c248d5bcb44f7
+    user: "10001:10001"
+    command: [run, -c, /nexus/active]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    labels: { io.nexus.managed: "true", io.nexus.network-engine: singbox }
+    volumes:
+      - type: volume
+        source: network-singbox
+        target: /nexus
+        read_only: true
+        volume: { nocopy: true }
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  network-caddy:
+  network-caddy-data:
+  network-mihomo:
+  network-singbox:

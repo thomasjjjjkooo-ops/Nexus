@@ -188,3 +188,13 @@ def enable_foreign_keys(connection, _record) -> None:
         connection.execute("PRAGMA foreign_keys=ON")
     finally:
         connection.autocommit = previous
+
+
+class NetworkConfiguration(Base):
+    __tablename__ = "network_configurations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    revision: Mapped[int] = mapped_column()
+    policy: Mapped[dict] = mapped_column(JSON)
+    pending: Mapped[bool] = mapped_column(Boolean)
+    result: Mapped[str] = mapped_column(String(32))

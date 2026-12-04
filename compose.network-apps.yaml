@@ -1,0 +1,21 @@
+services:
+  comfyui:
+    environment:
+      HTTP_PROXY: http://nexus-mihomo:17891
+      HTTPS_PROXY: http://nexus-mihomo:17891
+      http_proxy: http://nexus-mihomo:17891
+      https_proxy: http://nexus-mihomo:17891
+      NO_PROXY: localhost,127.0.0.1,::1,api,litellm,comfyui,code-server
+      no_proxy: localhost,127.0.0.1,::1,api,litellm,comfyui,code-server
+    depends_on:
+      nexus-mihomo: { condition: service_started }
+  code-server:
+    environment:
+      HTTP_PROXY: http://nexus-singbox:17892
+      HTTPS_PROXY: http://nexus-singbox:17892
+      http_proxy: http://nexus-singbox:17892
+      https_proxy: http://nexus-singbox:17892
+      NO_PROXY: localhost,127.0.0.1,::1,api,litellm,comfyui,code-server
+      no_proxy: localhost,127.0.0.1,::1,api,litellm,comfyui,code-server
+    depends_on:
+      nexus-singbox: { condition: service_started }

@@ -7,7 +7,14 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from nexus_server.db import AiModel, Application, ComfyRun, DeploymentOperation, User
+from nexus_server.db import (
+    AiModel,
+    Application,
+    ComfyRun,
+    DeploymentOperation,
+    NetworkConfiguration,
+    User,
+)
 from nexus_server.problem import NO_CACHE, ErrorResponse, error_response
 
 router = APIRouter(prefix="/api/v1")
@@ -38,6 +45,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(DeploymentOperation.id).limit(1)).close()
             connection.execute(select(AiModel.id).limit(1)).close()
             connection.execute(select(ComfyRun.id).limit(1)).close()
+            connection.execute(select(NetworkConfiguration.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

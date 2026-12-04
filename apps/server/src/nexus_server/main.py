@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
@@ -18,6 +19,7 @@ from nexus_server.adapters.deployment_engine import DeploymentEngine
 from nexus_server.adapters.docker import DockerAdapter
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
 from nexus_server.adapters.litellm import LiteLLM, Vault
+from nexus_server.adapters.network_services import NetworkServices
 from nexus_server.ai_gateway import admin_router as ai_router
 from nexus_server.ai_gateway import gateway_router
 from nexus_server.api import router
@@ -31,8 +33,12 @@ from nexus_server.comfy_worker import ComfyWorker
 from nexus_server.config import Settings
 from nexus_server.db import build_engine
 from nexus_server.deployment_worker import DeploymentWorker
+from nexus_server.network_api import router as network_router
+from nexus_server.network_manager import NetworkManager, NetworkSettings
 from nexus_server.observability import router as observability_router
 from nexus_server.problem import ApiProblem, error_response
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -88,6 +94,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.comfy = ComfyUI(comfy_http, settings.ai_targets)
         comfy_worker = ComfyWorker(app.state.engine, app.state.comfy)
         app.state.comfy_worker = comfy_worker
+        network_settings = NetworkSettings()
+        app.state.network = NetworkManager(
+            app.state.engine,
+            network_settings,
+            NetworkServices(
+                app.state.deployment_engine, network_settings.project, comfy_http
+            ),
+        )
+        try:
+            app.state.network.initialize()
+        except (ApiProblem, OSError, SQLAlchemyError):
+            logger.warning(
+                "Network service initialization requires operator attention."
+            )
         if settings.docker_socket:
             worker.start()
         if settings.ai_targets:
@@ -160,6 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(comfy_router)
     app.include_router(gateway_router)
     app.include_router(observability_router)
+    app.include_router(network_router)
     return app
 
 

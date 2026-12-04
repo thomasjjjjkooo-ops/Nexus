@@ -661,6 +661,108 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/network": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** State */
+    get: operations["getNetworkConfiguration"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/network/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview */
+    post: operations["previewNetworkConfiguration"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/network/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Apply */
+    post: operations["applyNetworkConfiguration"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/network/recover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Recover */
+    post: operations["recoverNetworkConfiguration"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/network/tls/{domain}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tls */
+    get: operations["getNetworkTls"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/network/test/{application}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Test Application */
+    post: operations["testNetworkEgress"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -694,6 +796,13 @@ export interface components {
       health_url?: string | null;
       /** Container Id */
       container_id?: string | null;
+    };
+    /** ApplicationOption */
+    ApplicationOption: {
+      /** Id */
+      id: string;
+      /** Engine */
+      engine: string;
     };
     /** AuditEntry */
     AuditEntry: {
@@ -821,6 +930,13 @@ export interface components {
       /** Owner */
       owner?: string | null;
     };
+    /** ConfigDiff */
+    ConfigDiff: {
+      /** Engine */
+      engine: string;
+      /** Text */
+      text: string;
+    };
     /** ConfirmAction */
     ConfirmAction: {
       /**
@@ -850,6 +966,24 @@ export interface components {
        * @constant
        */
       confirm: true;
+    };
+    /** ConfirmedProposal */
+    ConfirmedProposal: {
+      /** Revision */
+      revision: number;
+      policy: components["schemas"]["Policy"];
+      /**
+       * Confirm
+       * @constant
+       */
+      confirm: true;
+    };
+    /** ConnectionTest */
+    ConnectionTest: {
+      /** Application */
+      application: string;
+      /** Duration Ms */
+      duration_ms: number;
     };
     /** ContainerSummary */
     ContainerSummary: {
@@ -985,6 +1119,31 @@ export interface components {
       /** Type */
       type: string;
     };
+    /** IngressRule */
+    IngressRule: {
+      /** Domain */
+      domain: string;
+      /** Target */
+      target: string;
+      /**
+       * Path
+       * @default /
+       */
+      path: string;
+      /**
+       * Tls
+       * @default internal
+       * @enum {string}
+       */
+      tls: "http" | "internal" | "public";
+      /** Allow */
+      allow?: string[];
+      /**
+       * Access Log
+       * @default false
+       */
+      access_log: boolean;
+    };
     /** InstanceInput */
     InstanceInput: {
       /** Name */
@@ -1087,6 +1246,28 @@ export interface components {
       /** Tx Bytes Per Second */
       tx_bytes_per_second: number;
     };
+    /** NetworkState */
+    NetworkState: {
+      /** Enabled */
+      enabled: boolean;
+      /** Revision */
+      revision: number;
+      policy: components["schemas"]["Policy"];
+      /** Pending */
+      pending: boolean;
+      /** Result */
+      result: string;
+      /** Targets */
+      targets: components["schemas"]["TargetOption"][];
+      /** Applications */
+      applications: components["schemas"]["ApplicationOption"][];
+      /** Endpoints */
+      endpoints: components["schemas"]["ProxyEndpoint"][];
+      /** Credentials */
+      credentials: string[];
+      /** Probe Enabled */
+      probe_enabled: boolean;
+    };
     /** NewKey */
     NewKey: {
       /** Name */
@@ -1117,6 +1298,19 @@ export interface components {
       /** Error */
       error: string | null;
     };
+    /** Policy */
+    Policy: {
+      /** Routes */
+      routes?: components["schemas"]["IngressRule"][];
+      /** Nodes */
+      nodes?: components["schemas"]["ProxyNode"][];
+      /** Groups */
+      groups?: components["schemas"]["ProxyGroup"][];
+      /** Assignments */
+      assignments?: {
+        [key: string]: string;
+      };
+    };
     /** Preflight */
     Preflight: {
       plan: components["schemas"]["DeploymentPlan"];
@@ -1126,6 +1320,12 @@ export interface components {
       download_bytes: number | null;
       /** Blockers */
       blockers: string[];
+    };
+    /** Proposal */
+    Proposal: {
+      /** Revision */
+      revision: number;
+      policy: components["schemas"]["Policy"];
     };
     /** ProviderInput */
     ProviderInput: {
@@ -1173,6 +1373,38 @@ export interface components {
       api_base: string | null;
       /** Has Api Key */
       has_api_key: boolean;
+    };
+    /** ProxyEndpoint */
+    ProxyEndpoint: {
+      /** Host */
+      host: string;
+      /** Port */
+      port: number;
+    };
+    /** ProxyGroup */
+    ProxyGroup: {
+      /** Name */
+      name: string;
+      /** Members */
+      members: string[];
+      /** Selected */
+      selected: string;
+    };
+    /** ProxyNode */
+    ProxyNode: {
+      /** Host */
+      host: string;
+      /** Port */
+      port: number;
+      /** Name */
+      name: string;
+      /**
+       * Protocol
+       * @enum {string}
+       */
+      protocol: "http" | "socks5";
+      /** Credential */
+      credential?: string | null;
     };
     /** RegisteredApp */
     RegisteredApp: {
@@ -1352,6 +1584,13 @@ export interface components {
       disk: components["schemas"]["Capacity"];
       network: components["schemas"]["NetworkRate"] | null;
     };
+    /** TargetOption */
+    TargetOption: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+    };
     /** TestResult */
     TestResult: {
       /** Text */
@@ -1362,6 +1601,19 @@ export interface components {
       input_tokens: number | null;
       /** Output Tokens */
       output_tokens: number | null;
+    };
+    /** TlsStatus */
+    TlsStatus: {
+      /** Domain */
+      domain: string;
+      /** Mode */
+      mode: string;
+      /** State */
+      state: string;
+      /** Expires At */
+      expires_at?: string | null;
+      /** Issuer */
+      issuer?: string | null;
     };
     /** UpdateDeployment */
     UpdateDeployment: {
@@ -4263,6 +4515,299 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getNetworkConfiguration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NetworkState"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  previewNetworkConfiguration: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Proposal"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConfigDiff"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  applyNetworkConfiguration: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmedProposal"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NetworkState"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  recoverNetworkConfiguration: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NetworkState"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  getNetworkTls: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        domain: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TlsStatus"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  testNetworkEgress: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        application: "comfyui" | "code-server";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionTest"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
