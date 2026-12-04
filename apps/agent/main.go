@@ -71,10 +71,14 @@ func run(ctx context.Context, args []string) error {
 	}
 	log.Printf("node %s started", gateway.nodeID[:12])
 	var previousError string
+	var graphics gpuProbe
 	for ctx.Err() == nil {
 		gather, cancel := context.WithTimeout(ctx, 4*time.Second)
 		snapshot := collect(gather, *scope, *diskPath, engine)
 		cancel()
+		gpuContext, finishProbe := context.WithTimeout(ctx, 3*time.Second)
+		snapshot.GPUs = graphics.sample(gpuContext, *scope)
+		finishProbe()
 
 		reply, err := gateway.heartbeat(ctx, snapshot, state.Pending)
 		if errors.Is(err, gatewayStatus(http.StatusUnauthorized)) && !state.Registered && *invitation != "" {

@@ -28,12 +28,13 @@ const (
 )
 
 type resources struct {
-	CPUCount    int      `json:"cpu_count"`
-	CPUPercent  *float64 `json:"cpu_percent"`
-	MemoryTotal *uint64  `json:"memory_total"`
-	MemoryUsed  *uint64  `json:"memory_used"`
-	DiskTotal   *uint64  `json:"disk_total"`
-	DiskUsed    *uint64  `json:"disk_used"`
+	CPUCount        int      `json:"cpu_count"`
+	CPUPercent      *float64 `json:"cpu_percent"`
+	MemoryTotal     *uint64  `json:"memory_total"`
+	MemoryUsed      *uint64  `json:"memory_used"`
+	MemoryAvailable *uint64  `json:"memory_available"`
+	DiskTotal       *uint64  `json:"disk_total"`
+	DiskUsed        *uint64  `json:"disk_used"`
 }
 
 type container struct {
@@ -53,6 +54,7 @@ type report struct {
 	Resources    resources   `json:"resources"`
 	Capabilities []string    `json:"capabilities"`
 	Containers   []container `json:"containers"`
+	GPUs         []gpuDevice `json:"gpus"`
 }
 
 type command struct {

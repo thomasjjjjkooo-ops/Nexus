@@ -18,3 +18,4 @@ test-results/
 .nexus-agent/
 /nexus-agent
 /nexus-agent.exe
+/models/

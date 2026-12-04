@@ -817,3 +817,11 @@ pre {
   overflow-wrap: anywhere;
   margin: 0.15rem 0 0;
 }
+
+.compute-device {
+  align-items: flex-start;
+}
+
+.compute-device code {
+  overflow-wrap: anywhere;
+}

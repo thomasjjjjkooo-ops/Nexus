@@ -48,7 +48,7 @@ func collect(ctx context.Context, scope, diskPath string, engine *dockerEngine) 
 		metrics.CPUPercent = &percent[0]
 	}
 	if memory, err := mem.VirtualMemoryWithContext(ctx); err == nil {
-		metrics.MemoryTotal, metrics.MemoryUsed = &memory.Total, &memory.Used
+		metrics.MemoryTotal, metrics.MemoryUsed, metrics.MemoryAvailable = &memory.Total, &memory.Used, &memory.Available
 	}
 	if usage, err := disk.UsageWithContext(ctx, diskPath); err == nil {
 		metrics.DiskTotal, metrics.DiskUsed = &usage.Total, &usage.Used

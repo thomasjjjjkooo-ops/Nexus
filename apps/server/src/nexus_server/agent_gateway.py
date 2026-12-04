@@ -18,6 +18,7 @@ from nexus_server.applications import audit_event
 from nexus_server.auth import token_digest
 from nexus_server.config import Settings
 from nexus_server.db import (
+    GpuDevice,
     NodeInvitation,
     NodeNonce,
     NodeOperation,
@@ -203,6 +204,23 @@ def next_command(db, identity, report, now):
     )
 
 
+def record_gpu_samples(db, identity, report, now):
+    for sample in report.gpus:
+        if not now - 45 <= sample.sampled_at <= now + CLOCK_WINDOW:
+            continue
+        if (sample.backend == "metal") != (sample.memory_kind == "unified"):
+            continue
+        if sample.memory_kind == "unified":
+            sample.total_mib = sample.used_mib = sample.free_mib = None
+        row = db.get(GpuDevice, (identity, sample.id))
+        if row is None:
+            row = GpuDevice(node_id=identity, identity=sample.id, sampled_at=0)
+            db.add(row)
+        if sample.sampled_at > row.sampled_at:
+            row.sampled_at = sample.sampled_at
+            row.metrics = sample.model_dump(mode="json")
+
+
 def heartbeat(engine, headers, content, now):
     identity, nonce = authenticate(engine, headers, content, now)
     payload = Heartbeat.model_validate_json(content)
@@ -237,6 +255,7 @@ def heartbeat(engine, headers, content, now):
         if "inventory" not in report.capabilities:
             report.containers = []
             report.capabilities = []
+        record_gpu_samples(db, identity, report, now)
         db.execute(
             update(RemoteNode)
             .where(RemoteNode.id == identity)

@@ -48,6 +48,7 @@ class Resources(WireModel):
     cpu_percent: float | None = Field(default=None, ge=0, le=100)
     memory_total: Bytes | None = None
     memory_used: Bytes | None = None
+    memory_available: Bytes | None = None
     disk_total: Bytes | None = None
     disk_used: Bytes | None = None
 
@@ -57,6 +58,31 @@ class NodeContainer(WireModel):
     name: str = Field(min_length=1, max_length=128)
     image: str = Field(min_length=1, max_length=240)
     state: ContainerState
+
+
+MiB = Annotated[float, Field(ge=0, le=2**30)]
+
+
+class GpuProcess(WireModel):
+    pid: int = Field(gt=0, le=2**31 - 1)
+    name: str = Field(min_length=1, max_length=120)
+    memory_mib: MiB | None = None
+
+
+class GpuMetrics(WireModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,100}$")
+    name: Name
+    backend: Literal["cuda", "metal"]
+    memory_kind: Literal["dedicated", "unified"]
+    total_mib: MiB | None = None
+    used_mib: MiB | None = None
+    free_mib: MiB | None = None
+    utilization: float | None = Field(default=None, ge=0, le=100)
+    temperature_c: float | None = Field(default=None, ge=0, le=250)
+    power_watts: float | None = Field(default=None, ge=0, le=10000)
+    cores: int | None = Field(default=None, gt=0, le=65535)
+    sampled_at: int = Field(gt=0)
+    processes: list[GpuProcess] | None = Field(default=None, max_length=24)
 
 
 class AgentReport(WireModel):
@@ -69,6 +95,7 @@ class AgentReport(WireModel):
     resources: Resources
     capabilities: list[Grant] = Field(default_factory=list, max_length=3)
     containers: list[NodeContainer] = Field(default_factory=list, max_length=100)
+    gpus: list[GpuMetrics] = Field(default_factory=list, max_length=16)
 
 
 class CommandResult(WireModel):

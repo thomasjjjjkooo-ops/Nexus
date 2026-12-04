@@ -902,6 +902,92 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/gpu": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Resources */
+    get: operations["getComputeResources"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gpu/jobs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Jobs */
+    get: operations["listComputeJobs"];
+    put?: never;
+    /** Submit */
+    post: operations["submitComputeJob"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gpu/jobs/{identity}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Job */
+    get: operations["getComputeJob"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gpu/jobs/{identity}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel */
+    post: operations["cancelComputeJob"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gpu/executors/{identity}/models": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Models */
+    get: operations["listComputeModels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -945,6 +1031,8 @@ export interface components {
       capabilities?: ("inventory" | "logs" | "lifecycle")[];
       /** Containers */
       containers?: components["schemas"]["NodeContainer"][];
+      /** Gpus */
+      gpus?: components["schemas"]["GpuMetrics"][];
     };
     /** ApplicationInput */
     ApplicationInput: {
@@ -1108,6 +1196,24 @@ export interface components {
        */
       action: "start" | "stop" | "restart" | "logs";
     };
+    /** ComputeModelView */
+    ComputeModelView: {
+      /** Name */
+      name: string;
+      /** State */
+      state: string;
+      /** Owned */
+      owned: boolean;
+      /** Last Used At */
+      last_used_at: number | null;
+    };
+    /** ComputeView */
+    ComputeView: {
+      /** Executors */
+      executors: components["schemas"]["ExecutorView"][];
+      /** Devices */
+      devices: components["schemas"]["DeviceView"][];
+    };
     /** ConfigDiff */
     ConfigDiff: {
       /** Engine */
@@ -1240,6 +1346,18 @@ export interface components {
       volume_names: string[];
       operation: components["schemas"]["OperationStatus"];
     };
+    /** DeviceView */
+    DeviceView: {
+      /** Node Id */
+      node_id: string;
+      /** Node Name */
+      node_name: string;
+      /** Online */
+      online: boolean;
+      metrics: components["schemas"]["GpuMetrics"];
+      /** Available System Mib */
+      available_system_mib?: number | null;
+    };
     /** DockerContainers */
     DockerContainers: {
       /** Enabled */
@@ -1258,6 +1376,26 @@ export interface components {
     ErrorResponse: {
       error: components["schemas"]["ErrorDetail"];
     };
+    /** ExecutorView */
+    ExecutorView: {
+      /** Id */
+      id: string;
+      /** Kind */
+      kind: string;
+      /**
+       * Compute
+       * @enum {string}
+       */
+      compute: "cuda" | "metal" | "cpu";
+      /** Node Id */
+      node_id: string | null;
+      /** Device Id */
+      device_id: string | null;
+      /** Cpu Memory Mib */
+      cpu_memory_mib: number | null;
+      /** Models */
+      models: components["schemas"]["ModelBinding"][];
+    };
     /** GatewayStatus */
     GatewayStatus: {
       /** Enabled */
@@ -1269,6 +1407,50 @@ export interface components {
        * @default /llm/v1
        */
       path: string;
+    };
+    /** GpuMetrics */
+    GpuMetrics: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /**
+       * Backend
+       * @enum {string}
+       */
+      backend: "cuda" | "metal";
+      /**
+       * Memory Kind
+       * @enum {string}
+       */
+      memory_kind: "dedicated" | "unified";
+      /** Total Mib */
+      total_mib?: number | null;
+      /** Used Mib */
+      used_mib?: number | null;
+      /** Free Mib */
+      free_mib?: number | null;
+      /** Utilization */
+      utilization?: number | null;
+      /** Temperature C */
+      temperature_c?: number | null;
+      /** Power Watts */
+      power_watts?: number | null;
+      /** Cores */
+      cores?: number | null;
+      /** Sampled At */
+      sampled_at: number;
+      /** Processes */
+      processes?: components["schemas"]["GpuProcess"][] | null;
+    };
+    /** GpuProcess */
+    GpuProcess: {
+      /** Pid */
+      pid: number;
+      /** Name */
+      name: string;
+      /** Memory Mib */
+      memory_mib?: number | null;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -1405,6 +1587,169 @@ export interface components {
       /** Key */
       key: string;
     };
+    /** JobDetail */
+    JobDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Task Type
+       * @enum {string}
+       */
+      task_type:
+        | "llm_inference"
+        | "embeddings"
+        | "batch_processing"
+        | "image_generation"
+        | "lora_training"
+        | "model_load"
+        | "model_unload";
+      /**
+       * Compute
+       * @enum {string}
+       */
+      compute: "cuda" | "metal" | "cpu";
+      /**
+       * Priority
+       * @enum {string}
+       */
+      priority: "low" | "normal" | "high";
+      /** Estimated Memory Mib */
+      estimated_memory_mib: number;
+      /** Preferred Node */
+      preferred_node: string | null;
+      /** Model */
+      model: string | null;
+      /** Workflow Id */
+      workflow_id: string | null;
+      /** State */
+      state: string;
+      /** Executor Id */
+      executor_id: string | null;
+      /** Device */
+      device: string | null;
+      /** Comfy Run Id */
+      comfy_run_id: string | null;
+      /** Held */
+      held: boolean;
+      /** Message */
+      message: string | null;
+      /** Created At */
+      created_at: number;
+      /** Updated At */
+      updated_at: number;
+      /** Result */
+      result: {
+        [key: string]: unknown;
+      } | null;
+    };
+    /** JobInput */
+    JobInput: {
+      /**
+       * Task Type
+       * @enum {string}
+       */
+      task_type:
+        | "llm_inference"
+        | "embeddings"
+        | "batch_processing"
+        | "image_generation"
+        | "lora_training"
+        | "model_load"
+        | "model_unload";
+      /**
+       * Compute
+       * @enum {string}
+       */
+      compute: "cuda" | "metal" | "cpu";
+      /**
+       * Priority
+       * @default normal
+       * @enum {string}
+       */
+      priority: "low" | "normal" | "high";
+      /**
+       * Estimated Memory Mib
+       * @default 0
+       */
+      estimated_memory_mib: number;
+      /** Preferred Node */
+      preferred_node?: string | null;
+      /** Executor */
+      executor?: string | null;
+      /**
+       * Allow Queue
+       * @default true
+       */
+      allow_queue: boolean;
+      /** Model */
+      model?: string | null;
+      /** Inputs */
+      inputs?: string[];
+      /**
+       * Max Tokens
+       * @default 128
+       */
+      max_tokens: number;
+      /** Workflow Id */
+      workflow_id?: string | null;
+    };
+    /** JobView */
+    JobView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Task Type
+       * @enum {string}
+       */
+      task_type:
+        | "llm_inference"
+        | "embeddings"
+        | "batch_processing"
+        | "image_generation"
+        | "lora_training"
+        | "model_load"
+        | "model_unload";
+      /**
+       * Compute
+       * @enum {string}
+       */
+      compute: "cuda" | "metal" | "cpu";
+      /**
+       * Priority
+       * @enum {string}
+       */
+      priority: "low" | "normal" | "high";
+      /** Estimated Memory Mib */
+      estimated_memory_mib: number;
+      /** Preferred Node */
+      preferred_node: string | null;
+      /** Model */
+      model: string | null;
+      /** Workflow Id */
+      workflow_id: string | null;
+      /** State */
+      state: string;
+      /** Executor Id */
+      executor_id: string | null;
+      /** Device */
+      device: string | null;
+      /** Comfy Run Id */
+      comfy_run_id: string | null;
+      /** Held */
+      held: boolean;
+      /** Message */
+      message: string | null;
+      /** Created At */
+      created_at: number;
+      /** Updated At */
+      updated_at: number;
+    };
     /** KeyView */
     KeyView: {
       /**
@@ -1441,6 +1786,22 @@ export interface components {
       group_name?: string | null;
       /** Tags */
       tags?: string[];
+    };
+    /** ModelBinding */
+    ModelBinding: {
+      /** Name */
+      name: string;
+      /**
+       * Purpose
+       * @default chat
+       * @enum {string}
+       */
+      purpose: "chat" | "embedding";
+      /**
+       * Idle Seconds
+       * @default 300
+       */
+      idle_seconds: number;
     };
     /** ModelInput */
     ModelInput: {
@@ -1831,6 +2192,8 @@ export interface components {
       memory_total?: number | null;
       /** Memory Used */
       memory_used?: number | null;
+      /** Memory Available */
+      memory_available?: number | null;
       /** Disk Total */
       disk_total?: number | null;
       /** Disk Used */
@@ -5692,6 +6055,284 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["OperationDetail"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  getComputeResources: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputeView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listComputeJobs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobView"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  submitComputeJob: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["JobInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  getComputeJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobDetail"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cancelComputeJob: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  listComputeModels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputeModelView"][];
         };
       };
       /** @description Authentication required */

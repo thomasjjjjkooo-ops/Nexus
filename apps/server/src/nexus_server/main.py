@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -30,6 +31,8 @@ from nexus_server.catalog import load_catalog
 from nexus_server.catalog_api import router as catalog_router
 from nexus_server.comfy_api import router as comfy_router
 from nexus_server.comfy_worker import ComfyWorker
+from nexus_server.compute_api import router as compute_router
+from nexus_server.compute_scheduler import ComputeScheduler
 from nexus_server.config import Settings
 from nexus_server.db import build_engine
 from nexus_server.deployment_worker import DeploymentWorker
@@ -95,6 +98,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.comfy = ComfyUI(comfy_http, settings.ai_targets)
         comfy_worker = ComfyWorker(app.state.engine, app.state.comfy)
         app.state.comfy_worker = comfy_worker
+        compute = ComputeScheduler(
+            app.state.engine, app.state.comfy, comfy_worker, ai_stream
+        )
+        app.state.compute = compute
         network_settings = NetworkSettings()
         app.state.network = NetworkManager(
             app.state.engine,
@@ -113,9 +120,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             worker.start()
         if settings.ai_targets:
             comfy_worker.start()
+        compute_task = (
+            asyncio.create_task(compute.loop()) if compute.executors else None
+        )
         try:
             yield
         finally:
+            if compute_task:
+                compute.stopping = True
+                await compute_task
+                await compute.close()
             if settings.ai_targets:
                 comfy_worker.close()
             if settings.docker_socket:
@@ -183,6 +197,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(observability_router)
     app.include_router(network_router)
     app.include_router(nodes_router)
+    app.include_router(compute_router)
     return app
 
 

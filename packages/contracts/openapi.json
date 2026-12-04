@@ -4762,6 +4762,360 @@
           }
         }
       }
+    },
+    "/api/v1/gpu": {
+      "get": {
+        "summary": "Resources",
+        "operationId": "getComputeResources",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gpu/jobs": {
+      "get": {
+        "summary": "Jobs",
+        "operationId": "listComputeJobs",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobView"
+                  },
+                  "title": "Response Listcomputejobs"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit",
+        "operationId": "submitComputeJob",
+        "parameters": [
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gpu/jobs/{identity}": {
+      "get": {
+        "summary": "Get Job",
+        "operationId": "getComputeJob",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Identity"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gpu/jobs/{identity}/cancel": {
+      "post": {
+        "summary": "Cancel",
+        "operationId": "cancelComputeJob",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Identity"
+            }
+          },
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gpu/executors/{identity}/models": {
+      "get": {
+        "summary": "Models",
+        "operationId": "listComputeModels",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,59}$",
+              "title": "Identity"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComputeModelView"
+                  },
+                  "title": "Response Listcomputemodels"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4839,6 +5193,14 @@
             "type": "array",
             "maxItems": 100,
             "title": "Containers"
+          },
+          "gpus": {
+            "items": {
+              "$ref": "#/components/schemas/GpuMetrics"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Gpus"
           }
         },
         "additionalProperties": false,
@@ -5278,6 +5640,57 @@
         "required": ["container_id", "action"],
         "title": "CommandInput"
       },
+      "ComputeModelView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "owned": {
+            "type": "boolean",
+            "title": "Owned"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": ["name", "state", "owned", "last_used_at"],
+        "title": "ComputeModelView"
+      },
+      "ComputeView": {
+        "properties": {
+          "executors": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutorView"
+            },
+            "type": "array",
+            "title": "Executors"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceView"
+            },
+            "type": "array",
+            "title": "Devices"
+          }
+        },
+        "type": "object",
+        "required": ["executors", "devices"],
+        "title": "ComputeView"
+      },
       "ConfigDiff": {
         "properties": {
           "engine": {
@@ -5577,6 +5990,39 @@
         ],
         "title": "DeploymentStatus"
       },
+      "DeviceView": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "online": {
+            "type": "boolean",
+            "title": "Online"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/GpuMetrics"
+          },
+          "available_system_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available System Mib"
+          }
+        },
+        "type": "object",
+        "required": ["node_id", "node_name", "online", "metrics"],
+        "title": "DeviceView"
+      },
       "DockerContainers": {
         "properties": {
           "enabled": {
@@ -5620,6 +6066,75 @@
         "required": ["error"],
         "title": "ErrorResponse"
       },
+      "ExecutorView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,59}$",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "compute": {
+            "type": "string",
+            "enum": ["cuda", "metal", "cpu"],
+            "title": "Compute"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
+          "cpu_memory_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Memory Mib"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelBinding"
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "compute",
+          "node_id",
+          "device_id",
+          "cpu_memory_mib",
+          "models"
+        ],
+        "title": "ExecutorView"
+      },
       "GatewayStatus": {
         "properties": {
           "enabled": {
@@ -5642,6 +6157,179 @@
         "type": "object",
         "required": ["enabled", "allowed_bases"],
         "title": "GatewayStatus"
+      },
+      "GpuMetrics": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "backend": {
+            "type": "string",
+            "enum": ["cuda", "metal"],
+            "title": "Backend"
+          },
+          "memory_kind": {
+            "type": "string",
+            "enum": ["dedicated", "unified"],
+            "title": "Memory Kind"
+          },
+          "total_mib": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1073741824.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Mib"
+          },
+          "used_mib": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1073741824.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Mib"
+          },
+          "free_mib": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1073741824.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Mib"
+          },
+          "utilization": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 250.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "power_watts": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power Watts"
+          },
+          "cores": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 65535.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cores"
+          },
+          "sampled_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Sampled At"
+          },
+          "processes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GpuProcess"
+                },
+                "type": "array",
+                "maxItems": 24
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["id", "name", "backend", "memory_kind", "sampled_at"],
+        "title": "GpuMetrics"
+      },
+      "GpuProcess": {
+        "properties": {
+          "pid": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Pid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "memory_mib": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1073741824.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Mib"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["pid", "name"],
+        "title": "GpuProcess"
       },
       "HTTPValidationError": {
         "properties": {
@@ -5954,6 +6642,430 @@
         "required": ["id", "name", "created_at", "revoked_at", "key"],
         "title": "IssuedKey"
       },
+      "JobDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "llm_inference",
+              "embeddings",
+              "batch_processing",
+              "image_generation",
+              "lora_training",
+              "model_load",
+              "model_unload"
+            ],
+            "title": "Task Type"
+          },
+          "compute": {
+            "type": "string",
+            "enum": ["cuda", "metal", "cpu"],
+            "title": "Compute"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "normal", "high"],
+            "title": "Priority"
+          },
+          "estimated_memory_mib": {
+            "type": "integer",
+            "title": "Estimated Memory Mib"
+          },
+          "preferred_node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Node"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "executor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executor Id"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "comfy_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfy Run Id"
+          },
+          "held": {
+            "type": "boolean",
+            "title": "Held"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "created_at": {
+            "type": "integer",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "integer",
+            "title": "Updated At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "task_type",
+          "compute",
+          "priority",
+          "estimated_memory_mib",
+          "preferred_node",
+          "model",
+          "workflow_id",
+          "state",
+          "executor_id",
+          "device",
+          "comfy_run_id",
+          "held",
+          "message",
+          "created_at",
+          "updated_at",
+          "result"
+        ],
+        "title": "JobDetail"
+      },
+      "JobInput": {
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "llm_inference",
+              "embeddings",
+              "batch_processing",
+              "image_generation",
+              "lora_training",
+              "model_load",
+              "model_unload"
+            ],
+            "title": "Task Type"
+          },
+          "compute": {
+            "type": "string",
+            "enum": ["cuda", "metal", "cpu"],
+            "title": "Compute"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "normal", "high"],
+            "title": "Priority",
+            "default": "normal"
+          },
+          "estimated_memory_mib": {
+            "type": "integer",
+            "maximum": 1048576.0,
+            "minimum": 0.0,
+            "title": "Estimated Memory Mib",
+            "default": 0
+          },
+          "preferred_node": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Node"
+          },
+          "executor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,59}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executor"
+          },
+          "allow_queue": {
+            "type": "boolean",
+            "title": "Allow Queue",
+            "default": true
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:-]{0,179}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "inputs": {
+            "items": {
+              "type": "string",
+              "maxLength": 8000,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Inputs"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "maximum": 1024.0,
+            "minimum": 1.0,
+            "title": "Max Tokens",
+            "default": 128
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["task_type", "compute"],
+        "title": "JobInput"
+      },
+      "JobView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "llm_inference",
+              "embeddings",
+              "batch_processing",
+              "image_generation",
+              "lora_training",
+              "model_load",
+              "model_unload"
+            ],
+            "title": "Task Type"
+          },
+          "compute": {
+            "type": "string",
+            "enum": ["cuda", "metal", "cpu"],
+            "title": "Compute"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "normal", "high"],
+            "title": "Priority"
+          },
+          "estimated_memory_mib": {
+            "type": "integer",
+            "title": "Estimated Memory Mib"
+          },
+          "preferred_node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Node"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "executor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executor Id"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "comfy_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfy Run Id"
+          },
+          "held": {
+            "type": "boolean",
+            "title": "Held"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "created_at": {
+            "type": "integer",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "integer",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "task_type",
+          "compute",
+          "priority",
+          "estimated_memory_mib",
+          "preferred_node",
+          "model",
+          "workflow_id",
+          "state",
+          "executor_id",
+          "device",
+          "comfy_run_id",
+          "held",
+          "message",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "JobView"
+      },
       "KeyView": {
         "properties": {
           "id": {
@@ -6055,6 +7167,32 @@
         "type": "object",
         "required": ["name"],
         "title": "Metadata"
+      },
+      "ModelBinding": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:-]{0,179}$",
+            "title": "Name"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": ["chat", "embedding"],
+            "title": "Purpose",
+            "default": "chat"
+          },
+          "idle_seconds": {
+            "type": "integer",
+            "maximum": 86400.0,
+            "minimum": 5.0,
+            "title": "Idle Seconds",
+            "default": 300
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["name"],
+        "title": "ModelBinding"
       },
       "ModelInput": {
         "properties": {
@@ -6983,6 +8121,19 @@
               }
             ],
             "title": "Memory Used"
+          },
+          "memory_available": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9.223372036854776e18,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Available"
           },
           "disk_total": {
             "anyOf": [

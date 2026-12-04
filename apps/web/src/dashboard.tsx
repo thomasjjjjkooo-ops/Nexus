@@ -22,6 +22,7 @@ import {
   useTheme,
 } from "./copy";
 import type { Language, Theme } from "./copy";
+import { Compute } from "./compute";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
 import { Workflows } from "./workflows";
@@ -35,6 +36,7 @@ type View =
   | "workflows"
   | "networkRules"
   | "nodes"
+  | "compute"
   | "audit";
 const views: View[] = [
   "overview",
@@ -45,6 +47,7 @@ const views: View[] = [
   "workflows",
   "networkRules",
   "nodes",
+  "compute",
   "audit",
 ];
 const viewPaths: Record<View, string> = {
@@ -56,6 +59,7 @@ const viewPaths: Record<View, string> = {
   workflows: "/workflows",
   networkRules: "/network",
   nodes: "/nodes",
+  compute: "/gpu",
   audit: "/audit",
 };
 
@@ -403,6 +407,7 @@ export function Dashboard({
         {view === "workflows" && <Workflows />}
         {view === "networkRules" && <Network />}
         {view === "nodes" && <Nodes />}
+        {view === "compute" && <Compute />}
         {view === "audit" && (
           <>
             {audit.isPending && (

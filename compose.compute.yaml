@@ -1,0 +1,35 @@
+services:
+  api:
+    environment:
+      NEXUS_GPU_EXECUTORS: ${NEXUS_GPU_EXECUTORS:-}
+      NEXUS_AI_ALLOWED_BASES: ${NEXUS_AI_ALLOWED_BASES:-}
+  llama-router:
+    profiles: [local-llama]
+    image: ghcr.io/ggml-org/llama.cpp:server-b12949@sha256:df64ba4823d816624f4e14e6e79da6d1f876925905a7a4fb72a1ec868d5b5959
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --models-dir
+      - /models
+      - --models-max
+      - "0"
+      - --no-models-autoload
+      - --slots
+      - --ctx-size
+      - "2048"
+      - --parallel
+      - "1"
+      - --threads
+      - "2"
+      - --n-gpu-layers
+      - "0"
+    volumes:
+      - type: bind
+        source: ${NEXUS_GPU_MODEL_DIR:-./models}
+        target: /models
+        read_only: true
+        bind: { create_host_path: false }
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]

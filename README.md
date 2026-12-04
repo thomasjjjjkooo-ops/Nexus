@@ -1,6 +1,6 @@
 # Nexus
 
-Nexus 是个人 AI 基础设施的控制平面，提供本机与远程节点监控、应用目录、容器管理、共享模型网关、ComfyUI 工作流及网络入站和出站管理。
+Nexus 是个人 AI 基础设施的控制平面，提供本机与远程节点监控、应用目录、容器管理、共享模型网关、GPU 任务调度及网络入站和出站管理。
 
 ## 使用 Docker Compose
 
@@ -55,6 +55,10 @@ Docker Desktop 使用默认的挂载路径与组。Linux 上如果 socket 的路
 ### 启用跨设备节点
 
 组合 `compose.nodes.yaml` 启动专用 HTTPS 网关。通过 **节点** 页面签发邀请码、查看 Linux、Windows 和 macOS Agent 的心跳和资源指标，并管理节点明确授权的 Docker 容器。 [部署与复验指南](docs/deployment/distributed-nodes.md)
+
+### 启用 GPU 资源与任务队列
+
+在 **GPU 与任务** 中查看节点上报的 GPU，为 llama.cpp 与 ComfyUI 配置执行器并提交优先级任务。调度器记录资源分配、工作流结果与模型驻留状态。 [GPU 部署与复验指南](docs/deployment/gpu-compute.md)
 
 ## 原生开发
 

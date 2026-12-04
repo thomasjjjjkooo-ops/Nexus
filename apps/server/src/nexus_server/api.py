@@ -11,7 +11,9 @@ from nexus_server.db import (
     AiModel,
     Application,
     ComfyRun,
+    ComputeJob,
     DeploymentOperation,
+    GpuDevice,
     NetworkConfiguration,
     RemoteNode,
     User,
@@ -48,6 +50,8 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(ComfyRun.id).limit(1)).close()
             connection.execute(select(NetworkConfiguration.id).limit(1)).close()
             connection.execute(select(RemoteNode.id).limit(1)).close()
+            connection.execute(select(ComputeJob.id).limit(1)).close()
+            connection.execute(select(GpuDevice.identity).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

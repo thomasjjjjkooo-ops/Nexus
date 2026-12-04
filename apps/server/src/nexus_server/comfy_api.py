@@ -273,6 +273,12 @@ def start_run(payload: StartRun, request: Request, admin: Admin) -> RunView:
     with Session(request.app.state.engine, expire_on_commit=False) as db:
         instance = find_instance(db, payload.instance_id)
         request.app.state.comfy.ensure(instance.base_url)
+        if request.app.state.compute.dedicate_comfy(instance.base_url):
+            raise ApiProblem(
+                409,
+                "compute_executor_dedicated",
+                "Submit this instance through the compute scheduler.",
+            )
         workflow = db.get(ComfyWorkflow, str(payload.workflow_id))
         if not workflow:
             raise ApiProblem(

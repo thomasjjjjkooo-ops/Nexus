@@ -4,6 +4,7 @@
 .nexus-agent
 nexus-agent
 nexus-agent.exe
+models
 **/.venv
 **/__pycache__
 **/.pytest_cache

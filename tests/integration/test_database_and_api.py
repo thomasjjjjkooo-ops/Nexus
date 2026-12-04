@@ -31,12 +31,15 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
     assert "network_configurations" not in inspect(engine).get_table_names()
     command.upgrade(config, "0005")
     assert "remote_nodes" not in inspect(engine).get_table_names()
+    command.upgrade(config, "0006")
+    assert "compute_jobs" not in inspect(engine).get_table_names()
     command.upgrade(config, "head")
     command.upgrade(config, "head")
     command.check(config)
     try:
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM remote_nodes")) == 0
+            assert connection.scalar(text("SELECT count(*) FROM gpu_devices")) == 0
             assert (
                 connection.scalar(text("SELECT revision FROM network_configurations"))
                 == 0
@@ -47,6 +50,9 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
                 "operator",
                 "viewer",
             }
+        command.downgrade(config, "0006")
+        assert "compute_jobs" not in inspect(engine).get_table_names()
+        assert "remote_nodes" in inspect(engine).get_table_names()
         command.downgrade(config, "0005")
         assert "remote_nodes" not in inspect(engine).get_table_names()
         assert "network_configurations" in inspect(engine).get_table_names()

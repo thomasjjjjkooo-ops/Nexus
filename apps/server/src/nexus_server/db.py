@@ -253,3 +253,43 @@ class NodeOperation(Base):
     error: Mapped[str | None] = mapped_column(String(32))
     log_text: Mapped[str | None] = mapped_column(Text)
     truncated: Mapped[bool] = mapped_column(Boolean)
+
+
+class GpuDevice(Base):
+    __tablename__ = "gpu_devices"
+
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("remote_nodes.id"), primary_key=True
+    )
+    identity: Mapped[str] = mapped_column(String(100), primary_key=True)
+    sampled_at: Mapped[int] = mapped_column(BigInteger)
+    metrics: Mapped[dict] = mapped_column(JSON)
+
+
+class ComputeJob(Base):
+    __tablename__ = "compute_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_type: Mapped[str] = mapped_column(String(24))
+    priority: Mapped[int] = mapped_column()
+    state: Mapped[str] = mapped_column(String(20), index=True)
+    spec: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+    executor_id: Mapped[str | None] = mapped_column(String(60))
+    device: Mapped[str | None] = mapped_column(String(170))
+    executor_lock: Mapped[str | None] = mapped_column(String(60), unique=True)
+    device_lock: Mapped[str | None] = mapped_column(String(170), unique=True)
+    comfy_run_id: Mapped[str | None] = mapped_column(ForeignKey("comfy_runs.id"))
+    message: Mapped[str | None] = mapped_column(String(80))
+    result: Mapped[dict | None] = mapped_column(JSON)
+
+
+class ComputeModel(Base):
+    __tablename__ = "compute_models"
+
+    executor_id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    name: Mapped[str] = mapped_column(String(180), primary_key=True)
+    owned: Mapped[bool] = mapped_column(Boolean)
+    last_used_at: Mapped[int] = mapped_column(BigInteger)
+    observed_state: Mapped[str] = mapped_column(String(24))

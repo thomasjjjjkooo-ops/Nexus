@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 新增 NVIDIA GPU 和 Apple 统一内存报告，持久化 GPU 遥测、优先级任务、资源分配与执行结果。
+- 支持 llama.cpp 模型加载和闲置卸载、推理与嵌入，以及 ComfyUI 工作流调度和逐任务取消。
+
 - 添加 Go Node Agent、独立 TLS 网关、一次性邀请与按节点签名的心跳。
 - 新增节点监控、分组标签、Docker 容器远程启停与日志，以及离线恢复。
 

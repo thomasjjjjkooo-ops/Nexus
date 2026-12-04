@@ -553,7 +553,10 @@ export function Workflows() {
     queryFn: ({ signal }) => api<Run[]>(comfyRoot + "/runs", { signal }),
     refetchInterval: 5000,
   });
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(() => {
+    const id = new URLSearchParams(location.search).get("run");
+    return id && /^[0-9a-f-]{36}$/.test(id) ? id : "";
+  });
   const client = useQueryClient();
   const failing = [instances, workflows, history].find((item) => item.isError);
   return (
