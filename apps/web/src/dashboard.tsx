@@ -9,16 +9,27 @@ import type {
   SystemMetrics,
 } from "./api";
 import { ApplicationTable } from "./apps";
+import { AiGateway } from "./ai";
 import { Catalog, Deployments } from "./catalog";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
 import { language, t } from "./copy";
+import { Workflows } from "./workflows";
 
-type View = "overview" | "applications" | "catalog" | "deployments" | "audit";
+type View =
+  | "overview"
+  | "applications"
+  | "catalog"
+  | "deployments"
+  | "aiGateway"
+  | "workflows"
+  | "audit";
 const views: View[] = [
   "overview",
   "applications",
   "catalog",
   "deployments",
+  "aiGateway",
+  "workflows",
   "audit",
 ];
 const numberFormat = new Intl.NumberFormat(language, {
@@ -275,6 +286,8 @@ export function Dashboard({
           <Catalog onQueued={() => setView("deployments")} />
         )}
         {view === "deployments" && <Deployments />}
+        {view === "aiGateway" && <AiGateway />}
+        {view === "workflows" && <Workflows />}
         {view === "audit" && (
           <>
             {audit.isPending && (

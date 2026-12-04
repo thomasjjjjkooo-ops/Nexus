@@ -25,6 +25,8 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
     command.upgrade(config, "0001")
     engine = build_engine(url)
     assert "users" not in inspect(engine).get_table_names()
+    command.upgrade(config, "0003")
+    assert "ai_models" not in inspect(engine).get_table_names()
     command.upgrade(config, "head")
     command.upgrade(config, "head")
     command.check(config)
@@ -36,6 +38,11 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
                 "operator",
                 "viewer",
             }
+        command.downgrade(config, "0003")
+        assert "comfy_runs" not in inspect(engine).get_table_names()
+        assert "users" in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "comfy_runs" in inspect(engine).get_table_names()
         command.downgrade(config, "base")
         assert "roles" not in inspect(engine).get_table_names()
         command.upgrade(config, "head")

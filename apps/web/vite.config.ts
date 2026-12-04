@@ -12,6 +12,11 @@ export default defineConfig({
       "/api/v1/": {
         target: process.env.NEXUS_API_TARGET ?? "http://127.0.0.1:8000",
         changeOrigin: true,
+        ws: true,
+      },
+      "/llm/v1/": {
+        target: process.env.NEXUS_API_TARGET ?? "http://127.0.0.1:8000",
+        changeOrigin: true,
       },
     },
   },

@@ -1,0 +1,107 @@
+services:
+  comfyui:
+    image: ghcr.io/offloadr/comfyui-base:cpu-v0.47.0@sha256:bbfcb74529d774bb7066a269ce0238f36b6fcb70f815f6c2fedc1e2770691afe
+    platform: linux/amd64
+    command: [--cpu, --disable-auto-launch]
+    ports: ["127.0.0.1:${NEXUS_COMFY_PORT:-8188}:8188"]
+    labels: { io.nexus.managed: "true" }
+    volumes:
+      - comfy-user:/comfyui/user
+      - comfy-models:/comfyui/models
+      - comfy-input:/comfyui/input
+      - comfy-output:/comfyui/output
+    healthcheck:
+      test:
+        [
+          CMD,
+          /opt/venv/bin/python,
+          -c,
+          "from urllib.request import urlopen; urlopen('http://127.0.0.1:8188/system_stats', timeout=3).close()",
+        ]
+      interval: 5s
+      timeout: 4s
+      start_period: 45s
+      retries: 24
+  sillytavern:
+    image: ghcr.io/sillytavern/sillytavern:1.17.0@sha256:c7bce05ad2572df75d44f3b2e637d9fdad87392d40d42f725c6d8481b5f917b0
+    ports: ["127.0.0.1:${NEXUS_TAVERN_PORT:-8081}:8000"]
+    labels: { io.nexus.managed: "true" }
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+    entrypoint: [tini, --, sh, -ec]
+    command:
+      - |
+        # Docker Desktop forwards a published loopback port from the IPv4 bridge gateway.
+        gateway="$$(ip -4 route show default | awk 'NR == 1 { print $$3 }')"
+        export SILLYTAVERN_WHITELIST="$$(printf '["127.0.0.1","::1"%s]' "$${gateway:+,\"$$gateway\"}")"
+        exec ./docker-entrypoint.sh
+    volumes:
+      - tavern-config:/home/node/app/config
+      - tavern-data:/home/node/app/data
+      - tavern-extensions:/home/node/app/public/scripts/extensions/third-party
+      - tavern-plugins:/home/node/app/plugins
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8000/').then(r=>{if(r.status>=400)process.exit(1)},()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 4s
+      start_period: 15s
+      retries: 24
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.9.0@sha256:eb874c0530209dd5ca21a4d0a7cc42e69f2ee85f0e7b90ae94659cd415c27c6d
+    ports: ["127.0.0.1:${NEXUS_OPENWEBUI_PORT:-3000}:8080"]
+    labels: { io.nexus.managed: "true" }
+    environment:
+      OPENAI_API_BASE_URLS: http://api:8000/llm/v1
+      OPENAI_API_KEYS: ${NEXUS_OPENWEBUI_GATEWAY_KEY:-}
+      ENABLE_OLLAMA_API: "false"
+      OFFLINE_MODE: "true"
+      HF_HUB_OFFLINE: "1"
+      RAG_EMBEDDING_MODEL_TRUST_REMOTE_CODE: "false"
+      WEBUI_ADMIN_EMAIL: ${NEXUS_OPENWEBUI_ADMIN_EMAIL:-}
+      WEBUI_ADMIN_PASSWORD: ${NEXUS_OPENWEBUI_ADMIN_PASSWORD:-}
+    volumes:
+      - open-webui-data:/app/backend/data
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 4s
+      start_period: 75s
+      retries: 24
+  code-server:
+    image: codercom/code-server:4.115.0@sha256:cbd5e05849367e521f774b760602cb9e0a8da1f159eaf89600490eec34129fe5
+    entrypoint: [dumb-init, --, sh, -ec]
+    command:
+      - |
+        mkdir -p /home/coder/project
+        exec /usr/bin/code-server --bind-addr 0.0.0.0:8080 /home/coder/project
+    ports: ["127.0.0.1:${NEXUS_CODE_PORT:-8082}:8080"]
+    labels: { io.nexus.managed: "true" }
+    environment:
+      OPENAI_BASE_URL: http://api:8000/llm/v1
+      OPENAI_API_KEY: ${NEXUS_CODE_GATEWAY_KEY:-}
+    volumes:
+      - code-home:/home/coder
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+volumes:
+  comfy-user:
+  comfy-models:
+  comfy-input:
+  comfy-output:
+  tavern-config:
+  tavern-data:
+  tavern-extensions:
+  tavern-plugins:
+  open-webui-data:
+  code-home:

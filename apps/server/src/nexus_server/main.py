@@ -1,25 +1,33 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
+from secrets import token_bytes
+from threading import Lock
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from httpx2 import Client, HTTPTransport, Limits, Timeout
+from httpx2 import AsyncClient, Client, HTTPTransport, Limits, Timeout
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from nexus_server import __version__
+from nexus_server.adapters.comfyui import ComfyUI
 from nexus_server.adapters.deployment_engine import DeploymentEngine
 from nexus_server.adapters.docker import DockerAdapter
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
+from nexus_server.adapters.litellm import LiteLLM, Vault
+from nexus_server.ai_gateway import admin_router as ai_router
+from nexus_server.ai_gateway import gateway_router
 from nexus_server.api import router
 from nexus_server.applications import router as apps_router
 from nexus_server.auth import LoginLimiter
 from nexus_server.auth import router as auth_router
 from nexus_server.catalog import load_catalog
 from nexus_server.catalog_api import router as catalog_router
+from nexus_server.comfy_api import router as comfy_router
+from nexus_server.comfy_worker import ComfyWorker
 from nexus_server.config import Settings
 from nexus_server.db import build_engine
 from nexus_server.deployment_worker import DeploymentWorker
@@ -57,16 +65,46 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.engine, app.state.deployment_engine, app.state.catalog
         )
         app.state.deployment_worker = worker
+        ai_http = Client(
+            trust_env=False,
+            timeout=Timeout(120, connect=5),
+            limits=Limits(max_connections=16),
+        )
+        ai_stream = AsyncClient(
+            trust_env=False,
+            timeout=Timeout(120, connect=5),
+            limits=Limits(max_connections=24),
+        )
+        comfy_http = Client(
+            trust_env=False, timeout=8, limits=Limits(max_connections=16)
+        )
+        app.state.litellm = LiteLLM(
+            settings.litellm_url, settings.litellm_key, ai_http, ai_stream
+        )
+        app.state.ai_vault = Vault(settings.ai_encryption_key)
+        app.state.ai_registry_lock = Lock()
+        app.state.ai_usage_lock = Lock()
+        app.state.ai_event_key = token_bytes(32)
+        app.state.comfy = ComfyUI(comfy_http, settings.ai_targets)
+        comfy_worker = ComfyWorker(app.state.engine, app.state.comfy)
+        app.state.comfy_worker = comfy_worker
         if settings.docker_socket:
             worker.start()
+        if settings.ai_targets:
+            comfy_worker.start()
         try:
             yield
         finally:
+            if settings.ai_targets:
+                comfy_worker.close()
             if settings.docker_socket:
                 worker.close()
             if docker_client is not None:
                 docker_client.close()
             probe_client.close()
+            comfy_http.close()
+            ai_http.close()
+            await ai_stream.aclose()
             app.state.engine.dispose()
 
     app = FastAPI(title="Nexus API", version=__version__, lifespan=lifespan)
@@ -79,7 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def prevent_api_caching(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith("/api/v1/"):
+        if request.url.path.startswith(("/api/v1/", "/llm/v1/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -118,6 +156,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(apps_router)
     app.include_router(catalog_router)
+    app.include_router(ai_router)
+    app.include_router(comfy_router)
+    app.include_router(gateway_router)
     app.include_router(observability_router)
     return app
 

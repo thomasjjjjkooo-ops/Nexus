@@ -1,0 +1,70 @@
+services:
+  api:
+    environment:
+      NEXUS_LITELLM_URL: http://litellm:4000
+      NEXUS_LITELLM_KEY: ${NEXUS_LITELLM_KEY:?Set the private LiteLLM admin key}
+      NEXUS_AI_ENCRYPTION_KEY: ${NEXUS_AI_ENCRYPTION_KEY:?Set the Nexus encryption key}
+      NEXUS_AI_ALLOWED_BASES: ${NEXUS_AI_ALLOWED_BASES:-}
+  litellm-db:
+    image: postgres:17.10-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_DB: litellm
+      POSTGRES_PASSWORD: ${NEXUS_LITELLM_DB_PASSWORD:?Set the private database password}
+    volumes:
+      - litellm-data:/var/lib/postgresql/data
+    networks: [ai-database]
+    healthcheck:
+      test: [CMD, pg_isready, -U, litellm, -d, litellm]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.111.0@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
+    command: [--config, /nexus-litellm.yaml, --host, 0.0.0.0, --port, "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${NEXUS_LITELLM_KEY:?Set the private LiteLLM admin key}
+      LITELLM_SALT_KEY: ${NEXUS_LITELLM_SALT_KEY:?Set the persistent LiteLLM salt key}
+      DATABASE_URL: postgresql://litellm:${NEXUS_LITELLM_DB_PASSWORD:?Set the private database password}@litellm-db:5432/litellm
+    configs:
+      - source: nexus-litellm
+        target: /nexus-litellm.yaml
+    networks: [default, ai-database]
+    depends_on:
+      litellm-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          CMD,
+          python,
+          -c,
+          "from urllib.request import urlopen; urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3).close()",
+        ]
+      interval: 5s
+      timeout: 4s
+      start_period: 45s
+      retries: 24
+
+volumes:
+  litellm-data:
+
+networks:
+  ai-database:
+    internal: true
+
+configs:
+  nexus-litellm:
+    content: |
+      model_list: []
+      general_settings:
+        master_key: os.environ/LITELLM_MASTER_KEY
+        database_url: os.environ/DATABASE_URL
+        store_model_in_db: true
+        disable_spend_logs: true
+        disable_error_logs: true
+      litellm_settings:
+        telemetry: false
+        set_verbose: false
+        turn_off_message_logging: true
+        drop_params: true

@@ -1,19 +1,23 @@
 import hashlib
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-from httpx2 import Client, MockTransport, Response
+from httpx2 import AsyncClient, Client, MockTransport, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
+from nexus_server.adapters.litellm import LiteLLM
 from nexus_server.admin import create_admin
 from nexus_server.auth import COOKIE
 from nexus_server.config import Settings
-from nexus_server.db import LoginSession, User, build_engine
+from nexus_server.db import AiClientKey, AiProvider, LoginSession, User, build_engine
 from nexus_server.main import create_app
 
 API = "/api/v1"
@@ -164,6 +168,137 @@ def test_probe_refuses_redirects(settings):
             ).json()
             assert status["health"] == "unhealthy"
             assert destinations == [PROBE]
+
+
+def test_ai_gateway_secrets_and_upstream_routing(settings):
+    upstream = "http://inference:8080/v1"
+    vault = Fernet.generate_key()
+    settings = replace(
+        settings,
+        ai_targets=frozenset({upstream}),
+        litellm_url="http://litellm:4000",
+        litellm_key="test-master",
+        ai_encryption_key=vault.decode(),
+    )
+    initialize(settings)
+    requests = []
+
+    def fake_broker(request):
+        assert request.headers["authorization"] == "Bearer test-master"
+        payload = json.loads(request.content)
+        requests.append((request.url.path, payload))
+        if request.url.path == "/model/new":
+            return Response(200, json={"model_info": payload["model_info"]})
+        if payload.get("stream"):
+            return Response(
+                200,
+                headers={"Content-Type": "text/event-stream"},
+                content=(
+                    b'data: {"choices":[{"delta":{"content":"OK"}}]}\n\n'
+                    b'data: {"choices":[],"usage":{"prompt_tokens":13,"completion_tokens":1}}\n\n'
+                    b"data: [DONE]\n\n"
+                ),
+            )
+        return Response(401, text="Do not expose private-upstream-key")
+
+    app = create_app(settings)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        with Client(transport=MockTransport(fake_broker)) as broker:
+            stream = AsyncClient(transport=MockTransport(fake_broker))
+            client.portal.call(app.state.litellm.stream.aclose)
+            app.state.litellm = LiteLLM(
+                settings.litellm_url, settings.litellm_key, broker, stream
+            )
+            root = API + "/ai"
+            provider = {
+                "name": "Local",
+                "kind": "openai_compatible",
+                "api_base": upstream,
+                "api_key": "private-upstream-key",
+            }
+            assert client.get(root + "/providers").status_code == 401
+            login(client)
+            denied = client.post(
+                root + "/providers",
+                headers=WRITE,
+                json={
+                    **provider,
+                    "api_base": upstream + "/other",
+                },
+            )
+            assert denied.status_code == 403
+            response = client.post(root + "/providers", json=provider, headers=WRITE)
+            assert response.status_code == 201 and response.json()["has_api_key"]
+            assert "private-upstream-key" not in response.text
+            provider_id = response.json()["id"]
+            response = client.post(
+                root + "/models",
+                headers=WRITE,
+                json={
+                    "name": "local",
+                    "provider_id": provider_id,
+                    "upstream_name": "native",
+                },
+            )
+            assert response.status_code == 201
+            assert requests[-1][1]["litellm_params"]["api_key"] == provider["api_key"]
+            assert (
+                client.put(
+                    root + "/providers/" + provider_id, headers=WRITE, json=provider
+                ).status_code
+                == 409
+            )
+            response = client.post(
+                root + "/keys", json={"name": "Test client"}, headers=WRITE
+            )
+            key_id, key = response.json()["id"], response.json()["key"]
+            assert key not in client.get(root + "/keys").text
+            with Session(app.state.engine) as db:
+                encrypted = db.get(AiProvider, provider_id).credential
+                assert encrypted != provider["api_key"]
+                assert (
+                    Fernet(vault).decrypt(encrypted.encode()).decode()
+                    == provider["api_key"]
+                )
+                assert (
+                    db.get(AiClientKey, key_id).token_hash
+                    == hashlib.sha256(key.encode()).hexdigest()
+                )
+
+            authorization = {"Authorization": "Bearer " + key}
+            endpoint = "/llm/v1/chat/completions"
+            payload = {
+                "model": "local",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+                "api_key": "injected",
+                "api_base": "http://injected",
+            }
+            assert client.post(endpoint, json=payload).status_code == 401
+            response = client.post(endpoint, json=payload, headers=authorization)
+            assert response.status_code == 200 and "data: [DONE]" in response.text
+            forwarded = requests[-1][1]
+            assert "api_key" not in forwarded and "api_base" not in forwarded
+            assert forwarded["stream_options"] == {"include_usage": True}
+            failed = client.post(
+                endpoint, json={**payload, "stream": False}, headers=authorization
+            )
+            assert failed.status_code == 502 and provider["api_key"] not in failed.text
+            (row,) = client.get(root + "/usage").json()
+            assert (
+                row["requests"],
+                row["failures"],
+                row["input_tokens"],
+                row["output_tokens"],
+            ) == (2, 1, 13, 1)
+            assert row["mean_first_token_ms"] is not None
+            assert (
+                client.delete(root + "/keys/" + key_id, headers=WRITE).status_code
+                == 204
+            )
+            assert (
+                client.get("/llm/v1/models", headers=authorization).status_code == 401
+            )
 
 
 def test_catalog_preflight_and_explicit_deploy_confirmation(settings):

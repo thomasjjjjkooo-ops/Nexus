@@ -48,12 +48,24 @@
 - 十种模板的二十份固定版本配置通过 Docker Compose 校验。Mihomo 和 sing-box 在独立容器中完成启动检查。OpenList 使用 UID 1001 写入初始化后的数据卷，`/ping` 返回 HTTP 200。
 - 11 项 pytest、4 项 Chromium 测试和第 1 阶段 Docker Desktop 回归通过。GitHub Actions 已接入目录验收脚本，本地静态检查通过。
 
+## 第 3 阶段 · AI 服务集成
+
+- [x] 接入 LiteLLM，支持供应商配置、模型注册和连接测试
+- [x] 签发和撤销独立应用密钥，按模型和客户端汇总 Token 用量
+- [x] 实现 ComfyUI Adapter、API 格式工作流提交、WebSocket 进度和图片结果
+- [x] 接入 SillyTavern、Open WebUI 和 code-server
+
+### 第 3 阶段验收记录
+
+- 在 macOS arm64 上使用 Docker Desktop Engine 29.10.1 和 Compose 5.8.1。Open WebUI 和 SillyTavern 分别使用独立密钥，通过 Nexus 与 LiteLLM 调用了同一个本地 CPU 模型。Open WebUI 的普通和 SSE 调用均通过，Nexus 分别记录了两个客户端的 Token。code-server 终端成功读取模型列表。
+- Nexus 提交内置节点工作流后，WebSocket 收到已提交、执行中和完成状态，记录了 6 条 ComfyUI 上游事件。结果接口返回有效的 64×48 PNG，Chromium 从 Nexus 页面再次提交并成功预览结果。
+- 检查了验收容器的普通日志，未发现本次生成的供应商密钥、应用密钥或测试提示标记。14 项 pytest、4 项 Chromium 回归及格式和构建检查通过。
+
 ## 后续阶段
 
-| 阶段 | 范围               |
-| ---- | ------------------ |
-| 3    | 模型网关与 AI 服务 |
-| 4    | 入站与出站管理     |
-| 5    | 分布式节点         |
-| 6    | GPU 资源协调       |
-| 7    | 生产上线准备       |
+| 阶段 | 范围           |
+| ---- | -------------- |
+| 4    | 入站与出站管理 |
+| 5    | 分布式节点     |
+| 6    | GPU 资源协调   |
+| 7    | 生产上线准备   |

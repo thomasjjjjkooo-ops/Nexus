@@ -1,6 +1,6 @@
 # Nexus
 
-Nexus 是个人 AI 基础设施的控制平面。单机控制台提供身份验证、系统资源监控、应用目录和 Docker Compose 部署，也能接入已有应用并管理受授权的容器。
+Nexus 是个人 AI 基础设施的控制平面。单机控制台提供身份验证、资源监控、应用目录、容器管理、共享 AI 模型网关和 ComfyUI 工作流。
 
 ## 使用 Docker Compose
 
@@ -43,6 +43,10 @@ Docker Desktop 使用默认的挂载路径与组。Linux 上如果 socket 的路
 5. 移除时可以保留数据并稍后恢复，也可以输入应用名称确认永久删除该部署拥有的数据卷。
 
 默认只发布本地回环端口。模板没有模型、供应商凭据或应用账户的自动配置。各应用的初始化方式见目录条目中的上游文档。ComfyUI 当前使用注明发布方的 CPU 镜像，该镜像只提供 Linux amd64 架构。 [目录模板规范](catalog/README.md)
+
+### 启用 AI 服务
+
+组合 `compose.ai.yaml` 和 `compose.ai-clients.yaml` 可启动 LiteLLM、ComfyUI、SillyTavern、Open WebUI 与 code-server。在 **模型网关** 配置供应商、注册模型、生成应用密钥和查看用量。在 **工作流** 提交 ComfyUI API 格式工作流、查看实时节点状态和获取图片。 [AI 服务部署与 Docker Desktop 验收](docs/deployment/ai-services.md)
 
 ## 原生开发
 

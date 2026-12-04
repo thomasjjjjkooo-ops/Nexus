@@ -242,6 +242,86 @@ pre {
   padding-top: 0.7rem;
   border-top: 1px solid var(--line);
 }
+.ai-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+.ai-list {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.7rem 0;
+  font-size: 0.85rem;
+}
+.ai-list > li,
+.ai-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.ai-list > li {
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.ai-list small {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+}
+.ai-form,
+.ai-json,
+.ai-artifacts {
+  margin-top: 0.8rem;
+}
+.ai-result {
+  margin-top: 0.7rem;
+  padding: 0.65rem;
+  border-radius: 0.45rem;
+  background: var(--canvas);
+}
+.ai-result > button {
+  margin-top: 0.4rem;
+}
+.ai-endpoint > p {
+  margin-top: 0.35rem;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+.ai-json textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.35rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  font:
+    0.82rem ui-monospace,
+    monospace;
+}
+.ai-progress {
+  justify-content: flex-start;
+  margin-bottom: 0.55rem;
+  font-size: 0.85rem;
+}
+.ai-artifacts img {
+  width: 100%;
+  max-height: 24rem;
+  margin-top: 0.5rem;
+  object-fit: contain;
+  border-radius: 0.45rem;
+  background: var(--canvas);
+}
+.ai-artifacts figcaption {
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.ai-artifacts a {
+  color: var(--accent);
+}
 .radio-option {
   display: flex;
   align-items: center;
@@ -569,6 +649,9 @@ pre {
     padding-top: 0.6rem;
   }
   .fields {
+    grid-template-columns: 1fr;
+  }
+  .ai-grid {
     grid-template-columns: 1fr;
   }
   .catalog-facts > div {

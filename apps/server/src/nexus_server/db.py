@@ -91,6 +91,85 @@ class DeploymentOperation(Base):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class AiProvider(Base):
+    __tablename__ = "ai_providers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    api_base: Mapped[str | None] = mapped_column(String(2048))
+    credential: Mapped[str | None] = mapped_column(Text)
+
+
+class AiModel(Base):
+    __tablename__ = "ai_models"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    provider_id: Mapped[str] = mapped_column(ForeignKey(AiProvider.id), index=True)
+    upstream_name: Mapped[str] = mapped_column(String(160))
+    remote_id: Mapped[str] = mapped_column(String(160))
+
+
+class AiClientKey(Base):
+    __tablename__ = "ai_client_keys"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class AiUsage(Base):
+    __tablename__ = "ai_usage"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key_id: Mapped[str] = mapped_column(ForeignKey(AiClientKey.id), index=True)
+    model: Mapped[str] = mapped_column(String(100))
+    at: Mapped[int] = mapped_column(BigInteger, index=True)
+    input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    output_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    duration_ms: Mapped[int | None] = mapped_column(BigInteger)
+    first_token_ms: Mapped[int | None] = mapped_column(BigInteger)
+    outcome: Mapped[str] = mapped_column(String(16))
+
+
+class ComfyInstance(Base):
+    __tablename__ = "comfy_instances"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    base_url: Mapped[str] = mapped_column(String(2048), unique=True)
+
+
+class ComfyWorkflow(Base):
+    __tablename__ = "comfy_workflows"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    graph: Mapped[dict] = mapped_column(JSON)
+
+
+class ComfyRun(Base):
+    __tablename__ = "comfy_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    instance_id: Mapped[str] = mapped_column(ForeignKey(ComfyInstance.id))
+    workflow_id: Mapped[str] = mapped_column(ForeignKey(ComfyWorkflow.id))
+    state: Mapped[str] = mapped_column(String(20), index=True)
+    prompt_id: Mapped[str | None] = mapped_column(String(80))
+    event: Mapped[str | None] = mapped_column(String(32))
+    event_count: Mapped[int] = mapped_column(BigInteger)
+    node: Mapped[str | None] = mapped_column(String(100))
+    progress_value: Mapped[int | None] = mapped_column(BigInteger)
+    progress_max: Mapped[int | None] = mapped_column(BigInteger)
+    artifacts: Mapped[list[dict]] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
 def build_engine(database_url: str) -> Engine:
     url = make_url(database_url)
     connect_args = {}

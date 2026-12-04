@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 接入 LiteLLM 模型网关，新增供应商与模型管理、连接测试、独立的应用密钥及 Token 用量。
+- 接入 ComfyUI 工作流提交、WebSocket 进度、运行历史与图片查看和下载。
+- 提供 SillyTavern、Open WebUI、code-server 的 Compose 配置与 Docker Desktop 验收脚本。
+
 - 添加十种固定镜像应用模板、Compose 预览、端口和资源预检，以及可追踪的部署操作。
 - 支持数据卷副本更新、失败回退、保留数据后恢复和明确确认的数据删除。
 

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from starlette.requests import HTTPConnection
 
 from nexus_server.admin import PASSWORD_HASHER
 from nexus_server.db import AuditEvent, LoginSession, User
@@ -74,11 +75,11 @@ def require_write_header(
         )
 
 
-def require_admin(request: Request) -> Principal:
-    token = request.cookies.get(COOKIE, "")
+def session_admin(connection: HTTPConnection) -> Principal:
+    token = connection.cookies.get(COOKIE, "")
     if re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         digest = token_digest(token)
-        with Session(request.app.state.engine) as database:
+        with Session(connection.app.state.engine) as database:
             username = database.scalar(
                 select(User.username)
                 .join(LoginSession)
@@ -93,6 +94,10 @@ def require_admin(request: Request) -> Principal:
     raise ApiProblem(
         401, "authentication_required", "Sign in as the local administrator."
     )
+
+
+def require_admin(request: Request) -> Principal:
+    return session_admin(request)
 
 
 Admin = Annotated[Principal, Depends(require_admin)]
