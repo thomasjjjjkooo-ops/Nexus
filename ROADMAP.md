@@ -115,3 +115,11 @@
 - 在 macOS arm64 的 Docker Desktop 上用真实 Keycloak 和 Chromium 验证 HTTPS、OIDC、观察者权限；数据库迁移覆盖空库、带旧账号和 GPU 任务的 0007 数据库及反向迁移。
 - 使用 20 个独立的 Linux Agent 身份、100 个已登记应用和 120 个同源 HTTPS 请求验证容量。本次采样中，管理 API 的 P95 为 163.0 ms，API RSS 为 100.7 MiB，采样 Agent RSS 为 10.6 MiB。
 - 在新项目卷恢复加密在线快照，重启 API 后检查应用记录、过期会话和外部身份撤销。Python、npm 和 Go 锁定依赖的已知漏洞扫描通过。
+
+### Windows 原生兼容性验收记录
+
+2026-12-05 在 Windows (win32) 上使用 Python 3.12.13（`uv 0.11.11`）、Node.js 24.16.0 与 Chromium 159 验证。
+
+- 33 项 pytest（含新增的原子配置替换与 TLS 二进制 PEM 单元测试）和 5 项 Playwright E2E 全部通过；Ruff、ESLint、Prettier（全仓已跟踪文件）、TypeScript/Vite 构建及 `npm run contracts:generate` 契约一致性检查通过。
+- 原生 `alembic upgrade head` + `uvicorn` 实机探针验证通过，`GET /api/v1/system/status` 正常返回 Windows 本机监控指标。
+- 尚待在具备 Docker Desktop 与 Go 1.26+ 的 Windows 宿主机上实机复验的内容：Compose 叠加冒烟测试（`tests/integration/smoke_*.py`）与 Windows Node Agent 本地编译及命名管道容器管理。

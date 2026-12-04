@@ -118,6 +118,8 @@ npm run dev
 
 Native SQLite defaults to `apps/server/nexus.db` (override with `NEXUS_DATABASE_URL`). Use `NEXUS_API_TARGET` for a custom API proxy address, `NEXUS_HEALTH_TARGETS` for external probes, `NEXUS_ALLOWED_HOSTS` for reverse-proxied hostnames, and `NEXUS_DOCKER_SOCKET` for local Docker access.
 
+> **Windows Native Notes**: In PowerShell, set environment variables via `$env:NEXUS_DATABASE_URL = "sqlite:///..."` (use forward slashes in SQLite paths). Local Docker control on Windows is supported through Docker Desktop with Compose overlays or the Windows Node Agent (`npipe:////./pipe/docker_engine`). `.gitattributes` enforces LF line endings so Prettier checks stay consistent on Windows.
+
 ---
 
 ## Testing & Verification

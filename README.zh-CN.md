@@ -114,6 +114,8 @@ npm run dev
 
 原生 SQLite 默认位于 `apps/server/nexus.db`（可通过 `NEXUS_DATABASE_URL` 覆盖）。按需设置 `NEXUS_API_TARGET`、`NEXUS_HEALTH_TARGETS`、`NEXUS_ALLOWED_HOSTS` 与 `NEXUS_DOCKER_SOCKET`。
 
+> **Windows 原生开发说明**：在 PowerShell 中通过 `$env:NEXUS_DATABASE_URL = "sqlite:///..."` 设置环境变量（SQLite 路径请使用正斜杠 `/`）。Windows 下的本地容器管理请配合 Docker Desktop 的 Compose 叠加配置，或使用 Windows Node Agent（`npipe:////./pipe/docker_engine`）。仓库已通过 `.gitattributes` 统一 LF 换行符以保持 Prettier 校验一致。
+
 ---
 
 ## 验证与开发
