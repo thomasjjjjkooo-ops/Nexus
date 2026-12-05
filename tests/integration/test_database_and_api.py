@@ -57,6 +57,21 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         assert "service_heartbeats" in inspect(engine).get_table_names()
         assert "lmstudio_instances" in inspect(engine).get_table_names()
         assert "lmstudio_downloads" in inspect(engine).get_table_names()
+        node_columns = {
+            column["name"] for column in inspect(engine).get_columns("remote_nodes")
+        }
+        assert {"maintenance_at", "maintenance_reason"} <= node_columns
+        command.downgrade(config, "0011")
+        node_columns = {
+            column["name"] for column in inspect(engine).get_columns("remote_nodes")
+        }
+        assert "maintenance_at" not in node_columns
+        assert "maintenance_reason" not in node_columns
+        command.upgrade(config, "head")
+        node_columns = {
+            column["name"] for column in inspect(engine).get_columns("remote_nodes")
+        }
+        assert {"maintenance_at", "maintenance_reason"} <= node_columns
         command.downgrade(config, "0010")
         assert "lmstudio_instances" not in inspect(engine).get_table_names()
         assert "lmstudio_downloads" not in inspect(engine).get_table_names()

@@ -7060,6 +7060,102 @@
         }
       }
     },
+    "/api/v1/nodes/{identity}/maintenance": {
+      "put": {
+        "summary": "Set Maintenance",
+        "operationId": "setNodeMaintenance",
+        "parameters": [
+          {
+            "name": "identity",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Identity"
+            }
+          },
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nodes/{identity}/operations": {
       "post": {
         "summary": "Queue",
@@ -8235,7 +8331,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["start", "stop", "restart", "logs"],
+            "enum": ["start", "stop", "restart", "pause", "unpause", "logs"],
             "title": "Action"
           }
         },
@@ -8608,6 +8704,22 @@
             "type": "boolean",
             "title": "Online"
           },
+          "maintenance": {
+            "type": "boolean",
+            "title": "Maintenance",
+            "default": false
+          },
+          "maintenance_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maintenance Reason"
+          },
           "metrics": {
             "$ref": "#/components/schemas/GpuMetrics"
           },
@@ -8718,6 +8830,11 @@
               }
             ],
             "title": "Cpu Memory Mib"
+          },
+          "maintenance": {
+            "type": "boolean",
+            "title": "Maintenance",
+            "default": false
           },
           "models": {
             "items": {
@@ -10818,6 +10935,61 @@
         "required": ["username", "password"],
         "title": "LoginRequest"
       },
+      "MaintenanceInput": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "cancel_running": {
+            "type": "boolean",
+            "title": "Cancel Running",
+            "default": false
+          },
+          "unload_models": {
+            "type": "boolean",
+            "title": "Unload Models",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["enabled"],
+        "title": "MaintenanceInput"
+      },
+      "MaintenanceResult": {
+        "properties": {
+          "node": {
+            "$ref": "#/components/schemas/NodeView"
+          },
+          "canceled_jobs": {
+            "type": "integer",
+            "title": "Canceled Jobs",
+            "default": 0
+          },
+          "queued_unloads": {
+            "type": "integer",
+            "title": "Queued Unloads",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": ["node"],
+        "title": "MaintenanceResult"
+      },
       "Metadata": {
         "properties": {
           "name": {
@@ -11313,6 +11485,49 @@
             "enum": ["online", "offline", "revoked"],
             "title": "Status"
           },
+          "maintenance": {
+            "type": "boolean",
+            "title": "Maintenance",
+            "default": false
+          },
+          "maintenance_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maintenance At"
+          },
+          "maintenance_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maintenance Reason"
+          },
+          "active_compute_jobs": {
+            "type": "integer",
+            "title": "Active Compute Jobs",
+            "default": 0
+          },
+          "loaded_compute_models": {
+            "type": "integer",
+            "title": "Loaded Compute Models",
+            "default": 0
+          },
+          "drain_state": {
+            "type": "string",
+            "enum": ["idle", "draining", "drained"],
+            "title": "Drain State",
+            "default": "idle"
+          },
           "report": {
             "anyOf": [
               {
@@ -11372,7 +11587,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["start", "stop", "restart", "logs"],
+            "enum": ["start", "stop", "restart", "pause", "unpause", "logs"],
             "title": "Action"
           },
           "id": {
@@ -11509,7 +11724,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["start", "stop", "restart", "logs"],
+            "enum": ["start", "stop", "restart", "pause", "unpause", "logs"],
             "title": "Action"
           },
           "id": {

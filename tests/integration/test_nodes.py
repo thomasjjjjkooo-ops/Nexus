@@ -251,3 +251,118 @@ def test_commands_are_scoped_and_dispatched_once_across_offline_recovery(setting
             gateway.post(ROOT + "/heartbeat", **one.signed()).json()["command"] is None
         )
         assert console.post(path, json=restart, headers=WRITE).status_code == 202
+
+
+def test_remote_container_pause_unpause_and_node_maintenance_api(settings):
+    settings = replace(settings, nodes_enabled=True)
+    initialize(settings)
+    admin = create_app(settings)
+    node_id = Identity()
+    with (
+        TestClient(admin, base_url="http://127.0.0.1") as console,
+        TestClient(create_gateway(settings), base_url="https://127.0.0.1") as gateway,
+    ):
+        login(console)
+        root = API + "/nodes"
+        invite = console.post(
+            root + "/invitations",
+            json={"name": "GPU Worker", "grants": ["inventory", "logs", "lifecycle"]},
+            headers=WRITE,
+        ).json()
+        assert (
+            gateway.post(
+                ROOT + "/enroll", json=node_id.enrollment(invite["token"])
+            ).status_code
+            == 204
+        )
+        assert gateway.post(ROOT + "/heartbeat", **node_id.signed()).status_code == 200
+
+        ops_path = f"{root}/{node_id.id}/operations"
+        # Cannot unpause a running container.
+        bad_unpause = console.post(
+            ops_path, json={"action": "unpause", "container_id": ID}, headers=WRITE
+        )
+        assert bad_unpause.status_code == 409
+        assert bad_unpause.json()["error"]["code"] == "container_state_invalid"
+
+        # Pause a running container.
+        pause_job = console.post(
+            ops_path, json={"action": "pause", "container_id": ID}, headers=WRITE
+        )
+        assert pause_job.status_code == 202
+        pause_id = pause_job.json()["id"]
+        sent = gateway.post(ROOT + "/heartbeat", **node_id.signed()).json()
+        assert sent["command"]["id"] == pause_id
+        assert sent["command"]["action"] == "pause"
+
+        paused_body = {
+            "report": {
+                **BODY["report"],
+                "containers": [
+                    {
+                        "id": ID,
+                        "name": "fixture",
+                        "image": "fixture:1",
+                        "state": "paused",
+                    }
+                ],
+            },
+            "result": {"id": pause_id},
+        }
+        ack = gateway.post(ROOT + "/heartbeat", **node_id.signed(paused_body)).json()
+        assert ack["acknowledged"] == pause_id
+        assert console.get(f"{ops_path}/{pause_id}").json()["state"] == "succeeded"
+
+        # Cannot pause an already paused container.
+        bad_pause = console.post(
+            ops_path, json={"action": "pause", "container_id": ID}, headers=WRITE
+        )
+        assert bad_pause.status_code == 409
+        assert bad_pause.json()["error"]["code"] == "container_state_invalid"
+
+        # Resume the paused container.
+        unpause_job = console.post(
+            ops_path, json={"action": "unpause", "container_id": ID}, headers=WRITE
+        )
+        assert unpause_job.status_code == 202
+        unpause_id = unpause_job.json()["id"]
+        sent = gateway.post(
+            ROOT + "/heartbeat", **node_id.signed({"report": paused_body["report"]})
+        ).json()
+        assert sent["command"]["id"] == unpause_id
+        assert sent["command"]["action"] == "unpause"
+        done = gateway.post(
+            ROOT + "/heartbeat",
+            **node_id.signed({**BODY, "result": {"id": unpause_id}}),
+        ).json()
+        assert done["acknowledged"] == unpause_id
+        assert console.get(f"{ops_path}/{unpause_id}").json()["state"] == "succeeded"
+
+        # Enter and exit maintenance mode while keeping heartbeats alive.
+        maint_path = f"{root}/{node_id.id}/maintenance"
+        entered = console.put(
+            maint_path,
+            json={"enabled": True, "reason": "Driver upgrade"},
+            headers=WRITE,
+        )
+        assert entered.status_code == 200
+        body = entered.json()
+        assert body["node"]["maintenance"] is True
+        assert body["node"]["maintenance_reason"] == "Driver upgrade"
+        assert body["node"]["drain_state"] == "drained"
+        assert body["canceled_jobs"] == 0 and body["queued_unloads"] == 0
+
+        # Heartbeats still succeed during maintenance.
+        assert gateway.post(ROOT + "/heartbeat", **node_id.signed()).status_code == 200
+
+        exited = console.put(maint_path, json={"enabled": False}, headers=WRITE)
+        assert exited.status_code == 200
+        assert exited.json()["node"]["maintenance"] is False
+        assert exited.json()["node"]["maintenance_reason"] is None
+        assert exited.json()["node"]["drain_state"] == "idle"
+
+        # Revoked nodes cannot enter maintenance mode.
+        assert console.delete(f"{root}/{node_id.id}", headers=WRITE).status_code == 204
+        rejected = console.put(maint_path, json={"enabled": True}, headers=WRITE)
+        assert rejected.status_code == 409
+        assert rejected.json()["error"]["code"] == "node_revoked"

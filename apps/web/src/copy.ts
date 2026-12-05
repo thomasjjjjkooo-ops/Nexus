@@ -278,6 +278,9 @@ const english = {
     "This action or container is outside the node's granted capabilities.",
   nodeOperationMissing: "The node operation was not found.",
   nodeInviteUnavailable: "This invitation can no longer be revoked.",
+  nodeRevoked: "Revoked nodes cannot enter or leave maintenance mode.",
+  containerStateInvalid:
+    "The container's current state does not allow this action.",
   computeDisabled: "Configure at least one compute executor first.",
   computeExecutorMissing:
     "No configured executor supports this workload, model and placement.",
@@ -515,6 +518,8 @@ const chinese: Record<Copy, string> = {
   nodeForbidden: "此操作或容器不在节点的授权范围内。",
   nodeOperationMissing: "找不到此节点操作。",
   nodeInviteUnavailable: "此邀请码已无法撤销。",
+  nodeRevoked: "已撤销的节点无法切换维护模式。",
+  containerStateInvalid: "容器当前状态不支持该操作。",
   computeDisabled: "请先配置至少一个计算执行器。",
   computeExecutorMissing:
     "没有已配置的执行器支持当前任务类型、模型与节点要求。",
@@ -634,6 +639,8 @@ const errors: Partial<Record<string, Copy>> = {
   node_operation_forbidden: "nodeForbidden",
   node_operation_missing: "nodeOperationMissing",
   node_invitation_unavailable: "nodeInviteUnavailable",
+  node_revoked: "nodeRevoked",
+  container_state_invalid: "containerStateInvalid",
   compute_disabled: "computeDisabled",
   compute_executor_missing: "computeExecutorMissing",
   compute_model_unmanaged: "computeModelUnmanaged",

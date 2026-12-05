@@ -17,7 +17,7 @@ Tag = Annotated[
 ]
 Bytes = Annotated[int, Field(ge=0, le=2**63 - 1)]
 Grant = Literal["inventory", "logs", "lifecycle"]
-Action = Literal["start", "stop", "restart", "logs"]
+Action = Literal["start", "stop", "restart", "pause", "unpause", "logs"]
 AgentError = Literal[
     "docker_denied", "docker_unavailable", "docker_rejected", "command_expired"
 ]

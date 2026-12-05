@@ -118,7 +118,7 @@ func execute(ctx context.Context, engine *dockerEngine, job command) result {
 	}
 	switch job.Action {
 	case "logs":
-	case "start", "stop", "restart":
+	case "start", "stop", "restart", "pause", "unpause":
 		if engine.readOnly {
 			outcome.Error = "docker_denied"
 			return outcome
@@ -153,7 +153,7 @@ func execute(ctx context.Context, engine *dockerEngine, job command) result {
 		return outcome
 	}
 	actionPath := path + "/" + job.Action
-	if job.Action != "start" {
+	if job.Action == "stop" || job.Action == "restart" {
 		actionPath += "?t=5"
 	}
 	response, err := engine.request(ctx, http.MethodPost, actionPath)

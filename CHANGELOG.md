@@ -2,6 +2,11 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **节点维护 / 暂停调度模式与远程容器暂停/恢复**：
+  - 通过 Alembic `0012` 可逆迁移在 `remote_nodes` 表新增 `maintenance_at` 与 `maintenance_reason` 字段（与 `online`/`offline`/`revoked` 状态正交，维护期间保留心跳与遥测）。
+  - 新增 `PUT /api/v1/nodes/{identity}/maintenance` 接口与调度器排空逻辑（`compute_scheduler.py`）：默认**优雅排空**（阻止新任务调度至维护节点、立即将尚未启动的 `reserved` 任务退回队列并标记 `node_maintenance`、放行运行中任务自然完成与 `model_unload` 释放显存）；支持管理员可选**强制排空**（一键取消节点上运行中的计算任务，和/或为 Nexus 托管的已加载模型排入高优先级卸载任务），并写入审计日志（`node.maintenance.enter` / `drain` / `exit`）。
+  - 扩展 Go Node Agent（`apps/agent/docker.go`）与节点协议（`node_protocol.py`、`nodes_api.py`），支持远程托管 Docker 容器的 `pause` / `unpause`（复用 `lifecycle` 权限、仅对 `stop`/`restart` 附加 `?t=5`、服务端前置校验容器运行/暂停状态）。
+  - 更新 Web 控制台（`/nodes` 与 `/compute`）：展示节点维护/排空状态徽章、排空进度（活跃任务数与托管已加载模型数）、维护原因与强制排空选项，为远程容器提供按状态切换的暂停/恢复按钮，并在 GPU 视图标注维护中的设备、执行器与 `node_maintenance` 阻塞原因。
 - 新增 **LM Studio 高级管理模块**（`/lmstudio`）：
   - 新增 `adapters/lmstudio.py` 官方 REST API 适配器与 `LmStudioRouter` 计算路由，自动协商 LM Studio 0.4+ 原生 v1 API（`/api/v1/models`、`load`、`unload`、`download`、`download/status`、`chat`）并向下兼容 v0 / OpenAI 兼容接口与能力声明。
   - 通过 Alembic `0011` 可逆迁移新增 `lmstudio_instances`（含加密 API 令牌与默认加载预设）与 `lmstudio_downloads`（持久化下载任务与实时进度），并接入主密钥轮换（`rotate_secrets`）与加密备份恢复隔离（`backup`）。

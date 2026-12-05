@@ -1178,6 +1178,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/nodes/{identity}/maintenance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Maintenance */
+    put: operations["setNodeMaintenance"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/nodes/{identity}/operations": {
     parameters: {
       query?: never;
@@ -1504,7 +1521,7 @@ export interface components {
        * Action
        * @enum {string}
        */
-      action: "start" | "stop" | "restart" | "logs";
+      action: "start" | "stop" | "restart" | "pause" | "unpause" | "logs";
     };
     /** ComputeModelView */
     ComputeModelView: {
@@ -1664,6 +1681,13 @@ export interface components {
       node_name: string;
       /** Online */
       online: boolean;
+      /**
+       * Maintenance
+       * @default false
+       */
+      maintenance: boolean;
+      /** Maintenance Reason */
+      maintenance_reason?: string | null;
       metrics: components["schemas"]["GpuMetrics"];
       /** Available System Mib */
       available_system_mib?: number | null;
@@ -1703,6 +1727,11 @@ export interface components {
       device_id: string | null;
       /** Cpu Memory Mib */
       cpu_memory_mib: number | null;
+      /**
+       * Maintenance
+       * @default false
+       */
+      maintenance: boolean;
       /** Models */
       models: components["schemas"]["ModelBinding"][];
     };
@@ -2409,6 +2438,37 @@ export interface components {
       /** Password */
       password: string;
     };
+    /** MaintenanceInput */
+    MaintenanceInput: {
+      /** Enabled */
+      enabled: boolean;
+      /** Reason */
+      reason?: string | null;
+      /**
+       * Cancel Running
+       * @default false
+       */
+      cancel_running: boolean;
+      /**
+       * Unload Models
+       * @default false
+       */
+      unload_models: boolean;
+    };
+    /** MaintenanceResult */
+    MaintenanceResult: {
+      node: components["schemas"]["NodeView"];
+      /**
+       * Canceled Jobs
+       * @default 0
+       */
+      canceled_jobs: number;
+      /**
+       * Queued Unloads
+       * @default 0
+       */
+      queued_unloads: number;
+    };
     /** Metadata */
     Metadata: {
       /** Name */
@@ -2623,6 +2683,31 @@ export interface components {
        * @enum {string}
        */
       status: "online" | "offline" | "revoked";
+      /**
+       * Maintenance
+       * @default false
+       */
+      maintenance: boolean;
+      /** Maintenance At */
+      maintenance_at?: number | null;
+      /** Maintenance Reason */
+      maintenance_reason?: string | null;
+      /**
+       * Active Compute Jobs
+       * @default 0
+       */
+      active_compute_jobs: number;
+      /**
+       * Loaded Compute Models
+       * @default 0
+       */
+      loaded_compute_models: number;
+      /**
+       * Drain State
+       * @default idle
+       * @enum {string}
+       */
+      drain_state: "idle" | "draining" | "drained";
       report: components["schemas"]["AgentReport"] | null;
       /** Registered At */
       registered_at: number;
@@ -2642,7 +2727,7 @@ export interface components {
        * Action
        * @enum {string}
        */
-      action: "start" | "stop" | "restart" | "logs";
+      action: "start" | "stop" | "restart" | "pause" | "unpause" | "logs";
       /**
        * Id
        * Format: uuid
@@ -2708,7 +2793,7 @@ export interface components {
        * Action
        * @enum {string}
        */
-      action: "start" | "stop" | "restart" | "logs";
+      action: "start" | "stop" | "restart" | "pause" | "unpause" | "logs";
       /**
        * Id
        * Format: uuid
@@ -8749,6 +8834,70 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  setNodeMaintenance: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MaintenanceInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MaintenanceResult"];
+        };
       };
       /** @description Authentication required */
       401: {

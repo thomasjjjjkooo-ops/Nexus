@@ -135,3 +135,12 @@
 - 后端 44 项 pytest（新增 `test_lmstudio.py` 与 `test_lmstudio_api.py` 及 Alembic `0011` 空库/已有库升级与降级回归）全部通过，覆盖原生 v1 与旧版 v0/OpenAI 协议回退、白名单校验、加密令牌与主密钥轮换、备份恢复下载隔离、参数化加载/卸载、下载进度追踪、有状态原生推理/推理强度/MCP 插件、模型网关一键同步及 GPU 调度器 `lmstudio` 执行器。
 - 前端 ESLint、Prettier、TypeScript、Vite 构建、`npm run contracts:generate` 契约同步以及全部 Playwright E2E（含新增 `tests/e2e/lmstudio.spec.ts`）全部通过。
 - 尚待验证：本机未安装运行的 LM Studio 桌面服务实例，上述测试基于核对官方 LM Studio REST API（0.4+ 原生 v1 / 0.3.x v0）后的本地 HTTP 替身完成；接入真实运行中的 LM Studio 实例后可按需实测大型 GGUF/MLX 模型加载耗时、真实下载流与本地 `mcp.json` 插件调用。
+
+### 节点维护模式与远程容器暂停/恢复验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24、Go 1.26 与 Chromium 验证：
+
+- Go Agent：`gofmt`、`go vet`、5 项 `go test`（含 `pause`/`unpause` 请求路径与只读拒绝校验）以及 `windows/amd64`、`linux/amd64` 交叉编译全部通过。
+- 后端：Ruff lint 与格式检查（83 个文件）、46 项 `pytest`（覆盖 Alembic `0012` 升级/降级回归、远程容器 `pause`/`unpause` 状态前置校验与心跳闭环、节点维护模式优雅排空、可选强制取消运行中任务与模型卸载，以及 `0012` 加密备份恢复）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、Prettier（受影响文件）、TypeScript/Vite 构建及全部 9 项 Playwright E2E（含新增 `tests/e2e/nodes.spec.ts` 覆盖中英双语维护切换与容器暂停/恢复按钮）全部通过。
+- 尚待验证：`darwin/arm64` 交叉编译（需拉取 macOS 平台依赖）与接入真实远程节点容器执行 `docker pause`/`unpause` 的实机冒烟演练；升级已有远程节点前需重新编译部署新版 `nexus-agent` 以获得 `pause`/`unpause` 支持。

@@ -76,6 +76,12 @@ func TestDockerRefusesUnmanagedAndReadOnlyOperations(t *testing.T) {
 	if got := execute(t.Context(), engine, job); got.Error != "docker_denied" || calls != 1 {
 		t.Fatalf("read-only restriction was not enforced: %+v, %d requests", got, calls)
 	}
+	for _, action := range []string{"pause", "unpause"} {
+		job.Action = action
+		if got := execute(t.Context(), engine, job); got.Error != "docker_denied" || calls != 1 {
+			t.Fatalf("read-only restriction was not enforced for %s: %+v, %d requests", action, got, calls)
+		}
+	}
 	job.Action = "exec"
 	if got := execute(context.Background(), engine, job); got.Error != "docker_denied" || calls != 1 {
 		t.Fatalf("unsupported command was not rejected: %+v, %d requests", got, calls)
@@ -93,7 +99,7 @@ func TestDockerLifecycleQueryParameters(t *testing.T) {
 		posts = append(posts, request.URL.RequestURI())
 		return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})}}
-	for _, action := range []string{"start", "stop", "restart"} {
+	for _, action := range []string{"start", "stop", "restart", "pause", "unpause"} {
 		job := command{ID: action, Action: action, ContainerID: identity, ExpiresAt: time.Now().Unix() + 30}
 		if got := execute(t.Context(), engine, job); got.Error != "" {
 			t.Fatalf("%s failed: %+v", action, got)
@@ -103,6 +109,8 @@ func TestDockerLifecycleQueryParameters(t *testing.T) {
 		"/v1.48/containers/" + identity + "/start",
 		"/v1.48/containers/" + identity + "/stop?t=5",
 		"/v1.48/containers/" + identity + "/restart?t=5",
+		"/v1.48/containers/" + identity + "/pause",
+		"/v1.48/containers/" + identity + "/unpause",
 	}
 	if len(posts) != len(want) {
 		t.Fatalf("expected %d POST requests, got %v", len(want), posts)

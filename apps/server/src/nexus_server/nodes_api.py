@@ -1,10 +1,10 @@
 from secrets import token_urlsafe
 from time import time
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -70,15 +70,39 @@ class Metadata(WireModel):
     tags: list[Tag] = Field(default_factory=list, max_length=12)
 
 
+MaintenanceReason = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+
+
+class MaintenanceInput(WireModel):
+    enabled: bool
+    reason: MaintenanceReason | None = None
+    cancel_running: bool = False
+    unload_models: bool = False
+
+
 class NodeView(Metadata):
     model_config = ConfigDict(from_attributes=True)
 
     id: NodeID
     grants: list[Grant]
     status: Literal["online", "offline", "revoked"]
+    maintenance: bool = False
+    maintenance_at: int | None = None
+    maintenance_reason: str | None = None
+    active_compute_jobs: int = 0
+    loaded_compute_models: int = 0
+    drain_state: Literal["idle", "draining", "drained"] = "idle"
     report: AgentReport | None
     registered_at: int
     last_seen: int | None
+
+
+class MaintenanceResult(BaseModel):
+    node: NodeView
+    canceled_jobs: int = 0
+    queued_unloads: int = 0
 
 
 class RegistryView(BaseModel):
@@ -113,7 +137,16 @@ def node_status(node, now):
     return "online"
 
 
-def node_view(node):
+def node_view(node, *, db=None, compute=None):
+    active_jobs, loaded_models = (
+        compute.node_drain_counts(db, node.id)
+        if db is not None and compute is not None
+        else (0, 0)
+    )
+    maintenance = node.maintenance_at is not None and node.revoked_at is None
+    drain_state: Literal["idle", "draining", "drained"] = (
+        "idle" if not maintenance else ("draining" if active_jobs > 0 else "drained")
+    )
     return NodeView.model_validate(
         {
             "id": node.id,
@@ -125,6 +158,12 @@ def node_view(node):
             "registered_at": node.registered_at,
             "last_seen": node.last_seen,
             "status": node_status(node, int(time())),
+            "maintenance": maintenance,
+            "maintenance_at": node.maintenance_at if maintenance else None,
+            "maintenance_reason": node.maintenance_reason if maintenance else None,
+            "active_compute_jobs": active_jobs,
+            "loaded_compute_models": loaded_models,
+            "drain_state": drain_state,
         }
     )
 
@@ -171,11 +210,12 @@ def lock_node(db, identity):
 
 @router.get("", operation_id="listNodes")
 def list_nodes(request: Request, _admin: Observe) -> RegistryView:
+    compute = getattr(request.app.state, "compute", None)
     with Session(request.app.state.engine) as db:
         return RegistryView(
             enabled=request.app.state.settings.nodes_enabled,
             nodes=[
-                node_view(node)
+                node_view(node, db=db, compute=compute)
                 for node in db.scalars(
                     select(RemoteNode)
                     .order_by(RemoteNode.name, RemoteNode.id)
@@ -255,6 +295,7 @@ def revoke_invitation(identity: UUID, request: Request, admin: Admin) -> Respons
 def edit_node(
     identity: NodeID, payload: Metadata, request: Request, admin: Admin
 ) -> NodeView:
+    compute = getattr(request.app.state, "compute", None)
     with Session(request.app.state.engine, expire_on_commit=False) as db:
         node = lock_node(db, identity)
         node.name = payload.name
@@ -262,7 +303,60 @@ def edit_node(
         node.tags = list(dict.fromkeys(payload.tags))
         db.add(audit_event(admin.username, "node.edit", identity))
         db.commit()
-        return node_view(node)
+        return node_view(node, db=db, compute=compute)
+
+
+@router.put(
+    "/{identity}/maintenance",
+    operation_id="setNodeMaintenance",
+    dependencies=WRITE,
+)
+def set_maintenance(
+    identity: NodeID, payload: MaintenanceInput, request: Request, admin: Admin
+) -> MaintenanceResult:
+    compute = getattr(request.app.state, "compute", None)
+    now = int(time())
+    with Session(request.app.state.engine, expire_on_commit=False) as db:
+        node = lock_node(db, identity)
+        if node.revoked_at is not None:
+            raise ApiProblem(
+                409,
+                "node_revoked",
+                "Revoked nodes cannot enter or leave maintenance mode.",
+            )
+        canceled_jobs = 0
+        queued_unloads = 0
+        if payload.enabled:
+            already = node.maintenance_at is not None
+            if not already:
+                node.maintenance_at = now
+                node.maintenance_reason = payload.reason
+            elif payload.reason is not None:
+                node.maintenance_reason = payload.reason
+            if compute is not None:
+                canceled_jobs, queued_unloads = compute.drain_node(
+                    db,
+                    identity,
+                    admin.username,
+                    cancel_running=payload.cancel_running,
+                    unload_models=payload.unload_models,
+                )
+            action = (
+                "node.maintenance.drain"
+                if already and (payload.cancel_running or payload.unload_models)
+                else "node.maintenance.enter"
+            )
+            db.add(audit_event(admin.username, action, identity))
+        else:
+            node.maintenance_at = None
+            node.maintenance_reason = None
+            db.add(audit_event(admin.username, "node.maintenance.exit", identity))
+        db.commit()
+        return MaintenanceResult(
+            node=node_view(node, db=db, compute=compute),
+            canceled_jobs=canceled_jobs,
+            queued_unloads=queued_unloads,
+        )
 
 
 @router.delete(
@@ -274,6 +368,8 @@ def revoke_node(identity: NodeID, request: Request, admin: Admin) -> Response:
         if node.revoked_at is None:
             now = int(time())
             node.revoked_at = now
+            node.maintenance_at = None
+            node.maintenance_reason = None
             db.execute(
                 update(NodeOperation)
                 .where(
@@ -304,15 +400,31 @@ def queue(
             raise ApiProblem(409, "node_offline", "The node is offline or revoked.")
         report = AgentReport.model_validate(node.report)
         grant = action_grant(payload.action)
+        container = next(
+            (item for item in report.containers if item.id == payload.container_id),
+            None,
+        )
         if (
             grant not in node.grants
             or grant not in report.capabilities
-            or all(item.id != payload.container_id for item in report.containers)
+            or container is None
         ):
             raise ApiProblem(
                 403,
                 "node_operation_forbidden",
                 "This action or container is outside the node's granted capabilities.",
+            )
+        if payload.action == "pause" and container.state != "running":
+            raise ApiProblem(
+                409,
+                "container_state_invalid",
+                "Only running containers can be paused.",
+            )
+        if payload.action == "unpause" and container.state != "paused":
+            raise ApiProblem(
+                409,
+                "container_state_invalid",
+                "Only paused containers can be resumed.",
             )
         busy = db.scalar(
             select(NodeOperation.id)

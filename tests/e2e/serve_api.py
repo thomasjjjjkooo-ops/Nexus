@@ -4,14 +4,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from time import time
 
 import uvicorn
 from alembic import command
 from alembic.config import Config
 from cryptography.fernet import Fernet
+from sqlalchemy.orm import Session
 
 from nexus_server.admin import create_admin
-from nexus_server.db import build_engine
+from nexus_server.db import RemoteNode, build_engine
 
 
 class HealthFixture(BaseHTTPRequestHandler):
@@ -155,11 +157,60 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
         "http://127.0.0.1:18001/ready,http://127.0.0.1:18001/down"
     )
     os.environ["NEXUS_AI_ALLOWED_BASES"] = "http://127.0.0.1:18002"
+    os.environ["NEXUS_NODES_ENABLED"] = "1"
     os.environ["NEXUS_LOGIN_PER_MINUTE"] = "60"
     command.upgrade(Config("alembic.ini"), "head")
     engine = build_engine(os.environ["NEXUS_DATABASE_URL"])
     try:
         create_admin(engine, "nexus-e2e", "browser-fixture-password")
+        now = int(time())
+        with Session(engine) as db:
+            db.add(
+                RemoteNode(
+                    id="1" * 64,
+                    public_key="A" * 43,
+                    name="GPU Edge Node",
+                    group_name="lab",
+                    tags=["gpu", "linux"],
+                    grants=["inventory", "logs", "lifecycle"],
+                    registered_at=now,
+                    last_seen=now + 3600,
+                    report={
+                        "hostname": "gpu-edge-01",
+                        "os": "linux",
+                        "arch": "amd64",
+                        "version": "1.1.0",
+                        "scope": "host",
+                        "addresses": ["10.0.0.12"],
+                        "resources": {
+                            "cpu_count": 8,
+                            "cpu_percent": 12.5,
+                            "memory_total": 16 * 1024**3,
+                            "memory_used": 4 * 1024**3,
+                            "memory_available": 12 * 1024**3,
+                            "disk_total": 256 * 1024**3,
+                            "disk_used": 64 * 1024**3,
+                        },
+                        "capabilities": ["inventory", "logs", "lifecycle"],
+                        "containers": [
+                            {
+                                "id": "a" * 64,
+                                "name": "worker-running",
+                                "image": "nexus/worker:1",
+                                "state": "running",
+                            },
+                            {
+                                "id": "b" * 64,
+                                "name": "worker-paused",
+                                "image": "nexus/worker:1",
+                                "state": "paused",
+                            },
+                        ],
+                        "gpus": [],
+                    },
+                )
+            )
+            db.commit()
     finally:
         engine.dispose()
     with (

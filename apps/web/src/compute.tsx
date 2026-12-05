@@ -68,6 +68,11 @@ const words = {
     "GPU 指标缺失或已过期",
   ],
   node_offline: ["Node is offline", "节点离线"],
+  node_maintenance: [
+    "Node is in maintenance mode (scheduling paused)",
+    "节点处于维护模式（已暂停调度）",
+  ],
+  maintenance: ["Maintenance", "维护中"],
   resource_busy: ["Resource is busy", "资源正在使用"],
   restored_backup: ["Interrupted by backup restoration", "已因备份恢复中断"],
   backend_unconfigured: ["Backend is unavailable", "后端未就绪"],
@@ -143,6 +148,9 @@ function Devices({ devices }: { devices: Resources["devices"] }) {
                   <Timestamp
                     value={new Date(gpu.sampled_at * 1000).toISOString()}
                   />
+                  {item.maintenance && item.maintenance_reason
+                    ? ` · ${item.maintenance_reason}`
+                    : ""}
                 </small>
                 <dl className="node-facts">
                   {gpu.memory_kind === "unified" ? (
@@ -189,9 +197,14 @@ function Devices({ devices }: { devices: Resources["devices"] }) {
                   </small>
                 </details>
               </div>
-              <Badge tone={item.online ? "good" : "muted"}>
-                {n(item.online ? "online" : "stale")}
-              </Badge>
+              <div className="status-pair">
+                <Badge tone={item.online ? "good" : "muted"}>
+                  {n(item.online ? "online" : "stale")}
+                </Badge>
+                {item.maintenance && (
+                  <Badge tone="warn">{n("maintenance")}</Badge>
+                )}
+              </div>
             </li>
           );
         })}
@@ -320,7 +333,10 @@ function Submit({
             >
               <option value="">{n("auto")}</option>
               {eligible.map((item) => (
-                <option key={item.id}>{item.id}</option>
+                <option key={item.id} value={item.id}>
+                  {item.id}
+                  {item.maintenance ? ` (${n("maintenance")})` : ""}
+                </option>
               ))}
             </select>
           </label>

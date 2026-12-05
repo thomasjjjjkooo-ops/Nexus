@@ -263,6 +263,8 @@ class RemoteNode(Base):
     registered_at: Mapped[int] = mapped_column(BigInteger)
     last_seen: Mapped[int | None] = mapped_column(BigInteger)
     revoked_at: Mapped[int | None] = mapped_column(BigInteger)
+    maintenance_at: Mapped[int | None] = mapped_column(BigInteger)
+    maintenance_reason: Mapped[str | None] = mapped_column(String(200))
 
 
 class NodeInvitation(Base):

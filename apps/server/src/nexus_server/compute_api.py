@@ -29,6 +29,8 @@ class DeviceView(BaseModel):
     node_id: str
     node_name: str
     online: bool
+    maintenance: bool = False
+    maintenance_reason: str | None = None
     metrics: GpuMetrics
     available_system_mib: int | None = None
 
@@ -40,6 +42,7 @@ class ExecutorView(BaseModel):
     node_id: str | None
     device_id: str | None
     cpu_memory_mib: int | None
+    maintenance: bool = False
     models: list[ModelBinding]
 
 
@@ -131,6 +134,8 @@ def resources(request: Request, _principal: ComputeAccess) -> ComputeView:
                     node_id=node.id,
                     node_name=node.name,
                     online=device_online(node, gpu, now),
+                    maintenance=node.maintenance_at is not None,
+                    maintenance_reason=node.maintenance_reason,
                     metrics=GpuMetrics.model_validate(gpu.metrics),
                     available_system_mib=available // 1024**2
                     if available is not None
@@ -138,9 +143,26 @@ def resources(request: Request, _principal: ComputeAccess) -> ComputeView:
                     else None,
                 )
             )
+        executor_node_ids = {
+            row.node_id for row in manager.executors.values() if row.node_id
+        }
+        maintenance_nodes = (
+            set(
+                db.scalars(
+                    select(RemoteNode.id).where(
+                        RemoteNode.id.in_(executor_node_ids),
+                        RemoteNode.maintenance_at.is_not(None),
+                    )
+                )
+            )
+            if executor_node_ids
+            else set()
+        )
     return ComputeView(
         executors=[
-            ExecutorView.model_validate(row, from_attributes=True)
+            ExecutorView.model_validate(row, from_attributes=True).model_copy(
+                update={"maintenance": row.node_id in maintenance_nodes}
+            )
             for row in manager.executors.values()
         ],
         devices=devices,

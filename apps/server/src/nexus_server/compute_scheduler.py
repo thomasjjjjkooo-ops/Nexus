@@ -111,10 +111,129 @@ class ComputeScheduler:
             for entry in self.executors.values()
         )
 
+    def node_executor_ids(self, node_id: str) -> list[str]:
+        return [
+            entry.id for entry in self.executors.values() if entry.node_id == node_id
+        ]
+
+    def node_drain_counts(self, db, node_id: str) -> tuple[int, int]:
+        executor_ids = self.node_executor_ids(node_id)
+        if not executor_ids:
+            return 0, 0
+        active_jobs = db.scalars(
+            select(ComputeJob.id).where(
+                (
+                    ComputeJob.state.in_(ACTIVE)
+                    & ComputeJob.executor_id.in_(executor_ids)
+                )
+                | ComputeJob.executor_lock.in_(executor_ids)
+            )
+        ).all()
+        loaded_models = db.scalars(
+            select(ComputeModel.name).where(
+                ComputeModel.executor_id.in_(executor_ids),
+                ComputeModel.owned.is_(True),
+                ComputeModel.observed_state != "unloaded",
+            )
+        ).all()
+        return len(active_jobs), len(loaded_models)
+
+    def drain_node(
+        self,
+        db,
+        node_id: str,
+        actor: str,
+        *,
+        cancel_running: bool = False,
+        unload_models: bool = False,
+    ) -> tuple[int, int]:
+        executor_ids = self.node_executor_ids(node_id)
+        if not executor_ids:
+            return 0, 0
+        now_ms = milliseconds()
+        # Immediately release reserved non-unload jobs back to the queue.
+        reserved = db.scalars(
+            select(ComputeJob).where(
+                ComputeJob.executor_id.in_(executor_ids),
+                ComputeJob.state == "reserved",
+                ComputeJob.task_type != "model_unload",
+            )
+        ).all()
+        for job in reserved:
+            job.state = "queued"
+            job.message = "node_maintenance"
+            job.executor_lock = None
+            job.device_lock = None
+            job.updated_at = now_ms
+
+        canceled_jobs = 0
+        if cancel_running:
+            running = db.scalars(
+                select(ComputeJob).where(
+                    ComputeJob.executor_id.in_(executor_ids),
+                    ComputeJob.state == "running",
+                    ComputeJob.task_type != "model_unload",
+                )
+            ).all()
+            for job in running:
+                job.state = "canceling"
+                job.message = None
+                job.updated_at = now_ms
+                db.add(audit_event(actor, "compute.cancel", job.id))
+                canceled_jobs += 1
+
+        queued_unloads = 0
+        if unload_models:
+            pending_unloads = db.scalars(
+                select(ComputeJob).where(
+                    ComputeJob.task_type == "model_unload",
+                    ComputeJob.state.in_(("queued", *ACTIVE)),
+                )
+            ).all()
+            existing_unloads = {
+                (job.spec.get("executor"), job.spec.get("model"))
+                for job in pending_unloads
+            }
+            for row in db.scalars(
+                select(ComputeModel).where(
+                    ComputeModel.executor_id.in_(executor_ids),
+                    ComputeModel.owned.is_(True),
+                    ComputeModel.observed_state != "unloaded",
+                )
+            ).all():
+                executor = self.executors.get(row.executor_id)
+                if not executor or executor.kind not in ("llama", "lmstudio"):
+                    continue
+                if not any(item.name == row.name for item in executor.models):
+                    continue
+                if (executor.id, row.name) in existing_unloads:
+                    continue
+                spec = JobInput(
+                    task_type="model_unload",
+                    model=row.name,
+                    executor=executor.id,
+                    compute=executor.compute,
+                    priority="high",
+                )
+                job = empty_job(spec)
+                db.add(job)
+                db.add(audit_event(actor, "compute.submit", job.id))
+                existing_unloads.add((executor.id, row.name))
+                queued_unloads += 1
+
+        return canceled_jobs, queued_unloads
+
     def available(self, db, executor, spec, now):
         node = db.get(RemoteNode, executor.node_id) if executor.node_id else None
         if executor.node_id and not online(node, now):
             return "node_offline"
+        if (
+            executor.node_id
+            and node is not None
+            and node.maintenance_at is not None
+            and spec.task_type != "model_unload"
+        ):
+            return "node_maintenance"
         if executor.compute == "cpu":
             capacity = executor.cpu_memory_mib
         else:

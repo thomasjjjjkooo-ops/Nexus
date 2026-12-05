@@ -14,6 +14,8 @@ type Issued = Schemas["IssuedInvitation"];
 type Operation = Schemas["OperationView"];
 type OperationDetail = Schemas["OperationDetail"];
 type Command = Schemas["CommandInput"];
+type MaintenanceInput = Schemas["MaintenanceInput"];
+type MaintenanceResult = Schemas["MaintenanceResult"];
 type Grant = Invitation["grants"][number];
 const root = "/nodes";
 
@@ -47,10 +49,44 @@ const labels = {
   ],
   inventory: ["Container inventory", "容器清单"],
   logs: ["Logs", "日志"],
-  lifecycle: ["Start, stop and restart", "启动、停止与重启"],
+  lifecycle: [
+    "Start, stop, restart, pause and resume",
+    "启动、停止、重启、暂停与恢复",
+  ],
   start: ["Start", "启动"],
   stop: ["Stop", "停止"],
   restart: ["Restart", "重启"],
+  pause: ["Pause", "暂停"],
+  unpause: ["Resume", "恢复"],
+  maintenance: ["Maintenance", "维护中"],
+  draining: ["Draining", "排空中"],
+  drained: ["Drained (safe for maintenance)", "已排空（可安全维护）"],
+  schedulingPaused: ["Scheduling paused", "已暂停调度"],
+  enterMaintenance: ["Enter maintenance", "进入维护模式"],
+  exitMaintenance: ["Resume scheduling", "恢复调度"],
+  forceDrain: ["Drain active work", "强制排空"],
+  maintenanceReason: ["Maintenance reason (optional)", "维护原因（可选）"],
+  maintenanceHint: [
+    "New GPU/compute jobs will not be scheduled onto this node. Running jobs finish gracefully unless canceled below.",
+    "节点将不再接收新的 GPU/计算任务。运行中的任务默认优雅等待完成，也可勾选下方选项强制排空。",
+  ],
+  cancelRunning: [
+    "Cancel running compute jobs on this node",
+    "同时取消该节点上运行中的计算任务",
+  ],
+  unloadModels: [
+    "Unload Nexus-managed loaded models on this node",
+    "同时卸载该节点上由 Nexus 托管的已加载模型",
+  ],
+  confirmMaintenance: ["Confirm maintenance", "确认进入维护"],
+  applyDrain: ["Apply drain options", "执行排空操作"],
+  drainProgress: ["Drain status", "排空状态"],
+  activeJobs: ["Active compute jobs", "活跃计算任务"],
+  loadedModels: ["Managed loaded models", "托管已加载模型"],
+  maintenanceSince: ["Maintenance since", "进入维护时间"],
+  drainSummary: ["Drain request applied.", "已提交排空操作。"],
+  canceledCount: ["Canceled jobs", "已请求取消任务"],
+  unloadedCount: ["Queued model unloads", "已排队卸载模型"],
   enrolled: ["Enrolled", "注册时间"],
   lastSeen: ["Last heartbeat", "最近心跳"],
   capabilities: ["Available capabilities", "当前能力"],
@@ -228,6 +264,11 @@ function NodeDetails({
   const cache = useQueryClient();
   const path = root + "/" + node.id;
   const [editing, setEditing] = useState(false);
+  const [configuringMaintenance, setConfiguringMaintenance] = useState(false);
+  const [drainFeedback, setDrainFeedback] = useState<{
+    canceled: number;
+    unloads: number;
+  } | null>(null);
   const [selection, setSelection] = useState("");
   const pending = useQuery({
     queryKey: ["nodes", node.id, "operations"],
@@ -267,7 +308,28 @@ function NodeDetails({
     mutationFn: () => api<void>(path, { method: "DELETE" }),
     onSuccess: () => void cache.invalidateQueries({ queryKey: ["nodes"] }),
   });
+  const maintenance = useMutation({
+    mutationFn: (body: MaintenanceInput) =>
+      api<MaintenanceResult>(path + "/maintenance", { body, method: "PUT" }),
+    onSuccess: (result) => {
+      setConfiguringMaintenance(false);
+      if (result.canceled_jobs > 0 || result.queued_unloads > 0) {
+        setDrainFeedback({
+          canceled: result.canceled_jobs,
+          unloads: result.queued_unloads,
+        });
+      } else if (!result.node.maintenance) {
+        setDrainFeedback(null);
+      }
+      void cache.invalidateQueries({ queryKey: ["nodes"] });
+      void cache.invalidateQueries({ queryKey: ["compute"] });
+    },
+  });
   const report = node.report;
+  const isMaintenance = Boolean(node.maintenance);
+  const activeComputeJobs = node.active_compute_jobs ?? 0;
+  const loadedComputeModels = node.loaded_compute_models ?? 0;
+  const drainState = node.drain_state ?? "idle";
   const busy =
     run.isPending ||
     pending.data?.some(
@@ -291,7 +353,14 @@ function NodeDetails({
       <section className="panel editor">
         <div className="section-header">
           <h2>{node.name}</h2>
-          <Badge tone={online ? "good" : "muted"}>{n(node.status)}</Badge>
+          <div className="status-pair">
+            <Badge tone={online ? "good" : "muted"}>{n(node.status)}</Badge>
+            {isMaintenance && (
+              <Badge tone="warn">
+                {drainState === "draining" ? n("draining") : n("maintenance")}
+              </Badge>
+            )}
+          </div>
         </div>
         <p className="muted">
           {report &&
@@ -310,6 +379,48 @@ function NodeDetails({
             >
               {editing ? t("cancel") : t("edit")}
             </button>
+            {node.status !== "revoked" && !isMaintenance && (
+              <button
+                type="button"
+                className="button compact"
+                disabled={maintenance.isPending}
+                onClick={() =>
+                  setConfiguringMaintenance(!configuringMaintenance)
+                }
+              >
+                {configuringMaintenance ? t("cancel") : n("enterMaintenance")}
+              </button>
+            )}
+            {node.status !== "revoked" && isMaintenance && (
+              <>
+                <button
+                  type="button"
+                  className="button compact primary"
+                  disabled={maintenance.isPending}
+                  onClick={() =>
+                    maintenance.mutate({
+                      enabled: false,
+                      cancel_running: false,
+                      unload_models: false,
+                    })
+                  }
+                >
+                  {n("exitMaintenance")}
+                </button>
+                {(activeComputeJobs > 0 || loadedComputeModels > 0) && (
+                  <button
+                    type="button"
+                    className="button compact"
+                    disabled={maintenance.isPending}
+                    onClick={() =>
+                      setConfiguringMaintenance(!configuringMaintenance)
+                    }
+                  >
+                    {configuringMaintenance ? t("cancel") : n("forceDrain")}
+                  </button>
+                )}
+              </>
+            )}
             {node.status !== "revoked" && (
               <button
                 type="button"
@@ -323,6 +434,90 @@ function NodeDetails({
               </button>
             )}
           </div>
+        )}
+        {administrator &&
+          node.status !== "revoked" &&
+          configuringMaintenance && (
+            <form
+              className="ai-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                const reasonText = String(form.get("reason") ?? "").trim();
+                maintenance.mutate({
+                  enabled: true,
+                  reason: reasonText || null,
+                  cancel_running: form.has("cancel_running"),
+                  unload_models: form.has("unload_models"),
+                });
+              }}
+            >
+              <p className="muted">{n("maintenanceHint")}</p>
+              <label>
+                {n("maintenanceReason")}
+                <input
+                  name="reason"
+                  maxLength={200}
+                  defaultValue={node.maintenance_reason ?? ""}
+                />
+              </label>
+              <label className="network-checkbox">
+                <input type="checkbox" name="cancel_running" />
+                {n("cancelRunning")} ({activeComputeJobs})
+              </label>
+              <label className="network-checkbox">
+                <input type="checkbox" name="unload_models" />
+                {n("unloadModels")} ({loadedComputeModels})
+              </label>
+              <div className="button-row">
+                <button
+                  className="button primary"
+                  disabled={maintenance.isPending}
+                >
+                  {isMaintenance ? n("applyDrain") : n("confirmMaintenance")}
+                </button>
+              </div>
+            </form>
+          )}
+        {(change.error || revoke.error || maintenance.error) && (
+          <ErrorBanner
+            error={change.error || revoke.error || maintenance.error}
+          />
+        )}
+        {drainFeedback && (
+          <p role="status" className="muted">
+            {n("drainSummary")} {n("canceledCount")}: {drainFeedback.canceled} ·{" "}
+            {n("unloadedCount")}: {drainFeedback.unloads}
+          </p>
+        )}
+        {isMaintenance && (
+          <dl className="node-facts">
+            <div>
+              <dt>{n("drainProgress")}</dt>
+              <dd>
+                {drainState === "draining"
+                  ? `${n("draining")} (${activeComputeJobs})`
+                  : n("drained")}
+              </dd>
+            </div>
+            <div>
+              <dt>{n("maintenanceSince")}</dt>
+              <dd>{node.maintenance_at ? date(node.maintenance_at) : "—"}</dd>
+            </div>
+            <div>
+              <dt>{n("activeJobs")}</dt>
+              <dd>{activeComputeJobs}</dd>
+            </div>
+            <div>
+              <dt>{n("loadedModels")}</dt>
+              <dd>{loadedComputeModels}</dd>
+            </div>
+          </dl>
+        )}
+        {isMaintenance && node.maintenance_reason && (
+          <p className="muted">
+            {n("schedulingPaused")}: {node.maintenance_reason}
+          </p>
         )}
         {administrator && editing && (
           <form
@@ -369,9 +564,6 @@ function NodeDetails({
               </button>
             </div>
           </form>
-        )}
-        {(change.error || revoke.error) && (
-          <ErrorBanner error={change.error || revoke.error} />
         )}
         <dl className="node-facts">
           <div>
@@ -439,19 +631,50 @@ function NodeDetails({
               </div>
               <div className="row-actions">
                 {administrator &&
-                  report.capabilities?.includes("lifecycle") &&
-                  (["start", "stop", "restart"] as const).map((action) => (
-                    <button
-                      className="small-button"
-                      key={action}
-                      disabled={!online || busy}
-                      onClick={() =>
-                        run.mutate({ action, container_id: item.id })
-                      }
-                    >
-                      {n(action)}
-                    </button>
-                  ))}
+                  report.capabilities?.includes("lifecycle") && (
+                    <>
+                      {(["start", "stop", "restart"] as const).map((action) => (
+                        <button
+                          className="small-button"
+                          key={action}
+                          disabled={!online || busy}
+                          onClick={() =>
+                            run.mutate({ action, container_id: item.id })
+                          }
+                        >
+                          {n(action)}
+                        </button>
+                      ))}
+                      {item.state === "running" && (
+                        <button
+                          className="small-button"
+                          disabled={!online || busy}
+                          onClick={() =>
+                            run.mutate({
+                              action: "pause",
+                              container_id: item.id,
+                            })
+                          }
+                        >
+                          {n("pause")}
+                        </button>
+                      )}
+                      {item.state === "paused" && (
+                        <button
+                          className="small-button"
+                          disabled={!online || busy}
+                          onClick={() =>
+                            run.mutate({
+                              action: "unpause",
+                              container_id: item.id,
+                            })
+                          }
+                        >
+                          {n("unpause")}
+                        </button>
+                      )}
+                    </>
+                  )}
                 {administrator && report.capabilities?.includes("logs") && (
                   <button
                     className="small-button"
@@ -540,9 +763,18 @@ export function Nodes({ administrator }: { administrator: boolean }) {
                     {node.group_name ?? node.report?.hostname ?? ""}
                   </small>
                 </div>
-                <Badge tone={node.status === "online" ? "good" : "muted"}>
-                  {n(node.status)}
-                </Badge>
+                <div className="status-pair">
+                  <Badge tone={node.status === "online" ? "good" : "muted"}>
+                    {n(node.status)}
+                  </Badge>
+                  {node.maintenance && (
+                    <Badge tone="warn">
+                      {node.drain_state === "draining"
+                        ? n("draining")
+                        : n("maintenance")}
+                    </Badge>
+                  )}
+                </div>
                 <button
                   className="small-button"
                   onClick={() => setSelected(node.id)}
