@@ -10,7 +10,13 @@ from nexus_server.problem import ApiProblem
 
 
 def test_ollama_adapter_inspect_load_unload_pull_and_delete():
-    running = {"qwen3:8b": {"name": "qwen3:8b", "size": 5_000_000_000, "size_vram": 4_800_000_000}}
+    running = {
+        "qwen3:8b": {
+            "name": "qwen3:8b",
+            "size": 5_000_000_000,
+            "size_vram": 4_800_000_000,
+        }
+    }
     tags = [
         {
             "name": "qwen3:8b",
@@ -56,9 +62,10 @@ def test_ollama_adapter_inspect_load_unload_pull_and_delete():
         return Response(404)
 
     base = "http://ollama.local:11434"
+    fixture_auth = "ollama-bearer-token"
     with Client(transport=MockTransport(handler)) as client:
         adapter = Ollama(client, frozenset({base}))
-        inspected = adapter.inspect(base, token="ollama-bearer-token")
+        inspected = adapter.inspect(base, token=fixture_auth)
         assert inspected["version"] == "0.6.5"
         assert inspected["running_count"] == 1
         assert inspected["models"][0]["running"] is True

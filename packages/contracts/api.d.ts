@@ -1330,7 +1330,8 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put?: never;
+    /** Update Workflow */
+    put: operations["updateComfyWorkflow"];
     post?: never;
     /** Remove Workflow */
     delete: operations["deleteComfyWorkflow"];
@@ -1366,6 +1367,23 @@ export interface paths {
     };
     /** Get Run */
     get: operations["getComfyRun"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/comfy/gallery": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Gallery */
+    get: operations["listComfyGallery"];
     put?: never;
     post?: never;
     delete?: never;
@@ -2614,6 +2632,47 @@ export interface components {
       maintenance: boolean;
       /** Models */
       models: components["schemas"]["ModelBinding"][];
+    };
+    /** GalleryItem */
+    GalleryItem: {
+      /**
+       * Run Id
+       * Format: uuid
+       */
+      run_id: string;
+      /** Artifact Index */
+      artifact_index: number;
+      /** Image Url */
+      image_url: string;
+      /** Filename */
+      filename: string;
+      /**
+       * Workflow Id
+       * Format: uuid
+       */
+      workflow_id: string;
+      /** Workflow Name */
+      workflow_name: string;
+      /**
+       * Instance Id
+       * Format: uuid
+       */
+      instance_id: string;
+      /** Instance Name */
+      instance_name: string;
+      /** Parameters */
+      parameters: {
+        [key: string]: string | number | boolean;
+      };
+      /** Created At */
+      created_at: number;
+    };
+    /** GalleryPage */
+    GalleryPage: {
+      /** Total */
+      total: number;
+      /** Items */
+      items: components["schemas"]["GalleryItem"][];
     };
     /** GatewayStatus */
     GatewayStatus: {
@@ -4227,6 +4286,10 @@ export interface components {
        * Format: uuid
        */
       workflow_id: string;
+      /** Parameters */
+      parameters?: {
+        [key: string]: string | number | boolean;
+      };
       /**
        * Id
        * Format: uuid
@@ -4400,6 +4463,10 @@ export interface components {
        * Format: uuid
        */
       workflow_id: string;
+      /** Parameters */
+      parameters?: {
+        [key: string]: string | number | boolean;
+      };
     };
     /** SystemMetrics */
     SystemMetrics: {
@@ -4559,6 +4626,33 @@ export interface components {
           [key: string]: unknown;
         };
       };
+      /** Parameter Schema */
+      parameter_schema?: components["schemas"]["WorkflowParameter"][];
+    };
+    /** WorkflowParameter */
+    WorkflowParameter: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Node Id */
+      node_id: string;
+      /** Input Key */
+      input_key: string;
+      /**
+       * Kind
+       * @default text
+       * @enum {string}
+       */
+      kind: "text" | "textarea" | "int" | "float" | "bool" | "select";
+      /** Default */
+      default?: string | number | boolean | null;
+      /** Min Value */
+      min_value?: number | null;
+      /** Max Value */
+      max_value?: number | null;
+      /** Options */
+      options?: string[];
     };
     /** WorkflowSummary */
     WorkflowSummary: {
@@ -4570,6 +4664,19 @@ export interface components {
       /** Name */
       name: string;
     };
+    /** WorkflowUpdate */
+    WorkflowUpdate: {
+      /** Name */
+      name?: string | null;
+      /** Graph */
+      graph?: {
+        [key: string]: {
+          [key: string]: unknown;
+        };
+      } | null;
+      /** Parameter Schema */
+      parameter_schema?: components["schemas"]["WorkflowParameter"][];
+    };
     /** WorkflowView */
     WorkflowView: {
       /** Name */
@@ -4580,6 +4687,8 @@ export interface components {
           [key: string]: unknown;
         };
       };
+      /** Parameter Schema */
+      parameter_schema?: components["schemas"]["WorkflowParameter"][];
       /**
        * Id
        * Format: uuid
@@ -11473,6 +11582,70 @@ export interface operations {
       };
     };
   };
+  updateComfyWorkflow: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkflowUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WorkflowView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   deleteComfyWorkflow: {
     parameters: {
       query?: never;
@@ -11658,6 +11831,67 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RunView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listComfyGallery: {
+    parameters: {
+      query?: {
+        workflow_id?: string | null;
+        search?: string | null;
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GalleryPage"];
         };
       };
       /** @description Authentication required */

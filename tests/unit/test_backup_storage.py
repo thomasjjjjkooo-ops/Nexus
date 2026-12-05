@@ -42,29 +42,29 @@ def test_backup_storage_allowlist_auth_and_redirect_rejection(tmp_path):
     assert denied.value.code == "backup_target_not_allowed"
 
     # WebDAV Basic Auth upload succeeds
-    dav_secret = "webdav-fixture-pass"
+    dav_cred = "webdav-fixture-cred"
     adapter.upload(
         kind="webdav",
         base_url="https://dav.example/backups/",
         filename=archive.name,
         archive_path=archive,
         username="nexus",
-        secret_value=dav_secret,
+        secret_value=dav_cred,
     )
     assert len(seen) == 1
     assert seen[0].headers["authorization"].startswith("Basic ")
     assert seen[0].content == b"NEXUS-BACKUP\x01encrypted-bytes"
 
     # HTTP PUT Bearer auth upload succeeds
-    bearer_secret = "put-fixture-token"
+    bearer_cred = "put-fixture-cred"
     adapter.upload(
         kind="http_put",
         base_url="https://dav.example/backups",
         filename=archive.name,
         archive_path=archive,
-        secret_value=bearer_secret,
+        secret_value=bearer_cred,
     )
-    assert seen[1].headers["authorization"] == f"Bearer {bearer_secret}"
+    assert seen[1].headers["authorization"] == f"Bearer {bearer_cred}"
 
     # Redirect blocked
     with pytest.raises(ApiProblem) as redir:

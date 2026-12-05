@@ -89,7 +89,12 @@ def test_ollama_api_lifecycle_sync_rotation_and_backup(tmp_path, monkeypatch):
         Client(transport=MockTransport(handler)) as mock_http,
     ):
         app.state.ollama.client = mock_http
-        assert client.post(API + "/auth/login", json=ADMIN_ACCOUNT, headers=WRITE).status_code == 200
+        assert (
+            client.post(
+                API + "/auth/login", json=ADMIN_ACCOUNT, headers=WRITE
+            ).status_code
+            == 200
+        )
 
         # Reject non-allowlisted URL
         denied = client.post(
@@ -154,7 +159,9 @@ def test_ollama_api_lifecycle_sync_rotation_and_backup(tmp_path, monkeypatch):
         )
         assert pulled.status_code == 201
         assert pulled.json()["status"] == "completed"
-        assert len(client.get(f"{API}/ai/ollama/instances/{inst['id']}/pulls").json()) == 1
+        assert (
+            len(client.get(f"{API}/ai/ollama/instances/{inst['id']}/pulls").json()) == 1
+        )
 
         deleted = client.post(
             f"{API}/ai/ollama/instances/{inst['id']}/models/delete",
@@ -164,7 +171,9 @@ def test_ollama_api_lifecycle_sync_rotation_and_backup(tmp_path, monkeypatch):
         assert deleted.status_code == 204
 
         # Sync to LiteLLM gateway with mocked broker register
-        monkeypatch.setattr(app.state.litellm, "register", lambda *_args: "remote-ollama-1")
+        monkeypatch.setattr(
+            app.state.litellm, "register", lambda *_args: "remote-ollama-1"
+        )
         synced = client.post(
             f"{API}/ai/ollama/instances/{inst['id']}/sync-gateway",
             json={"model": "qwen3:8b", "alias": "local-qwen3"},

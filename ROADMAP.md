@@ -184,3 +184,11 @@
 - 后端：Ruff lint 与格式检查通过，79 项 `pytest`（含新增 `tests/unit/test_backup_storage.py`、`tests/integration/test_backups_api.py` 与 Alembic `0017` 空库/已有库升降级回归）全部通过，覆盖在线 AES-256-GCM 加密备份、完整性校验与篡改归档拦截、下载与删除、远程白名单校验与重定向拦截、主密钥轮换重加密、定时触发与按保留份数自动清理磁盘旧快照。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 15 项 Playwright E2E（含新增 `tests/e2e/backups.spec.ts`）全部通过。
 - 尚待验证：对接真实公网/内网 OpenList WebDAV 与预签名 S3 端点上传大型备份归档时的超时与并发表现。
+
+### ComfyUI 参数化工作流表单与作品画廊验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查通过，81 项 `pytest`（含新增 `tests/unit/test_comfyui.py` 参数校验与安全注入单测、`tests/integration/test_comfy_params_gallery.py` 工作流参数更新/越界拦截/画廊检索测试及 Alembic `0018` 空库/已有库升降级回归）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 16 项 Playwright E2E（含新增 `tests/e2e/comfy_gallery.spec.ts` 覆盖参数自动提取保存、画廊搜索过滤、灯箱预览、一键复现参数回填与中英切换）全部通过。
+- 尚待验证：接入真实 GPU ComfyUI 实例验证多批次多输出节点工作流的参数注入与大图预览加载表现。

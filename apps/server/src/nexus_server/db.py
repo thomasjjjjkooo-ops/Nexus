@@ -209,6 +209,7 @@ class ComfyWorkflow(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
     graph: Mapped[dict] = mapped_column(JSON)
+    parameter_schema: Mapped[list[dict]] = mapped_column(JSON, default=list)
 
 
 class ComfyRun(Base):
@@ -225,6 +226,7 @@ class ComfyRun(Base):
     progress_value: Mapped[int | None] = mapped_column(BigInteger)
     progress_max: Mapped[int | None] = mapped_column(BigInteger)
     artifacts: Mapped[list[dict]] = mapped_column(JSON)
+    parameters: Mapped[dict] = mapped_column(JSON, default=dict)
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[int] = mapped_column(BigInteger)

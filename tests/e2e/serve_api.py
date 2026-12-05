@@ -14,7 +14,17 @@ from cryptography.fernet import Fernet
 from sqlalchemy.orm import Session
 
 from nexus_server.admin import create_admin
-from nexus_server.db import RemoteNode, build_engine
+from nexus_server.db import (
+    ComfyInstance,
+    ComfyRun,
+    ComfyWorkflow,
+    RemoteNode,
+    build_engine,
+)
+
+TINY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2S8AAAAASUVORK5CYII="
+)
 
 
 class HealthFixture(BaseHTTPRequestHandler):
@@ -99,6 +109,16 @@ class LmStudioFixture(BaseHTTPRequestHandler):
             return
         if self.path == "/api/ps":
             self._send(200, {"models": list(OLLAMA_RUNNING.values())})
+            return
+        if self.path == "/system_stats":
+            self._send(200, {"system": {"os": "linux"}})
+            return
+        if self.path.startswith("/view"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(TINY_PNG)))
+            self.end_headers()
+            self.wfile.write(TINY_PNG)
             return
         if self.path.startswith("/api/v1/models/download/status/"):
             job_id = self.path.rsplit("/", 1)[-1]
@@ -284,6 +304,80 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
                         ],
                         "gpus": [],
                     },
+                )
+            )
+            comfy_inst_id = "11111111-1111-4111-8111-111111111111"
+            comfy_wf_id = "22222222-2222-4222-8222-222222222222"
+            comfy_run_id = "33333333-3333-4333-8333-333333333333"
+            db.add(
+                ComfyInstance(
+                    id=comfy_inst_id,
+                    name="Studio Comfy",
+                    base_url="http://127.0.0.1:18002",
+                )
+            )
+            db.add(
+                ComfyWorkflow(
+                    id=comfy_wf_id,
+                    name="Flux Poster",
+                    graph={
+                        "1": {
+                            "class_type": "EmptyImage",
+                            "inputs": {
+                                "width": 512,
+                                "height": 512,
+                                "prompt": "misty mountain",
+                            },
+                        },
+                        "2": {
+                            "class_type": "SaveImage",
+                            "inputs": {"filename_prefix": "Nexus", "images": ["1", 0]},
+                        },
+                    },
+                    parameter_schema=[
+                        {
+                            "key": "prompt",
+                            "label": "Prompt",
+                            "node_id": "1",
+                            "input_key": "prompt",
+                            "kind": "textarea",
+                            "default": "misty mountain",
+                            "min_value": None,
+                            "max_value": None,
+                            "options": [],
+                        },
+                        {
+                            "key": "width",
+                            "label": "Width",
+                            "node_id": "1",
+                            "input_key": "width",
+                            "kind": "int",
+                            "default": 512,
+                            "min_value": 64,
+                            "max_value": 2048,
+                            "options": [],
+                        },
+                    ],
+                )
+            )
+            db.flush()
+            db.add(
+                ComfyRun(
+                    id=comfy_run_id,
+                    instance_id=comfy_inst_id,
+                    workflow_id=comfy_wf_id,
+                    state="succeeded",
+                    event_count=3,
+                    artifacts=[
+                        {
+                            "filename": "mountain_01.png",
+                            "subfolder": "",
+                            "type": "output",
+                        }
+                    ],
+                    parameters={"prompt": "golden sunrise peak", "width": 768},
+                    created_at=now,
+                    updated_at=now,
                 )
             )
             db.commit()

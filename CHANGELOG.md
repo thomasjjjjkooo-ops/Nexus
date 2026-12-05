@@ -2,6 +2,11 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **ComfyUI 参数化工作流表单与作品画廊（`/workflows`）**：
+  - 通过 Alembic `0018` 可逆迁移在 `comfy_workflows` 表新增 `parameter_schema`（参数映射定义：键、标签、节点 ID、输入字段、类型 `text`/`textarea`/`int`/`float`/`bool`/`select`、默认值、数值范围与下拉选项），并在 `comfy_runs` 表新增 `parameters`（运行参数快照）。
+  - 在 `adapters/comfyui.py` 新增严格的参数校验与安全深拷贝注入逻辑（禁止绑定节点连线 `[node_id, slot]`、拒绝未知参数与越界/非法类型），并在 `comfy_worker.py` 提交至上游 `/prompt` 前自动注入已验证参数。
+  - 新增 `PUT /api/v1/ai/comfy/workflows/{identity}`（更新工作流参数表）与 `GET /api/v1/ai/comfy/gallery`（按工作流与关键词筛选分页返回已完成作品及其参数快照）。
+  - 升级中英双语 `/workflows` 页面：支持一键从工作流 JSON 自动提取节点标量参数、可视化参数表单编辑器、提交时动态类型表单渲染、响应式作品画廊与灯箱大图预览，以及一键「复现参数」回填运行表单。
 - 新增 **Web 端备份管理与定时自动备份（`/backups`）**：
   - 通过 Alembic `0017` 可逆迁移新增 `backup_schedules`（定时执行间隔、本地保留份数、可选 WebDAV/OpenList/HTTP PUT 远程同步目标与加密凭据）及 `backup_records`（归档元数据、SHA-256、数据库版本、校验状态与同步状态），并接入 `/api/v1/health` 就绪检查与主密钥轮换（`rotate_secrets`）。
   - 新增 `adapters/backup_storage.py` 加密归档远程上传适配器（强制校验 `NEXUS_BACKUP_TARGETS` 白名单、禁用重定向与代理、支持 Basic/Bearer 认证且不泄露凭据）。

@@ -118,7 +118,7 @@ def test_backups_lifecycle_schedules_retention_and_rotation(backups_app):
     assert denied.status_code == 403
 
     # 8) Create schedule with retention_count=2 and allowlisted WebDAV sync
-    sched_secret = "dav-fixture-secret"
+    sched_cred = "dav-fixture-cred"
     sched = client.post(
         "/api/v1/backups/schedules",
         json={
@@ -129,7 +129,7 @@ def test_backups_lifecycle_schedules_retention_and_rotation(backups_app):
             "remote_kind": "webdav",
             "remote_url": "https://dav.local/nexus",
             "remote_username": "backup-bot",
-            "remote_secret": sched_secret,
+            "remote_secret": sched_cred,
         },
         headers=WRITE,
     )

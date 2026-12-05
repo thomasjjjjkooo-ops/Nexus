@@ -119,6 +119,26 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         command.upgrade(config, "head")
         assert "backup_schedules" in inspect(engine).get_table_names()
         assert "backup_records" in inspect(engine).get_table_names()
+        assert "parameter_schema" in {
+            column["name"] for column in inspect(engine).get_columns("comfy_workflows")
+        }
+        assert "parameters" in {
+            column["name"] for column in inspect(engine).get_columns("comfy_runs")
+        }
+        command.downgrade(config, "0017")
+        assert "parameter_schema" not in {
+            column["name"] for column in inspect(engine).get_columns("comfy_workflows")
+        }
+        assert "parameters" not in {
+            column["name"] for column in inspect(engine).get_columns("comfy_runs")
+        }
+        command.upgrade(config, "head")
+        assert "parameter_schema" in {
+            column["name"] for column in inspect(engine).get_columns("comfy_workflows")
+        }
+        assert "parameters" in {
+            column["name"] for column in inspect(engine).get_columns("comfy_runs")
+        }
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")

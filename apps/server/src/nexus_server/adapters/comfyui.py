@@ -1,3 +1,4 @@
+import copy
 import json
 import re
 from urllib.parse import urlencode
@@ -225,3 +226,121 @@ class ComfyUI:
                 415, "comfy_image_type", "This result is not a supported image."
             )
         return raw, content_type
+
+
+def validate_parameter_schema(graph: dict, schema: list[dict]) -> None:
+    seen: set[str] = set()
+    for spec in schema:
+        key = spec["key"]
+        if key in seen:
+            raise ValueError(f"Duplicate workflow parameter key: {key}")
+        seen.add(key)
+        node_id = spec["node_id"]
+        input_key = spec["input_key"]
+        node = graph.get(node_id)
+        if not isinstance(node, dict):
+            raise ValueError(f"Parameter '{key}' references unknown node '{node_id}'.")
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict) or input_key not in inputs:
+            raise ValueError(
+                f"Parameter '{key}' references unknown input '{node_id}.{input_key}'."
+            )
+        if isinstance(inputs[input_key], list):
+            raise ValueError(
+                f"Parameter '{key}' cannot bind to node link '{node_id}.{input_key}'."
+            )
+        if spec["kind"] == "select" and not spec.get("options"):
+            raise ValueError(f"Select parameter '{key}' must define options.")
+
+
+def apply_workflow_parameters(
+    graph: dict,
+    schema: list[dict],
+    overrides: dict[str, str | int | float | bool] | None,
+) -> tuple[dict, dict[str, str | int | float | bool]]:
+    patched = copy.deepcopy(graph)
+    if not overrides:
+        return patched, {}
+    by_key = {spec["key"]: spec for spec in schema}
+    unknown = [key for key in overrides if key not in by_key]
+    if unknown:
+        raise ApiProblem(
+            422,
+            "comfy_invalid_parameter",
+            f"Unknown workflow parameter(s): {', '.join(sorted(unknown))}.",
+        )
+    resolved: dict[str, str | int | float | bool] = {}
+    for key, value in overrides.items():
+        spec = by_key[key]
+        kind = spec["kind"]
+        if kind == "bool":
+            if not isinstance(value, bool):
+                raise ApiProblem(
+                    422,
+                    "comfy_invalid_parameter",
+                    f"Parameter '{key}' expects a boolean.",
+                )
+            coerced: str | int | float | bool = value
+        elif kind == "int":
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ApiProblem(
+                    422,
+                    "comfy_invalid_parameter",
+                    f"Parameter '{key}' expects an integer.",
+                )
+            coerced = value
+        elif kind == "float":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ApiProblem(
+                    422,
+                    "comfy_invalid_parameter",
+                    f"Parameter '{key}' expects a number.",
+                )
+            coerced = float(value)
+        else:
+            if not isinstance(value, str) or len(value) > 16384:
+                raise ApiProblem(
+                    422,
+                    "comfy_invalid_parameter",
+                    f"Parameter '{key}' expects text under 16 KiB.",
+                )
+            if kind == "select" and value not in (spec.get("options") or []):
+                raise ApiProblem(
+                    422,
+                    "comfy_invalid_parameter",
+                    f"Parameter '{key}' value is not in allowed options.",
+                )
+            coerced = value
+
+        if kind in ("int", "float") and isinstance(coerced, (int, float)):
+            min_val = spec.get("min_value")
+            max_val = spec.get("max_value")
+            if min_val is not None and coerced < min_val:
+                raise ApiProblem(
+                    422,
+                    "comfy_invalid_parameter",
+                    f"Parameter '{key}' must be >= {min_val}.",
+                )
+            if max_val is not None and coerced > max_val:
+                raise ApiProblem(
+                    422,
+                    "comfy_invalid_parameter",
+                    f"Parameter '{key}' must be <= {max_val}.",
+                )
+
+        node = patched.get(spec["node_id"])
+        if not isinstance(node, dict) or not isinstance(node.get("inputs"), dict):
+            raise ApiProblem(
+                422,
+                "comfy_invalid_parameter",
+                f"Parameter '{key}' target node is missing.",
+            )
+        if isinstance(node["inputs"].get(spec["input_key"]), list):
+            raise ApiProblem(
+                422,
+                "comfy_invalid_parameter",
+                f"Parameter '{key}' target is a node link.",
+            )
+        node["inputs"][spec["input_key"]] = coerced
+        resolved[key] = coerced
+    return patched, resolved

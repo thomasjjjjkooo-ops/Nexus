@@ -1608,3 +1608,114 @@ pre {
   height: 180px;
   display: block;
 }
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+  gap: 0.85rem;
+  margin-top: 0.75rem;
+}
+.gallery-card {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--canvas);
+}
+.gallery-thumb {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.gallery-thumb img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0.4rem;
+  display: block;
+  background: var(--rail);
+}
+.gallery-meta {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+}
+.gallery-params {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.gallery-chip {
+  font-size: 0.72rem;
+  padding: 0.12rem 0.42rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: rgba(15, 23, 42, 0.72);
+}
+.lightbox-dialog {
+  width: min(56rem, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+  border-radius: 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+.lightbox-image {
+  max-width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  justify-self: center;
+  border-radius: 0.45rem;
+  background: var(--canvas);
+}
+.param-editor-list {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+.param-editor-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.48rem;
+  background: var(--canvas);
+  align-items: end;
+}
+.param-editor-row label {
+  display: grid;
+  gap: 0.22rem;
+  font-size: 0.78rem;
+}
+.param-editor-row input,
+.param-editor-row select {
+  width: 100%;
+  padding: 0.36rem 0.48rem;
+  border: 1px solid var(--line);
+  border-radius: 0.38rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}

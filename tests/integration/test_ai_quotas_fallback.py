@@ -42,10 +42,10 @@ class FakeLiteLLM:
             )
         if payload.get("stream"):
             body = (
-                'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n'
-                'data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":500}}\n\n'
-                "data: [DONE]\n\n"
-            ).encode()
+                b'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n'
+                b'data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":500}}\n\n'
+                b"data: [DONE]\n\n"
+            )
             return httpx2.Response(
                 200,
                 content=body,

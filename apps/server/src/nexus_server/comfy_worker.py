@@ -8,7 +8,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
-from nexus_server.adapters.comfyui import ComfyUI, history_images, progress_event
+from nexus_server.adapters.comfyui import (
+    ComfyUI,
+    apply_workflow_parameters,
+    history_images,
+    progress_event,
+)
 from nexus_server.db import ComfyInstance, ComfyRun, ComfyWorkflow
 from nexus_server.problem import ApiProblem
 
@@ -37,7 +42,12 @@ class ComfyWorker:
             try:
                 with Session(self.engine) as db:
                     picked = db.execute(
-                        select(ComfyRun, ComfyInstance.base_url, ComfyWorkflow.graph)
+                        select(
+                            ComfyRun,
+                            ComfyInstance.base_url,
+                            ComfyWorkflow.graph,
+                            ComfyWorkflow.parameter_schema,
+                        )
                         .join(ComfyInstance, ComfyInstance.id == ComfyRun.instance_id)
                         .join(ComfyWorkflow, ComfyWorkflow.id == ComfyRun.workflow_id)
                         .where(ComfyRun.state.in_(ACTIVE))
@@ -75,7 +85,13 @@ class ComfyWorker:
                 in ACTIVE
             )
 
-    def run(self, job: ComfyRun, base: str, graph: dict) -> None:
+    def run(
+        self,
+        job: ComfyRun,
+        base: str,
+        graph: dict,
+        parameter_schema: list[dict] | None = None,
+    ) -> None:
         prompt = job.prompt_id
         if job.state == "submitting" and not prompt:
             self.save(
@@ -86,11 +102,14 @@ class ComfyWorker:
             return
         try:
             self.adapter.ensure(base)
+            effective_graph, _ = apply_workflow_parameters(
+                graph, parameter_schema or [], job.parameters or {}
+            )
             if job.state == "queued":
                 with self.adapter.socket(base, job.id) as stream:
                     if not self.save(job.id, expected=("queued",), state="submitting"):
                         return
-                    prompt = self.adapter.submit(base, graph, job.id)
+                    prompt = self.adapter.submit(base, effective_graph, job.id)
                     self.save(job.id, state="submitted", prompt_id=prompt)
                     self.monitor(job.id, base, prompt, stream)
             elif prompt:
