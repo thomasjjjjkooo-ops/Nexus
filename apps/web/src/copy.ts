@@ -529,6 +529,8 @@ const english = {
   ollamaRejected: "Ollama rejected the request.",
   ollamaResponse: "Ollama returned an invalid response.",
   ollamaMissing: "Ollama instance not found.",
+  aiQuotaExceeded: "This application key has reached its token quota.",
+  aiBudgetExceeded: "This application key has reached its USD budget limit.",
 };
 
 type Copy = keyof typeof english;
@@ -951,6 +953,8 @@ const chinese: Record<Copy, string> = {
   ollamaRejected: "Ollama 拒绝了当前请求。",
   ollamaResponse: "Ollama 返回了无效的响应数据。",
   ollamaMissing: "未找到该 Ollama 实例。",
+  aiQuotaExceeded: "该应用密钥已达到 Token 配额上限。",
+  aiBudgetExceeded: "该应用密钥已达到费用预算上限。",
 };
 
 export const t = (key: Copy) => (language === "zh-CN" ? chinese : english)[key];
@@ -1039,6 +1043,8 @@ const errors: Partial<Record<string, Copy>> = {
   ollama_rejected: "ollamaRejected",
   ollama_response: "ollamaResponse",
   ollama_instance_missing: "ollamaMissing",
+  ai_quota_exceeded: "aiQuotaExceeded",
+  ai_budget_exceeded: "aiBudgetExceeded",
 };
 
 const detailCodes = new Set([

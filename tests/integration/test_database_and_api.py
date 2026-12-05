@@ -76,6 +76,41 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         assert "alert_channels" in inspect(engine).get_table_names()
         command.upgrade(config, "head")
         assert "ollama_instances" in inspect(engine).get_table_names()
+        ai_model_cols = {
+            column["name"] for column in inspect(engine).get_columns("ai_models")
+        }
+        assert {
+            "input_price_per_1m",
+            "output_price_per_1m",
+            "fallback_models",
+        } <= ai_model_cols
+        ai_key_cols = {
+            column["name"] for column in inspect(engine).get_columns("ai_client_keys")
+        }
+        assert {
+            "daily_token_limit",
+            "monthly_token_limit",
+            "daily_budget_usd",
+            "monthly_budget_usd",
+        } <= ai_key_cols
+        ai_usage_cols = {
+            column["name"] for column in inspect(engine).get_columns("ai_usage")
+        }
+        assert {"served_model", "fallback_used", "estimated_cost_usd"} <= ai_usage_cols
+        command.downgrade(config, "0015")
+        assert "fallback_models" not in {
+            column["name"] for column in inspect(engine).get_columns("ai_models")
+        }
+        assert "daily_budget_usd" not in {
+            column["name"] for column in inspect(engine).get_columns("ai_client_keys")
+        }
+        assert "estimated_cost_usd" not in {
+            column["name"] for column in inspect(engine).get_columns("ai_usage")
+        }
+        command.upgrade(config, "head")
+        assert "fallback_models" in {
+            column["name"] for column in inspect(engine).get_columns("ai_models")
+        }
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")

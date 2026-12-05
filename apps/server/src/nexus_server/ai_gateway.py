@@ -2,16 +2,24 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from secrets import token_urlsafe
 from time import monotonic, time
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
-from fastapi import APIRouter, Depends, Header, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 from httpx2 import HTTPError
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+)
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -86,10 +94,49 @@ class ProviderView(BaseModel):
     has_api_key: bool
 
 
+ALIAS_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+
+
+def normalize_fallbacks(values: list[str], self_name: str | None = None) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        item = raw.strip()
+        if not item:
+            continue
+        if not ALIAS_PATTERN.fullmatch(item):
+            raise ValueError(f"Invalid fallback model alias: {item}")
+        if self_name and item == self_name:
+            raise ValueError("A model cannot list itself as a fallback.")
+        if item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
 class ModelInput(BaseModel):
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
     provider_id: UUID
     upstream_name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}$")
+    input_price_per_1m: float | None = Field(default=None, ge=0, le=10000)
+    output_price_per_1m: float | None = Field(default=None, ge=0, le=10000)
+    fallback_models: list[str] = Field(default_factory=list, max_length=5)
+
+    @field_validator("fallback_models")
+    @classmethod
+    def check_fallbacks(cls, value: list[str]) -> list[str]:
+        return normalize_fallbacks(value)
+
+
+class ModelUpdate(BaseModel):
+    input_price_per_1m: float | None = Field(default=None, ge=0, le=10000)
+    output_price_per_1m: float | None = Field(default=None, ge=0, le=10000)
+    fallback_models: list[str] = Field(default_factory=list, max_length=5)
+
+    @field_validator("fallback_models")
+    @classmethod
+    def check_fallbacks(cls, value: list[str]) -> list[str]:
+        return normalize_fallbacks(value)
 
 
 class ModelView(ModelInput):
@@ -100,6 +147,18 @@ class ModelView(ModelInput):
 
 class NewKey(BaseModel):
     name: Name
+    daily_token_limit: int | None = Field(default=None, ge=1, le=10_000_000_000)
+    monthly_token_limit: int | None = Field(default=None, ge=1, le=100_000_000_000)
+    daily_budget_usd: float | None = Field(default=None, gt=0, le=1_000_000)
+    monthly_budget_usd: float | None = Field(default=None, gt=0, le=10_000_000)
+
+
+class KeyUpdate(BaseModel):
+    name: Name | None = None
+    daily_token_limit: int | None = Field(default=None, ge=1, le=10_000_000_000)
+    monthly_token_limit: int | None = Field(default=None, ge=1, le=100_000_000_000)
+    daily_budget_usd: float | None = Field(default=None, gt=0, le=1_000_000)
+    monthly_budget_usd: float | None = Field(default=None, gt=0, le=10_000_000)
 
 
 class KeyView(BaseModel):
@@ -109,6 +168,14 @@ class KeyView(BaseModel):
     name: str
     created_at: int
     revoked_at: int | None
+    daily_token_limit: int | None = None
+    monthly_token_limit: int | None = None
+    daily_budget_usd: float | None = None
+    monthly_budget_usd: float | None = None
+    daily_tokens_used: int = 0
+    monthly_tokens_used: int = 0
+    daily_cost_usd: float = 0.0
+    monthly_cost_usd: float = 0.0
 
 
 class IssuedKey(KeyView):
@@ -128,10 +195,43 @@ class UsageGroup(BaseModel):
     model: str
     requests: int
     failures: int
+    fallback_count: int = 0
     input_tokens: int | None
     output_tokens: int | None
+    estimated_cost_usd: float = 0.0
     mean_duration_ms: float | None
     mean_first_token_ms: float | None
+
+
+class UsageTrendBucket(BaseModel):
+    bucket_start: int
+    label: str
+    requests: int
+    failures: int
+    fallbacks: int
+    input_tokens: int
+    output_tokens: int
+    estimated_cost_usd: float
+
+
+class ModelCostSummary(BaseModel):
+    model: str
+    requests: int
+    fallbacks: int
+    tokens: int
+    estimated_cost_usd: float
+
+
+class UsageTrendsView(BaseModel):
+    window: Literal["24h", "7d", "30d"]
+    total_requests: int
+    total_failures: int
+    total_fallbacks: int
+    total_input_tokens: int
+    total_output_tokens: int
+    total_cost_usd: float
+    buckets: list[UsageTrendBucket]
+    by_model: list[ModelCostSummary]
 
 
 class GatewayStatus(BaseModel):
@@ -373,12 +473,46 @@ def models(request: Request, _admin: Admin) -> list[ModelView]:
         ]
 
 
+def estimate_cost_usd(
+    input_tokens: int | None,
+    output_tokens: int | None,
+    input_price_per_1m: float | None,
+    output_price_per_1m: float | None,
+) -> float | None:
+    if input_price_per_1m is None and output_price_per_1m is None:
+        return None
+    if input_tokens is None and output_tokens is None:
+        return None
+    total = (
+        (input_tokens or 0) * (input_price_per_1m or 0.0)
+        + (output_tokens or 0) * (output_price_per_1m or 0.0)
+    ) / 1_000_000.0
+    return round(total, 8)
+
+
+def utc_window_starts(now: int) -> tuple[int, int]:
+    dt = datetime.fromtimestamp(now, tz=UTC)
+    day_start = int(dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    month_start = int(
+        dt.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    )
+    return day_start, month_start
+
+
+def validate_model_fallbacks(aliases: list[str], self_name: str) -> list[str]:
+    try:
+        return normalize_fallbacks(aliases, self_name=self_name)
+    except ValueError as error:
+        raise ApiProblem(422, "invalid_request", str(error)) from error
+
+
 @admin_router.post(
     "/models", operation_id="registerAiModel", status_code=201, dependencies=WRITE
 )
 def add_model(payload: ModelInput, request: Request, admin: Admin) -> ModelView:
     engine = request.app.state.engine
     broker = request.app.state.litellm
+    fallbacks = validate_model_fallbacks(payload.fallback_models, payload.name)
     with request.app.state.ai_registry_lock:
         with Session(engine) as db:
             provider = find_provider(db, payload.provider_id)
@@ -404,6 +538,9 @@ def add_model(payload: ModelInput, request: Request, admin: Admin) -> ModelView:
                     provider_id=str(payload.provider_id),
                     upstream_name=payload.upstream_name,
                     remote_id=remote_id,
+                    input_price_per_1m=payload.input_price_per_1m,
+                    output_price_per_1m=payload.output_price_per_1m,
+                    fallback_models=fallbacks,
                 )
                 db.add(item)
                 db.add(audit_event(admin.username, "ai.model.create", item.name))
@@ -424,6 +561,28 @@ def find_model(db: Session, identity: UUID) -> AiModel:
     if item is None:
         raise ApiProblem(404, "model_missing", "The model route does not exist.")
     return item
+
+
+@admin_router.put(
+    "/models/{identity}",
+    operation_id="updateAiModel",
+    dependencies=WRITE,
+)
+def update_model(
+    identity: UUID, payload: ModelUpdate, request: Request, admin: Admin
+) -> ModelView:
+    with (
+        request.app.state.ai_registry_lock,
+        Session(request.app.state.engine, expire_on_commit=False) as db,
+    ):
+        item = find_model(db, identity)
+        fallbacks = validate_model_fallbacks(payload.fallback_models, item.name)
+        item.input_price_per_1m = payload.input_price_per_1m
+        item.output_price_per_1m = payload.output_price_per_1m
+        item.fallback_models = fallbacks
+        db.add(audit_event(admin.username, "ai.model.update", item.name))
+        commit(db)
+        return ModelView.model_validate(item)
 
 
 @admin_router.delete(
@@ -488,11 +647,61 @@ def test_model(identity: UUID, request: Request, _admin: Admin) -> TestResult:
     )
 
 
+def _key_usage_totals(
+    db: Session, since: int, key_id: str | None = None
+) -> dict[str, tuple[int, float]]:
+    stmt = (
+        select(
+            AiUsage.key_id,
+            func.sum(
+                func.coalesce(AiUsage.input_tokens, 0)
+                + func.coalesce(AiUsage.output_tokens, 0)
+            ),
+            func.sum(func.coalesce(AiUsage.estimated_cost_usd, 0.0)),
+        )
+        .where(AiUsage.at >= since)
+        .group_by(AiUsage.key_id)
+    )
+    if key_id is not None:
+        stmt = stmt.where(AiUsage.key_id == key_id)
+    return {
+        kid: (int(tok or 0), round(float(cost or 0.0), 6))
+        for kid, tok, cost in db.execute(stmt)
+    }
+
+
+def _build_key_view(
+    item: AiClientKey,
+    daily: dict[str, tuple[int, float]],
+    monthly: dict[str, tuple[int, float]],
+) -> KeyView:
+    d_tok, d_cost = daily.get(item.id, (0, 0.0))
+    m_tok, m_cost = monthly.get(item.id, (0, 0.0))
+    return KeyView(
+        id=item.id,
+        name=item.name,
+        created_at=item.created_at,
+        revoked_at=item.revoked_at,
+        daily_token_limit=item.daily_token_limit,
+        monthly_token_limit=item.monthly_token_limit,
+        daily_budget_usd=item.daily_budget_usd,
+        monthly_budget_usd=item.monthly_budget_usd,
+        daily_tokens_used=d_tok,
+        monthly_tokens_used=m_tok,
+        daily_cost_usd=d_cost,
+        monthly_cost_usd=m_cost,
+    )
+
+
 @admin_router.get("/keys", operation_id="listAiClientKeys")
 def keys(request: Request, _admin: Admin) -> list[KeyView]:
+    now = int(time())
+    day_start, month_start = utc_window_starts(now)
     with Session(request.app.state.engine) as db:
+        daily = _key_usage_totals(db, day_start)
+        monthly = _key_usage_totals(db, month_start)
         return [
-            KeyView.model_validate(item)
+            _build_key_view(item, daily, monthly)
             for item in db.scalars(
                 select(AiClientKey).order_by(AiClientKey.created_at.desc())
             )
@@ -510,11 +719,42 @@ def issue_key(payload: NewKey, request: Request, admin: Admin) -> IssuedKey:
             name=payload.name,
             token_hash=token_digest(secret),
             created_at=int(time()),
+            daily_token_limit=payload.daily_token_limit,
+            monthly_token_limit=payload.monthly_token_limit,
+            daily_budget_usd=payload.daily_budget_usd,
+            monthly_budget_usd=payload.monthly_budget_usd,
         )
         db.add(item)
         db.add(audit_event(admin.username, "ai.key.create", item.name))
         commit(db)
-        return IssuedKey(**KeyView.model_validate(item).model_dump(), key=secret)
+        return IssuedKey(**_build_key_view(item, {}, {}).model_dump(), key=secret)
+
+
+@admin_router.put(
+    "/keys/{identity}",
+    operation_id="updateAiClientKey",
+    dependencies=WRITE,
+)
+def update_key(
+    identity: UUID, payload: KeyUpdate, request: Request, admin: Admin
+) -> KeyView:
+    now = int(time())
+    day_start, month_start = utc_window_starts(now)
+    with Session(request.app.state.engine, expire_on_commit=False) as db:
+        item = db.get(AiClientKey, str(identity))
+        if item is None:
+            raise ApiProblem(404, "key_missing", "The application key does not exist.")
+        if payload.name is not None:
+            item.name = payload.name
+        item.daily_token_limit = payload.daily_token_limit
+        item.monthly_token_limit = payload.monthly_token_limit
+        item.daily_budget_usd = payload.daily_budget_usd
+        item.monthly_budget_usd = payload.monthly_budget_usd
+        db.add(audit_event(admin.username, "ai.key.update", item.name))
+        commit(db)
+        daily = _key_usage_totals(db, day_start, item.id)
+        monthly = _key_usage_totals(db, month_start, item.id)
+        return _build_key_view(item, daily, monthly)
 
 
 @admin_router.delete(
@@ -547,8 +787,10 @@ def usage(request: Request, _admin: Admin) -> list[UsageGroup]:
                 func.count(AiUsage.id).filter(
                     AiUsage.outcome.in_(("failed", "aborted"))
                 ),
+                func.count(AiUsage.id).filter(AiUsage.fallback_used.is_(True)),
                 func.sum(AiUsage.input_tokens),
                 func.sum(AiUsage.output_tokens),
+                func.sum(func.coalesce(AiUsage.estimated_cost_usd, 0.0)),
                 func.avg(AiUsage.duration_ms),
                 func.avg(AiUsage.first_token_ms),
             )
@@ -563,13 +805,146 @@ def usage(request: Request, _admin: Admin) -> list[UsageGroup]:
                 model=model,
                 requests=requests,
                 failures=failures,
+                fallback_count=fallback_count or 0,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
+                estimated_cost_usd=round(float(cost or 0.0), 6),
                 mean_duration_ms=duration,
                 mean_first_token_ms=first,
             )
-            for identity, client, model, requests, failures, input_tokens, output_tokens, duration, first in rows
+            for identity, client, model, requests, failures, fallback_count, input_tokens, output_tokens, cost, duration, first in rows
         ]
+
+
+@admin_router.get("/usage/trends", operation_id="getAiUsageTrends")
+def usage_trends(
+    request: Request,
+    _admin: Admin,
+    window: Literal["24h", "7d", "30d"] = Query(default="7d"),
+) -> UsageTrendsView:
+    now = int(time())
+    if window == "24h":
+        step = 3600
+        count = 24
+        anchor = now - (now % 3600)
+        start = anchor - (count - 1) * step
+    elif window == "7d":
+        step = 86400
+        count = 7
+        anchor = now - (now % 86400)
+        start = anchor - (count - 1) * step
+    else:
+        step = 86400
+        count = 30
+        anchor = now - (now % 86400)
+        start = anchor - (count - 1) * step
+
+    bucket_map: dict[int, dict[str, int | float]] = {}
+    for index in range(count):
+        ts = start + index * step
+        bucket_map[ts] = {
+            "requests": 0,
+            "failures": 0,
+            "fallbacks": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cost": 0.0,
+        }
+
+    model_map: dict[str, dict[str, int | float]] = {}
+    total_requests = 0
+    total_failures = 0
+    total_fallbacks = 0
+    total_input = 0
+    total_output = 0
+    total_cost = 0.0
+
+    with Session(request.app.state.engine) as db:
+        rows = db.scalars(select(AiUsage).where(AiUsage.at >= start)).all()
+
+    for row in rows:
+        b_ts = start + ((row.at - start) // step) * step
+        if b_ts < start:
+            continue
+        if b_ts > anchor:
+            b_ts = anchor
+        bucket = bucket_map.get(b_ts)
+        if bucket is None:
+            continue
+        is_fail = 1 if row.outcome in ("failed", "aborted") else 0
+        is_fb = 1 if row.fallback_used else 0
+        in_tok = int(row.input_tokens or 0)
+        out_tok = int(row.output_tokens or 0)
+        cost = float(row.estimated_cost_usd or 0.0)
+
+        bucket["requests"] = int(bucket["requests"]) + 1
+        bucket["failures"] = int(bucket["failures"]) + is_fail
+        bucket["fallbacks"] = int(bucket["fallbacks"]) + is_fb
+        bucket["input_tokens"] = int(bucket["input_tokens"]) + in_tok
+        bucket["output_tokens"] = int(bucket["output_tokens"]) + out_tok
+        bucket["cost"] = float(bucket["cost"]) + cost
+
+        model_key = row.served_model or row.model
+        m_entry = model_map.setdefault(
+            model_key, {"requests": 0, "fallbacks": 0, "tokens": 0, "cost": 0.0}
+        )
+        m_entry["requests"] = int(m_entry["requests"]) + 1
+        m_entry["fallbacks"] = int(m_entry["fallbacks"]) + is_fb
+        m_entry["tokens"] = int(m_entry["tokens"]) + in_tok + out_tok
+        m_entry["cost"] = float(m_entry["cost"]) + cost
+
+        total_requests += 1
+        total_failures += is_fail
+        total_fallbacks += is_fb
+        total_input += in_tok
+        total_output += out_tok
+        total_cost += cost
+
+    buckets = [
+        UsageTrendBucket(
+            bucket_start=ts,
+            label=(
+                datetime.fromtimestamp(ts, tz=UTC).strftime("%H:00")
+                if window == "24h"
+                else datetime.fromtimestamp(ts, tz=UTC).strftime("%m-%d")
+            ),
+            requests=int(data["requests"]),
+            failures=int(data["failures"]),
+            fallbacks=int(data["fallbacks"]),
+            input_tokens=int(data["input_tokens"]),
+            output_tokens=int(data["output_tokens"]),
+            estimated_cost_usd=round(float(data["cost"]), 6),
+        )
+        for ts, data in sorted(bucket_map.items())
+    ]
+    by_model = [
+        ModelCostSummary(
+            model=name,
+            requests=int(data["requests"]),
+            fallbacks=int(data["fallbacks"]),
+            tokens=int(data["tokens"]),
+            estimated_cost_usd=round(float(data["cost"]), 6),
+        )
+        for name, data in sorted(
+            model_map.items(),
+            key=lambda item: (
+                -float(item[1]["cost"]),
+                -int(item[1]["tokens"]),
+                item[0],
+            ),
+        )
+    ]
+    return UsageTrendsView(
+        window=window,
+        total_requests=total_requests,
+        total_failures=total_failures,
+        total_fallbacks=total_fallbacks,
+        total_input_tokens=total_input,
+        total_output_tokens=total_output,
+        total_cost_usd=round(total_cost, 6),
+        buckets=buckets,
+        by_model=by_model,
+    )
 
 
 def client_key(
@@ -635,19 +1010,25 @@ async def completion_request(request: Request) -> dict:
     return allowed
 
 
-def begin_usage(request: Request, key: str, alias: str) -> int:
+def begin_usage(
+    request: Request, key: str, alias: str
+) -> tuple[int, list[str], dict[str, tuple[float | None, float | None]]]:
     with (
         request.app.state.ai_usage_lock,
         Session(request.app.state.engine, expire_on_commit=False) as db,
     ):
         route = db.execute(
-            select(AiProvider.api_base).join(AiModel).where(AiModel.name == alias)
+            select(AiModel, AiProvider.api_base)
+            .join(AiProvider, AiModel.provider_id == AiProvider.id)
+            .where(AiModel.name == alias)
         ).first()
         if route is None:
             raise ApiProblem(
                 404, "model_missing", "The model alias is not registered in Nexus."
             )
-        if route[0] and route[0] not in request.app.state.settings.ai_targets:
+        primary_model, primary_base = route
+        ai_targets = request.app.state.settings.ai_targets
+        if primary_base and primary_base not in ai_targets:
             raise ApiProblem(
                 403,
                 "ai_target_not_allowed",
@@ -665,10 +1046,92 @@ def begin_usage(request: Request, key: str, alias: str) -> int:
                 "gateway_rate_limit",
                 "This application has reached its request limit.",
             )
-        row = AiUsage(key_id=key, model=alias, at=now, outcome="pending")
+
+        key_row = db.get(AiClientKey, key)
+        if key_row is not None and any(
+            limit is not None
+            for limit in (
+                key_row.daily_token_limit,
+                key_row.monthly_token_limit,
+                key_row.daily_budget_usd,
+                key_row.monthly_budget_usd,
+            )
+        ):
+            day_start, month_start = utc_window_starts(now)
+            d_tok, d_cost = _key_usage_totals(db, day_start, key).get(key, (0, 0.0))
+            m_tok, m_cost = _key_usage_totals(db, month_start, key).get(key, (0, 0.0))
+            if (
+                key_row.daily_token_limit is not None
+                and d_tok >= key_row.daily_token_limit
+            ):
+                raise ApiProblem(
+                    429,
+                    "ai_quota_exceeded",
+                    "This application key has reached its daily token quota.",
+                )
+            if (
+                key_row.monthly_token_limit is not None
+                and m_tok >= key_row.monthly_token_limit
+            ):
+                raise ApiProblem(
+                    429,
+                    "ai_quota_exceeded",
+                    "This application key has reached its monthly token quota.",
+                )
+            if (
+                key_row.daily_budget_usd is not None
+                and d_cost >= key_row.daily_budget_usd
+            ):
+                raise ApiProblem(
+                    402,
+                    "ai_budget_exceeded",
+                    "This application key has reached its daily USD budget.",
+                )
+            if (
+                key_row.monthly_budget_usd is not None
+                and m_cost >= key_row.monthly_budget_usd
+            ):
+                raise ApiProblem(
+                    402,
+                    "ai_budget_exceeded",
+                    "This application key has reached its monthly USD budget.",
+                )
+
+        candidates = [alias]
+        pricing: dict[str, tuple[float | None, float | None]] = {
+            alias: (primary_model.input_price_per_1m, primary_model.output_price_per_1m)
+        }
+        raw_fallbacks = primary_model.fallback_models or []
+        if raw_fallbacks:
+            fb_rows = db.execute(
+                select(AiModel, AiProvider.api_base)
+                .join(AiProvider, AiModel.provider_id == AiProvider.id)
+                .where(AiModel.name.in_(raw_fallbacks))
+            ).all()
+            fb_lookup = {m.name: (m, base) for m, base in fb_rows}
+            for fb_name in raw_fallbacks:
+                if fb_name in pricing or fb_name not in fb_lookup:
+                    continue
+                fb_model, fb_base = fb_lookup[fb_name]
+                if fb_base and fb_base not in ai_targets:
+                    continue
+                candidates.append(fb_name)
+                pricing[fb_name] = (
+                    fb_model.input_price_per_1m,
+                    fb_model.output_price_per_1m,
+                )
+
+        row = AiUsage(
+            key_id=key,
+            model=alias,
+            served_model=alias,
+            fallback_used=False,
+            at=now,
+            outcome="pending",
+        )
         db.add(row)
         db.commit()
-        return row.id
+        return row.id, candidates, pricing
 
 
 def finish_usage(
@@ -678,21 +1141,39 @@ def finish_usage(
     elapsed: int,
     counts: tuple[int | None, int | None],
     first: int | None = None,
+    served_model: str | None = None,
+    fallback_used: bool = False,
+    pricing: tuple[float | None, float | None] | None = None,
 ) -> None:
     try:
         with Session(engine) as db:
             row = db.get(AiUsage, row_id)
+            if row is None:
+                return
             row.duration_ms = elapsed
             row.first_token_ms = first
             row.outcome = outcome
             row.input_tokens, row.output_tokens = counts
+            if served_model is not None:
+                row.served_model = served_model
+            row.fallback_used = fallback_used
+            if pricing is not None:
+                row.estimated_cost_usd = estimate_cost_usd(
+                    counts[0], counts[1], pricing[0], pricing[1]
+                )
             db.commit()
     except SQLAlchemyError:
         logger.warning("An AI usage row could not be finalized.")
 
 
 async def stream_completion(
-    response, engine, row_id: int, started: float
+    response,
+    engine,
+    row_id: int,
+    started: float,
+    served_model: str,
+    fallback_used: bool,
+    pricing: tuple[float | None, float | None] | None,
 ) -> AsyncIterator[bytes]:
     counts = (None, None)
     first = None
@@ -734,6 +1215,9 @@ async def stream_completion(
                     round((monotonic() - started) * 1000),
                     counts,
                     first,
+                    served_model,
+                    fallback_used,
+                    pricing,
                 )
 
 
@@ -741,48 +1225,127 @@ async def stream_completion(
 async def chat(request: Request, identity: ClientIdentity):
     payload = await completion_request(request)
     engine = request.app.state.engine
-    row_id = await run_in_threadpool(begin_usage, request, identity, payload["model"])
+    primary_alias = payload["model"]
+    row_id, candidates, pricing_map = await run_in_threadpool(
+        begin_usage, request, identity, primary_alias
+    )
     started = monotonic()
-    try:
-        response = await request.app.state.litellm.completion(payload)
-        if not response.is_success:
-            await response.aclose()
-            raise ApiProblem(
-                502,
-                "completion_rejected",
-                f"LiteLLM rejected the completion (HTTP {response.status_code}).",
+    last_error: ApiProblem | None = None
+
+    for index, candidate in enumerate(candidates):
+        fallback_used = index > 0
+        attempt_payload = (
+            payload if candidate == primary_alias else {**payload, "model": candidate}
+        )
+        response = None
+        try:
+            response = await request.app.state.litellm.completion(attempt_payload)
+            if not response.is_success:
+                status_code = response.status_code
+                await response.aclose()
+                last_error = ApiProblem(
+                    502,
+                    "completion_rejected",
+                    f"LiteLLM rejected the completion (HTTP {status_code}).",
+                )
+                if index + 1 < len(candidates):
+                    logger.warning(
+                        "Gateway model %s failed (HTTP %s); trying fallback %s.",
+                        candidate,
+                        status_code,
+                        candidates[index + 1],
+                    )
+                continue
+
+            if payload["stream"]:
+                headers = {
+                    "Cache-Control": "no-store",
+                    "X-Accel-Buffering": "no",
+                    "X-Nexus-Served-Model": candidate,
+                }
+                if fallback_used:
+                    headers["X-Nexus-Fallback-Used"] = "1"
+                return StreamingResponse(
+                    stream_completion(
+                        response,
+                        engine,
+                        row_id,
+                        started,
+                        candidate,
+                        fallback_used,
+                        pricing_map.get(candidate),
+                    ),
+                    media_type="text/event-stream",
+                    headers=headers,
+                )
+
+            result = response.json()
+            if not isinstance(result, dict) or "error" in result:
+                last_error = ApiProblem(
+                    502, "litellm_response", "LiteLLM returned an unexpected response."
+                )
+                if index + 1 < len(candidates):
+                    logger.warning(
+                        "Gateway model %s returned invalid payload; trying fallback %s.",
+                        candidate,
+                        candidates[index + 1],
+                    )
+                continue
+
+            await run_in_threadpool(
+                finish_usage,
+                engine,
+                row_id,
+                "success",
+                round((monotonic() - started) * 1000),
+                tokens(result.get("usage")),
+                None,
+                candidate,
+                fallback_used,
+                pricing_map.get(candidate),
             )
-        if payload["stream"]:
-            return StreamingResponse(
-                stream_completion(response, engine, row_id, started),
-                media_type="text/event-stream",
-                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-            )
-        result = response.json()
-        if not isinstance(result, dict) or "error" in result:
-            raise ApiProblem(
+            headers = {"X-Nexus-Served-Model": candidate}
+            if fallback_used:
+                headers["X-Nexus-Fallback-Used"] = "1"
+            return JSONResponse(content=result, headers=headers)
+
+        except ApiProblem as error:
+            if response is not None:
+                await response.aclose()
+            last_error = error
+            if index + 1 < len(candidates):
+                logger.warning(
+                    "Gateway model %s errored (%s); trying fallback %s.",
+                    candidate,
+                    error.code,
+                    candidates[index + 1],
+                )
+        except ValueError as error:
+            if response is not None:
+                await response.aclose()
+            last_error = ApiProblem(
                 502, "litellm_response", "LiteLLM returned an unexpected response."
             )
-    except (ApiProblem, ValueError) as error:
-        await run_in_threadpool(
-            finish_usage,
-            engine,
-            row_id,
-            "failed",
-            round((monotonic() - started) * 1000),
-            (None, None),
-        )
-        if isinstance(error, ApiProblem):
-            raise
-        raise ApiProblem(
-            502, "litellm_response", "LiteLLM returned an unexpected response."
-        ) from error
+            if index + 1 < len(candidates):
+                logger.warning(
+                    "Gateway model %s returned non-JSON (%s); trying fallback %s.",
+                    candidate,
+                    type(error).__name__,
+                    candidates[index + 1],
+                )
+
     await run_in_threadpool(
         finish_usage,
         engine,
         row_id,
-        "success",
+        "failed",
         round((monotonic() - started) * 1000),
-        tokens(result.get("usage")),
+        (None, None),
+        None,
+        primary_alias,
+        len(candidates) > 1,
+        None,
     )
-    return result
+    raise last_error or ApiProblem(
+        502, "litellm_response", "LiteLLM returned an unexpected response."
+    )

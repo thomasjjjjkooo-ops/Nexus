@@ -705,7 +705,8 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put?: never;
+    /** Update Model */
+    put: operations["updateAiModel"];
     post?: never;
     /** Remove Model */
     delete: operations["deleteAiModel"];
@@ -757,7 +758,8 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put?: never;
+    /** Update Key */
+    put: operations["updateAiClientKey"];
     post?: never;
     /** Revoke Key */
     delete: operations["revokeAiClientKey"];
@@ -775,6 +777,23 @@ export interface paths {
     };
     /** Usage */
     get: operations["listAiUsage"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/usage/trends": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Usage Trends */
+    get: operations["getAiUsageTrends"];
     put?: never;
     post?: never;
     delete?: never;
@@ -2557,6 +2576,34 @@ export interface components {
       created_at: number;
       /** Revoked At */
       revoked_at: number | null;
+      /** Daily Token Limit */
+      daily_token_limit?: number | null;
+      /** Monthly Token Limit */
+      monthly_token_limit?: number | null;
+      /** Daily Budget Usd */
+      daily_budget_usd?: number | null;
+      /** Monthly Budget Usd */
+      monthly_budget_usd?: number | null;
+      /**
+       * Daily Tokens Used
+       * @default 0
+       */
+      daily_tokens_used: number;
+      /**
+       * Monthly Tokens Used
+       * @default 0
+       */
+      monthly_tokens_used: number;
+      /**
+       * Daily Cost Usd
+       * @default 0
+       */
+      daily_cost_usd: number;
+      /**
+       * Monthly Cost Usd
+       * @default 0
+       */
+      monthly_cost_usd: number;
       /** Key */
       key: string;
     };
@@ -2723,6 +2770,19 @@ export interface components {
       /** Updated At */
       updated_at: number;
     };
+    /** KeyUpdate */
+    KeyUpdate: {
+      /** Name */
+      name?: string | null;
+      /** Daily Token Limit */
+      daily_token_limit?: number | null;
+      /** Monthly Token Limit */
+      monthly_token_limit?: number | null;
+      /** Daily Budget Usd */
+      daily_budget_usd?: number | null;
+      /** Monthly Budget Usd */
+      monthly_budget_usd?: number | null;
+    };
     /** KeyView */
     KeyView: {
       /**
@@ -2736,6 +2796,34 @@ export interface components {
       created_at: number;
       /** Revoked At */
       revoked_at: number | null;
+      /** Daily Token Limit */
+      daily_token_limit?: number | null;
+      /** Monthly Token Limit */
+      monthly_token_limit?: number | null;
+      /** Daily Budget Usd */
+      daily_budget_usd?: number | null;
+      /** Monthly Budget Usd */
+      monthly_budget_usd?: number | null;
+      /**
+       * Daily Tokens Used
+       * @default 0
+       */
+      daily_tokens_used: number;
+      /**
+       * Monthly Tokens Used
+       * @default 0
+       */
+      monthly_tokens_used: number;
+      /**
+       * Daily Cost Usd
+       * @default 0
+       */
+      daily_cost_usd: number;
+      /**
+       * Monthly Cost Usd
+       * @default 0
+       */
+      monthly_cost_usd: number;
     };
     /** LmStudioChatInput */
     LmStudioChatInput: {
@@ -3095,6 +3183,19 @@ export interface components {
        */
       idle_seconds: number;
     };
+    /** ModelCostSummary */
+    ModelCostSummary: {
+      /** Model */
+      model: string;
+      /** Requests */
+      requests: number;
+      /** Fallbacks */
+      fallbacks: number;
+      /** Tokens */
+      tokens: number;
+      /** Estimated Cost Usd */
+      estimated_cost_usd: number;
+    };
     /** ModelInput */
     ModelInput: {
       /** Name */
@@ -3106,6 +3207,21 @@ export interface components {
       provider_id: string;
       /** Upstream Name */
       upstream_name: string;
+      /** Input Price Per 1M */
+      input_price_per_1m?: number | null;
+      /** Output Price Per 1M */
+      output_price_per_1m?: number | null;
+      /** Fallback Models */
+      fallback_models?: string[];
+    };
+    /** ModelUpdate */
+    ModelUpdate: {
+      /** Input Price Per 1M */
+      input_price_per_1m?: number | null;
+      /** Output Price Per 1M */
+      output_price_per_1m?: number | null;
+      /** Fallback Models */
+      fallback_models?: string[];
     };
     /** ModelView */
     ModelView: {
@@ -3118,6 +3234,12 @@ export interface components {
       provider_id: string;
       /** Upstream Name */
       upstream_name: string;
+      /** Input Price Per 1M */
+      input_price_per_1m?: number | null;
+      /** Output Price Per 1M */
+      output_price_per_1m?: number | null;
+      /** Fallback Models */
+      fallback_models?: string[];
       /**
        * Id
        * Format: uuid
@@ -3244,6 +3366,14 @@ export interface components {
     NewKey: {
       /** Name */
       name: string;
+      /** Daily Token Limit */
+      daily_token_limit?: number | null;
+      /** Monthly Token Limit */
+      monthly_token_limit?: number | null;
+      /** Daily Budget Usd */
+      daily_budget_usd?: number | null;
+      /** Monthly Budget Usd */
+      monthly_budget_usd?: number | null;
     };
     /** NodeContainer */
     NodeContainer: {
@@ -4084,14 +4214,67 @@ export interface components {
       requests: number;
       /** Failures */
       failures: number;
+      /**
+       * Fallback Count
+       * @default 0
+       */
+      fallback_count: number;
       /** Input Tokens */
       input_tokens: number | null;
       /** Output Tokens */
       output_tokens: number | null;
+      /**
+       * Estimated Cost Usd
+       * @default 0
+       */
+      estimated_cost_usd: number;
       /** Mean Duration Ms */
       mean_duration_ms: number | null;
       /** Mean First Token Ms */
       mean_first_token_ms: number | null;
+    };
+    /** UsageTrendBucket */
+    UsageTrendBucket: {
+      /** Bucket Start */
+      bucket_start: number;
+      /** Label */
+      label: string;
+      /** Requests */
+      requests: number;
+      /** Failures */
+      failures: number;
+      /** Fallbacks */
+      fallbacks: number;
+      /** Input Tokens */
+      input_tokens: number;
+      /** Output Tokens */
+      output_tokens: number;
+      /** Estimated Cost Usd */
+      estimated_cost_usd: number;
+    };
+    /** UsageTrendsView */
+    UsageTrendsView: {
+      /**
+       * Window
+       * @enum {string}
+       */
+      window: "24h" | "7d" | "30d";
+      /** Total Requests */
+      total_requests: number;
+      /** Total Failures */
+      total_failures: number;
+      /** Total Fallbacks */
+      total_fallbacks: number;
+      /** Total Input Tokens */
+      total_input_tokens: number;
+      /** Total Output Tokens */
+      total_output_tokens: number;
+      /** Total Cost Usd */
+      total_cost_usd: number;
+      /** Buckets */
+      buckets: components["schemas"]["UsageTrendBucket"][];
+      /** By Model */
+      by_model: components["schemas"]["ModelCostSummary"][];
     };
     /** ValidationError */
     ValidationError: {
@@ -7980,6 +8163,70 @@ export interface operations {
       };
     };
   };
+  updateAiModel: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ModelUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   deleteAiModel: {
     parameters: {
       query?: never;
@@ -8207,6 +8454,70 @@ export interface operations {
       };
     };
   };
+  updateAiClientKey: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KeyUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KeyView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   revokeAiClientKey: {
     parameters: {
       query?: never;
@@ -8299,6 +8610,64 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getAiUsageTrends: {
+    parameters: {
+      query?: {
+        window?: "24h" | "7d" | "30d";
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UsageTrendsView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
       /** @description Rate limited */

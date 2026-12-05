@@ -168,3 +168,11 @@
 - 后端：Ruff lint 与格式检查通过，76 项 `pytest`（含新增 `tests/unit/test_ollama.py`、`tests/integration/test_ollama_api.py` 与 Alembic `0015` 空库/已有库升降级回归）全部通过，覆盖官方 Ollama REST API 探测/加载/卸载/拉取/删除、`NEXUS_AI_TARGETS` 白名单拦截、加密 Bearer 令牌主密钥轮换、备份恢复拉取任务隔离、一键同步至 LiteLLM 模型网关以及 GPU 调度器 `kind: "ollama"` 执行器接入。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 13 项 Playwright E2E（含新增 `tests/e2e/ollama.spec.ts`）全部通过。
 - 尚待验证：本机未运行真实 Ollama 服务实例，上述验证基于对照 Ollama 官方 REST API 实现的本地 HTTP 替身完成；接入真实 Ollama 实例后可按需实测大型 GGUF 拉取耗时与多卡显存卸载行为。
+
+### AI 网关配额、费用统计与模型回退验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查通过，77 项 `pytest`（含新增 `tests/integration/test_ai_quotas_fallback.py` 与 Alembic `0016` 空库/已有库升降级回归）全部通过，覆盖模型单价与回退链路更新、自引用拒绝、普通与 SSE 流式请求失败自动回退及响应头标记、日/月 Token 配额 `429 ai_quota_exceeded`、日/月预算 `402 ai_budget_exceeded` 拦截以及 `24h`/`7d`/`30d` 费用与用量聚合趋势。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 14 项 Playwright E2E（含新增 `tests/e2e/ai_quotas.spec.ts`）全部通过。
+- 尚待验证：在生产 LiteLLM 多上游实例并发高流量下观察长时间窗口（30 天）聚合查询延迟与真实上游流式中断场景。

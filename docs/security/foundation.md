@@ -38,7 +38,7 @@ Docker Socket 是高权限入口，显式启用的 Compose 叠加文件会把本
 
 - 管理员配置 LiteLLM、LM Studio、Ollama 与 ComfyUI。自定义供应商、LM Studio、Ollama 与 ComfyUI 的基础地址必须匹配部署者的完整地址允许列表（`NEXUS_AI_TARGETS`）。LiteLLM 管理接口仅通过内部 Docker 网络访问。
 - LM Studio 与 Ollama 的可选 API / Bearer 令牌加密保存在 SQLite 并参与主密钥轮换；原生推理与测速工作台的审计事件仅记录操作者与模型标识，不落盘提示词或模型输出；备份恢复时自动将进行中的 LM Studio 下载任务与 Ollama 模型拉取任务标记为失败。
-- 应用凭据与管理会话相互独立。网关只接受单独签发的 Bearer 应用密钥，每个密钥每分钟最多发起 60 个模型请求。令牌用量记录只包含应用、模型、时间和计数。供应商密钥加密保存在 SQLite，应用密钥只保存摘要。
+- 应用凭据与管理会话相互独立。网关只接受单独签发的 Bearer 应用密钥，每个密钥每分钟最多发起 60 个模型请求，并支持按密钥设置日/月 Token 配额与 USD 费用预算熔断（超限返回 `429 ai_quota_exceeded` 或 `402 ai_budget_exceeded`）。模型回退链路仅允许路由到已注册且符合 `NEXUS_AI_TARGETS` 白名单的备选模型，禁止自引用。令牌用量与费用记录只包含应用、模型、时间、计数与估算费用，不记录提示词与回复。供应商密钥加密保存在 SQLite，应用密钥只保存摘要。
 - ComfyUI 实时事件使用管理员会话和短期票据。票据通过 WebSocket 首条消息传输。结果读取只接受该任务历史列出的图像路径与受支持的图片类型。
 
 ## 网络管理边界

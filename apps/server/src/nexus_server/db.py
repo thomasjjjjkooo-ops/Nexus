@@ -159,6 +159,9 @@ class AiModel(Base):
     provider_id: Mapped[str] = mapped_column(ForeignKey(AiProvider.id), index=True)
     upstream_name: Mapped[str] = mapped_column(String(160))
     remote_id: Mapped[str] = mapped_column(String(160))
+    input_price_per_1m: Mapped[float | None] = mapped_column(Float)
+    output_price_per_1m: Mapped[float | None] = mapped_column(Float)
+    fallback_models: Mapped[list[str]] = mapped_column(JSON, default=list)
 
 
 class AiClientKey(Base):
@@ -169,6 +172,10 @@ class AiClientKey(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[int] = mapped_column(BigInteger)
     revoked_at: Mapped[int | None] = mapped_column(BigInteger)
+    daily_token_limit: Mapped[int | None] = mapped_column(BigInteger)
+    monthly_token_limit: Mapped[int | None] = mapped_column(BigInteger)
+    daily_budget_usd: Mapped[float | None] = mapped_column(Float)
+    monthly_budget_usd: Mapped[float | None] = mapped_column(Float)
 
 
 class AiUsage(Base):
@@ -177,9 +184,12 @@ class AiUsage(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     key_id: Mapped[str] = mapped_column(ForeignKey(AiClientKey.id), index=True)
     model: Mapped[str] = mapped_column(String(100))
+    served_model: Mapped[str | None] = mapped_column(String(100))
+    fallback_used: Mapped[bool] = mapped_column(Boolean, default=False)
     at: Mapped[int] = mapped_column(BigInteger, index=True)
     input_tokens: Mapped[int | None] = mapped_column(BigInteger)
     output_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float)
     duration_ms: Mapped[int | None] = mapped_column(BigInteger)
     first_token_ms: Mapped[int | None] = mapped_column(BigInteger)
     outcome: Mapped[str] = mapped_column(String(16))

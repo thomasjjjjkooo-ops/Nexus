@@ -2,6 +2,10 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **AI 网关配额、费用统计与模型回退（Fallback）**：
+  - 通过 Alembic `0016` 可逆迁移扩展 `ai_models`（每百万输入/输出 Token 单价与回退模型别名列表）、`ai_client_keys`（日/月 Token 配额与日/月 USD 费用预算上限）以及 `ai_usage`（实际服务模型 `served_model`、回退标记 `fallback_used` 与估算费用 `estimated_cost_usd`）。
+  - `/llm/v1/chat/completions` 新增日/月配额与预算前置拦截（超限返回 `429 ai_quota_exceeded` 或 `402 ai_budget_exceeded`）以及主模型失败时的自动回退链路（同时覆盖普通与 SSE 流式响应，响应头返回 `X-Nexus-Served-Model` / `X-Nexus-Fallback-Used`，按实际服务模型单价核算费用）。
+  - 新增 `PUT /api/v1/ai/models/{id}`、`PUT /api/v1/ai/keys/{id}` 与 `GET /api/v1/ai/usage/trends?window=24h|7d|30d` 接口；升级 `/ai-gateway` 前端界面，支持模型单价与回退链路配置、应用密钥配额进度条及费用/用量 SVG 趋势图。
 - 新增 **Ollama 原生管理适配器与 GPU 计算执行器（`/ollama`）**：
   - 通过 Alembic `0015` 可逆迁移新增 `ollama_instances`（含加密可选 Bearer 令牌与默认 `keep_alive`）及 `ollama_pulls` 拉取历史表，并接入 `/api/v1/health` 就绪检查、主密钥轮换（`rotate_secrets`）与加密备份恢复隔离（`backup`）。
   - 新增 `adapters/ollama.py` 官方 REST API 适配器（`/api/version`、`/api/tags`、`/api/ps`、`/api/generate` `keep_alive` 加载与 `keep_alive=0` 卸载、`/api/pull`、`/api/delete`，严格校验 `NEXUS_AI_TARGETS` 白名单与禁用重定向）与 `OllamaRouter` 异步计算执行器。
