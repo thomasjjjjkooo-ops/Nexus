@@ -2,6 +2,7 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增原生可视化运行状态监控界面（`/status`）：后端通过 Alembic `0010` 迁移新增 `service_heartbeats` 历史心跳与响应耗时表、后台定时巡检工作线程（可配置 `NEXUS_MONITOR_INTERVAL_SECONDS` / `NEXUS_MONITOR_RETENTION_DAYS`）及 `/api/v1/monitors` 状态聚合与手动巡检接口；前端提供类 Uptime Kuma 的全局状态横幅、48 格交互式心跳条、多时间窗口（1h / 24h / 7d / 30d）可用率与 P95 延迟统计、SVG 响应耗时趋势图及异常中断时间线。
 - 新增管理员密码管理器，支持保存、搜索、查看、复制、更新和删除应用登录密码。数据库加密保存密码，查看操作进入审计日志。已在 macOS arm64 的 Docker Desktop 中升级现有数据库，并用 Chromium 验证上述流程。
 - 目录预检查识别 Docker Desktop 为未发布端口的容器返回的 `Ports: null`。
 - 生产冒烟测试从容器读取首个 Agent 的进程号，消除对启动日志时序的依赖。

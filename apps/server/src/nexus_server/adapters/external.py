@@ -1,3 +1,5 @@
+from time import monotonic
+
 from httpx2 import Client, HTTPError
 
 from nexus_server.adapters.base import Health, Runtime, ServiceStatus
@@ -9,14 +11,22 @@ class HttpProbe:
         self.client = client
         self.targets = targets
 
-    def check(self, url: str | None) -> Health:
+    def probe(self, url: str | None) -> tuple[Health, int | None]:
         if url is None or url not in self.targets:
-            return "unknown"
+            return "unknown", None
+        started = monotonic()
         try:
             with self.client.stream("GET", url, follow_redirects=False) as response:
-                return "healthy" if response.is_success else "unhealthy"
+                elapsed_ms = max(0, round((monotonic() - started) * 1000))
+                return (
+                    "healthy" if response.is_success else "unhealthy",
+                    elapsed_ms,
+                )
         except HTTPError:
-            return "unreachable"
+            return "unreachable", None
+
+    def check(self, url: str | None) -> Health:
+        return self.probe(url)[0]
 
 
 class ExternalAdapter:
@@ -24,10 +34,10 @@ class ExternalAdapter:
         self.probe = probe
 
     def status(self, app: Application) -> ServiceStatus:
-        health = self.probe.check(app.health_url)
+        health, latency_ms = self.probe.probe(app.health_url)
         state: Runtime = "unknown"
         if health in ("healthy", "unhealthy"):
             state = "online"
         elif health == "unreachable":
             state = "offline"
-        return ServiceStatus.current(state=state, health=health)
+        return ServiceStatus.current(state=state, health=health, latency_ms=latency_ms)

@@ -25,6 +25,7 @@ class ServiceStatus(BaseModel):
     health: Health = "unknown"
     checked_at: datetime
     capabilities: list[Capability] = []
+    latency_ms: int | None = None
 
     @classmethod
     def current(
@@ -32,12 +33,14 @@ class ServiceStatus(BaseModel):
         state: Runtime = "unknown",
         health: Health = "unknown",
         capabilities: list[Capability] | None = None,
+        latency_ms: int | None = None,
     ) -> "ServiceStatus":
         return cls(
             state=state,
             health=health,
             checked_at=datetime.now(UTC),
             capabilities=capabilities or [],
+            latency_ms=latency_ms,
         )
 
 

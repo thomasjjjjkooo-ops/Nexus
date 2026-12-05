@@ -26,10 +26,12 @@ import { Compute } from "./compute";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
 import { Passwords } from "./passwords";
+import { StatusMonitor } from "./status";
 import { Workflows } from "./workflows";
 
 type View =
   | "overview"
+  | "statusMonitor"
   | "applications"
   | "passwords"
   | "catalog"
@@ -42,6 +44,7 @@ type View =
   | "audit";
 const views: View[] = [
   "overview",
+  "statusMonitor",
   "applications",
   "passwords",
   "catalog",
@@ -55,6 +58,7 @@ const views: View[] = [
 ];
 const viewPaths: Record<View, string> = {
   overview: "/",
+  statusMonitor: "/status",
   applications: "/applications",
   passwords: "/passwords",
   catalog: "/catalog",
@@ -282,6 +286,7 @@ export function Dashboard({
     : views.filter(
         (item) =>
           item === "overview" ||
+          item === "statusMonitor" ||
           item === "applications" ||
           item === "nodes" ||
           (item === "compute" && account.role === "developer"),
@@ -417,6 +422,11 @@ export function Dashboard({
               />
             )}
           </>
+        )}
+        {view === "statusMonitor" && (
+          <StatusMonitor
+            operable={administrator || account.role === "operator"}
+          />
         )}
         {view === "passwords" && <Passwords apps={apps} />}
         {view === "catalog" && (

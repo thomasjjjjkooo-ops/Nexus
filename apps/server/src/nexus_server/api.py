@@ -19,6 +19,7 @@ from nexus_server.db import (
     OidcAccount,
     OidcTransaction,
     RemoteNode,
+    ServiceHeartbeat,
     User,
 )
 from nexus_server.problem import NO_CACHE, ErrorResponse, error_response
@@ -48,6 +49,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
         with request.app.state.engine.connect() as connection:
             connection.execute(select(User.disabled).limit(1)).close()
             connection.execute(select(Application.id).limit(1)).close()
+            connection.execute(select(ServiceHeartbeat.id).limit(1)).close()
             connection.execute(select(ApplicationPassword.id).limit(1)).close()
             connection.execute(select(DeploymentOperation.id).limit(1)).close()
             connection.execute(select(AiModel.id).limit(1)).close()

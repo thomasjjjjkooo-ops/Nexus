@@ -239,7 +239,11 @@ def app_status(app_id: UUID, request: Request, _admin: Observe) -> ServiceStatus
     adapter: ServiceAdapter = (
         request.app.state.docker if app.kind == "docker" else request.app.state.external
     )
-    return adapter.status(app)
+    status = adapter.status(app)
+    monitor_worker = getattr(request.app.state, "monitor_worker", None)
+    if monitor_worker is not None:
+        monitor_worker.record(app.id, status, min_gap_seconds=5)
+    return status
 
 
 @router.get("/{app_id}/logs", operation_id="getAppLogs")

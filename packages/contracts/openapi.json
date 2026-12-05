@@ -1419,6 +1419,317 @@
         }
       }
     },
+    "/api/v1/monitors": {
+      "get": {
+        "summary": "List Monitors",
+        "operationId": "listMonitors",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": ["1h", "24h", "7d", "30d"],
+              "type": "string",
+              "default": "24h",
+              "title": "Window"
+            }
+          },
+          {
+            "name": "bars",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 10,
+              "default": 48,
+              "title": "Bars"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitors/{app_id}": {
+      "get": {
+        "summary": "Monitor Detail",
+        "operationId": "getMonitorDetail",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "App Id"
+            }
+          },
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": ["1h", "24h", "7d", "30d"],
+              "type": "string",
+              "default": "24h",
+              "title": "Window"
+            }
+          },
+          {
+            "name": "bars",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 10,
+              "default": 48,
+              "title": "Bars"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 10,
+              "default": 120,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceMonitorDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitors/check": {
+      "post": {
+        "summary": "Trigger Monitor Check",
+        "operationId": "triggerMonitorCheck",
+        "parameters": [
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MonitorCheckInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorCheckResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Application not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/passwords": {
       "get": {
         "summary": "List Passwords",
@@ -7723,6 +8034,59 @@
         "required": ["status", "database"],
         "title": "HealthResponse"
       },
+      "HeartbeatPoint": {
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["up", "degraded", "down", "unknown"],
+            "title": "Status"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline",
+              "running",
+              "stopped",
+              "paused",
+              "restarting",
+              "missing",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "health": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "unhealthy",
+              "starting",
+              "unreachable",
+              "unknown"
+            ],
+            "title": "Health"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          }
+        },
+        "type": "object",
+        "required": ["checked_at", "status", "state", "health", "latency_ms"],
+        "title": "HeartbeatPoint"
+      },
       "ImageView": {
         "properties": {
           "filename": {
@@ -8604,6 +8968,204 @@
         "type": "object",
         "required": ["name", "provider_id", "upstream_name", "id"],
         "title": "ModelView"
+      },
+      "MonitorCheckInput": {
+        "properties": {
+          "app_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Id"
+          }
+        },
+        "type": "object",
+        "title": "MonitorCheckInput"
+      },
+      "MonitorCheckResult": {
+        "properties": {
+          "checked": {
+            "type": "integer",
+            "title": "Checked"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": ["checked", "checked_at"],
+        "title": "MonitorCheckResult"
+      },
+      "MonitorIncident": {
+        "properties": {
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "title": "Duration Seconds"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["down", "degraded"],
+            "title": "Status"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline",
+              "running",
+              "stopped",
+              "paused",
+              "restarting",
+              "missing",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "health": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "unhealthy",
+              "starting",
+              "unreachable",
+              "unknown"
+            ],
+            "title": "Health"
+          },
+          "ongoing": {
+            "type": "boolean",
+            "title": "Ongoing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "started_at",
+          "ended_at",
+          "duration_seconds",
+          "status",
+          "state",
+          "health",
+          "ongoing"
+        ],
+        "title": "MonitorIncident"
+      },
+      "MonitorOverview": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "title": "Interval Seconds"
+          },
+          "window": {
+            "type": "string",
+            "enum": ["1h", "24h", "7d", "30d"],
+            "title": "Window"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/MonitorSummary"
+          },
+          "monitors": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceMonitor"
+            },
+            "type": "array",
+            "title": "Monitors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "interval_seconds",
+          "window",
+          "summary",
+          "monitors"
+        ],
+        "title": "MonitorOverview"
+      },
+      "MonitorSummary": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "up": {
+            "type": "integer",
+            "title": "Up"
+          },
+          "degraded": {
+            "type": "integer",
+            "title": "Degraded"
+          },
+          "down": {
+            "type": "integer",
+            "title": "Down"
+          },
+          "unknown": {
+            "type": "integer",
+            "title": "Unknown"
+          },
+          "overall_uptime_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Uptime Percent"
+          },
+          "avg_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Latency Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "up",
+          "degraded",
+          "down",
+          "unknown",
+          "overall_uptime_percent",
+          "avg_latency_ms"
+        ],
+        "title": "MonitorSummary"
       },
       "NetworkRate": {
         "properties": {
@@ -9828,6 +10390,224 @@
         "type": "object",
         "title": "RuntimeDefinition"
       },
+      "ServiceMonitor": {
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "App Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["external", "docker"],
+            "title": "Kind"
+          },
+          "ui_url": {
+            "type": "string",
+            "title": "Ui Url"
+          },
+          "web_ui": {
+            "type": "boolean",
+            "title": "Web Ui"
+          },
+          "health_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Url"
+          },
+          "current_status": {
+            "type": "string",
+            "enum": ["up", "degraded", "down", "unknown"],
+            "title": "Current Status"
+          },
+          "current_state": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline",
+              "running",
+              "stopped",
+              "paused",
+              "restarting",
+              "missing",
+              "unknown"
+            ],
+            "title": "Current State"
+          },
+          "current_health": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "unhealthy",
+              "starting",
+              "unreachable",
+              "unknown"
+            ],
+            "title": "Current Health"
+          },
+          "current_latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Latency Ms"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "uptime_24h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uptime 24H"
+          },
+          "uptime_30d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uptime 30D"
+          },
+          "uptime_window": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uptime Window"
+          },
+          "avg_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Latency Ms"
+          },
+          "checks_in_window": {
+            "type": "integer",
+            "title": "Checks In Window"
+          },
+          "heartbeats": {
+            "items": {
+              "$ref": "#/components/schemas/HeartbeatPoint"
+            },
+            "type": "array",
+            "title": "Heartbeats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_id",
+          "name",
+          "kind",
+          "ui_url",
+          "web_ui",
+          "health_url",
+          "current_status",
+          "current_state",
+          "current_health",
+          "current_latency_ms",
+          "last_checked_at",
+          "uptime_24h",
+          "uptime_30d",
+          "uptime_window",
+          "avg_latency_ms",
+          "checks_in_window",
+          "heartbeats"
+        ],
+        "title": "ServiceMonitor"
+      },
+      "ServiceMonitorDetail": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "window": {
+            "type": "string",
+            "enum": ["1h", "24h", "7d", "30d"],
+            "title": "Window"
+          },
+          "monitor": {
+            "$ref": "#/components/schemas/ServiceMonitor"
+          },
+          "p95_latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Latency Ms"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/HeartbeatPoint"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/MonitorIncident"
+            },
+            "type": "array",
+            "title": "Incidents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "window",
+          "monitor",
+          "p95_latency_ms",
+          "series",
+          "incidents"
+        ],
+        "title": "ServiceMonitorDetail"
+      },
       "ServiceStatus": {
         "properties": {
           "state": {
@@ -9870,6 +10650,17 @@
             "type": "array",
             "title": "Capabilities",
             "default": []
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
           }
         },
         "type": "object",

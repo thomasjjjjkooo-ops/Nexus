@@ -228,6 +228,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/monitors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Monitors */
+    get: operations["listMonitors"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/monitors/{app_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Monitor Detail */
+    get: operations["getMonitorDetail"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/monitors/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Trigger Monitor Check */
+    post: operations["triggerMonitorCheck"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/passwords": {
     parameters: {
       query?: never;
@@ -1590,6 +1641,39 @@ export interface components {
        */
       database: "ready";
     };
+    /** HeartbeatPoint */
+    HeartbeatPoint: {
+      /**
+       * Checked At
+       * Format: date-time
+       */
+      checked_at: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "up" | "degraded" | "down" | "unknown";
+      /**
+       * State
+       * @enum {string}
+       */
+      state:
+        | "online"
+        | "offline"
+        | "running"
+        | "stopped"
+        | "paused"
+        | "restarting"
+        | "missing"
+        | "unknown";
+      /**
+       * Health
+       * @enum {string}
+       */
+      health: "healthy" | "unhealthy" | "starting" | "unreachable" | "unknown";
+      /** Latency Ms */
+      latency_ms: number | null;
+    };
     /** ImageView */
     ImageView: {
       /** Filename */
@@ -1951,6 +2035,93 @@ export interface components {
        * Format: uuid
        */
       id: string;
+    };
+    /** MonitorCheckInput */
+    MonitorCheckInput: {
+      /** App Id */
+      app_id?: string | null;
+    };
+    /** MonitorCheckResult */
+    MonitorCheckResult: {
+      /** Checked */
+      checked: number;
+      /**
+       * Checked At
+       * Format: date-time
+       */
+      checked_at: string;
+    };
+    /** MonitorIncident */
+    MonitorIncident: {
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /** Ended At */
+      ended_at: string | null;
+      /** Duration Seconds */
+      duration_seconds: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "down" | "degraded";
+      /**
+       * State
+       * @enum {string}
+       */
+      state:
+        | "online"
+        | "offline"
+        | "running"
+        | "stopped"
+        | "paused"
+        | "restarting"
+        | "missing"
+        | "unknown";
+      /**
+       * Health
+       * @enum {string}
+       */
+      health: "healthy" | "unhealthy" | "starting" | "unreachable" | "unknown";
+      /** Ongoing */
+      ongoing: boolean;
+    };
+    /** MonitorOverview */
+    MonitorOverview: {
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /** Interval Seconds */
+      interval_seconds: number;
+      /**
+       * Window
+       * @enum {string}
+       */
+      window: "1h" | "24h" | "7d" | "30d";
+      summary: components["schemas"]["MonitorSummary"];
+      /** Monitors */
+      monitors: components["schemas"]["ServiceMonitor"][];
+    };
+    /** MonitorSummary */
+    MonitorSummary: {
+      /** Total */
+      total: number;
+      /** Up */
+      up: number;
+      /** Degraded */
+      degraded: number;
+      /** Down */
+      down: number;
+      /** Unknown */
+      unknown: number;
+      /** Overall Uptime Percent */
+      overall_uptime_percent: number | null;
+      /** Avg Latency Ms */
+      avg_latency_ms: number | null;
     };
     /** NetworkRate */
     NetworkRate: {
@@ -2442,6 +2613,87 @@ export interface components {
         [key: string]: string;
       };
     };
+    /** ServiceMonitor */
+    ServiceMonitor: {
+      /**
+       * App Id
+       * Format: uuid
+       */
+      app_id: string;
+      /** Name */
+      name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "external" | "docker";
+      /** Ui Url */
+      ui_url: string;
+      /** Web Ui */
+      web_ui: boolean;
+      /** Health Url */
+      health_url: string | null;
+      /**
+       * Current Status
+       * @enum {string}
+       */
+      current_status: "up" | "degraded" | "down" | "unknown";
+      /**
+       * Current State
+       * @enum {string}
+       */
+      current_state:
+        | "online"
+        | "offline"
+        | "running"
+        | "stopped"
+        | "paused"
+        | "restarting"
+        | "missing"
+        | "unknown";
+      /**
+       * Current Health
+       * @enum {string}
+       */
+      current_health:
+        "healthy" | "unhealthy" | "starting" | "unreachable" | "unknown";
+      /** Current Latency Ms */
+      current_latency_ms: number | null;
+      /** Last Checked At */
+      last_checked_at: string | null;
+      /** Uptime 24H */
+      uptime_24h: number | null;
+      /** Uptime 30D */
+      uptime_30d: number | null;
+      /** Uptime Window */
+      uptime_window: number | null;
+      /** Avg Latency Ms */
+      avg_latency_ms: number | null;
+      /** Checks In Window */
+      checks_in_window: number;
+      /** Heartbeats */
+      heartbeats: components["schemas"]["HeartbeatPoint"][];
+    };
+    /** ServiceMonitorDetail */
+    ServiceMonitorDetail: {
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /**
+       * Window
+       * @enum {string}
+       */
+      window: "1h" | "24h" | "7d" | "30d";
+      monitor: components["schemas"]["ServiceMonitor"];
+      /** P95 Latency Ms */
+      p95_latency_ms: number | null;
+      /** Series */
+      series: components["schemas"]["HeartbeatPoint"][];
+      /** Incidents */
+      incidents: components["schemas"]["MonitorIncident"][];
+    };
     /** ServiceStatus */
     ServiceStatus: {
       /**
@@ -2474,6 +2726,8 @@ export interface components {
        * @default []
        */
       capabilities: ("start" | "stop" | "restart" | "logs")[];
+      /** Latency Ms */
+      latency_ms?: number | null;
     };
     /** StartRun */
     StartRun: {
@@ -3807,6 +4061,216 @@ export interface operations {
       };
       /** @description Docker unavailable */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listMonitors: {
+    parameters: {
+      query?: {
+        window?: "1h" | "24h" | "7d" | "30d";
+        bars?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MonitorOverview"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Application not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getMonitorDetail: {
+    parameters: {
+      query?: {
+        window?: "1h" | "24h" | "7d" | "30d";
+        bars?: number;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        app_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ServiceMonitorDetail"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Application not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  triggerMonitorCheck: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["MonitorCheckInput"] | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MonitorCheckResult"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Application not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
         headers: {
           [name: string]: unknown;
         };

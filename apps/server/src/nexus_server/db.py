@@ -3,6 +3,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     ForeignKey,
+    Index,
     String,
     Text,
     create_engine,
@@ -69,6 +70,23 @@ class Application(Base):
     ui_url: Mapped[str] = mapped_column(String(2048))
     health_url: Mapped[str | None] = mapped_column(String(2048))
     container_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+
+
+class ServiceHeartbeat(Base):
+    __tablename__ = "service_heartbeats"
+    __table_args__ = (
+        Index("ix_service_heartbeats_app_checked", "application_id", "checked_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[str] = mapped_column(
+        ForeignKey(Application.id, ondelete="CASCADE")
+    )
+    checked_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    status: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16))
+    health: Mapped[str] = mapped_column(String(16))
+    latency_ms: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class ApplicationPassword(Base):

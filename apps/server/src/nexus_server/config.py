@@ -96,14 +96,18 @@ class OidcSettings:
         )
 
 
-def rate_setting(name: str, default: int) -> int:
+def bounded_setting(name: str, default: int, minimum: int, maximum: int) -> int:
     try:
-        rate = int(os.environ.get(name, str(default)))
-        if 1 <= rate <= 100000:
-            return rate
+        value = int(os.environ.get(name, str(default)))
+        if minimum <= value <= maximum:
+            return value
     except ValueError:
         pass
-    raise ValueError(f"{name} must be an integer between 1 and 100000.")
+    raise ValueError(f"{name} must be an integer between {minimum} and {maximum}.")
+
+
+def rate_setting(name: str, default: int) -> int:
+    return bounded_setting(name, default, 1, 100000)
 
 
 @dataclass(frozen=True)
@@ -126,6 +130,8 @@ class Settings:
     account_per_minute: int = 3600
     api_peer_per_minute: int = 24000
     ai_previous_key: str | None = field(default=None, repr=False)
+    monitor_interval_seconds: int = 30
+    monitor_retention_days: int = 30
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -193,4 +199,10 @@ class Settings:
             account_per_minute=rate_setting("NEXUS_ACCOUNT_PER_MINUTE", 3600),
             api_peer_per_minute=rate_setting("NEXUS_API_PEER_PER_MINUTE", 24000),
             ai_previous_key=secret("NEXUS_AI_PREVIOUS_KEY"),
+            monitor_interval_seconds=bounded_setting(
+                "NEXUS_MONITOR_INTERVAL_SECONDS", 30, 0, 3600
+            ),
+            monitor_retention_days=bounded_setting(
+                "NEXUS_MONITOR_RETENTION_DAYS", 30, 1, 365
+            ),
         )

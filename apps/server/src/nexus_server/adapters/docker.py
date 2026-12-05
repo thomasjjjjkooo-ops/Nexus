@@ -135,25 +135,33 @@ class DockerAdapter:
         return data
 
     def status(self, app: Application) -> ServiceStatus:
+        started = monotonic()
         try:
             container = self.inspect(app.container_id)
         except ApiProblem as error:
             return ServiceStatus.current(
                 state="missing" if error.code == "container_missing" else "unknown"
             )
+        inspect_ms = max(0, round((monotonic() - started) * 1000))
         state = container["State"]
         runtime = RUNTIMES.get(state["Status"], "unknown")
         capabilities: list[Capability] = list(OPERATIONS.get(state["Status"], ()))
         if container["HostConfig"]["LogConfig"]["Type"] != "none":
             capabilities.append("logs")
         health: Health = "unknown"
+        latency_ms: int | None = None
         if runtime == "running":
-            health = self.probe.check(app.health_url)
+            health, probe_ms = self.probe.probe(app.health_url)
             if health == "unknown":
                 health_status = (state.get("Health") or {}).get("Status")
                 if health_status in ("healthy", "unhealthy", "starting"):
                     health = cast(Health, health_status)
-        return ServiceStatus.current(runtime, health, capabilities)
+                latency_ms = inspect_ms
+            else:
+                latency_ms = probe_ms
+        return ServiceStatus.current(
+            runtime, health, capabilities, latency_ms=latency_ms
+        )
 
     def operate(self, container_id: str | None, operation: Operation) -> None:
         container = self.inspect(container_id)

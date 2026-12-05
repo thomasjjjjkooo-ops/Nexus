@@ -360,16 +360,16 @@ def test_encrypted_backup_restore_and_secret_rotation(instance, tmp_path):
         for incorrect_vault in (old_passwords, Vault(new_key)):
             with pytest.raises(ApiProblem):
                 incorrect_vault.open(password)
-    assert create(source, archive, key) == "0009"
+    assert create(source, archive, key) == "0010"
     assert marker.encode() not in archive.read_bytes()
     if os.name != "nt":
         assert archive.stat().st_mode & 0o777 == 0o600
-    assert restore(archive, replacement, key, config=config, verify_only=True) == "0009"
+    assert restore(archive, replacement, key, config=config, verify_only=True) == "0010"
     assert not replacement.exists()
     with pytest.raises(InvalidTag):
         restore(archive, replacement, token_bytes(32), config=config)
     assert not replacement.exists()
-    assert restore(archive, replacement, key, config=config) == "0009"
+    assert restore(archive, replacement, key, config=config) == "0010"
     with pytest.raises(ValueError, match="already exists"):
         restore(archive, replacement, key, config=config)
     restored = build_engine(f"sqlite:///{replacement.as_posix()}")

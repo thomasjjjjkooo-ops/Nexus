@@ -36,6 +36,8 @@ from nexus_server.compute_scheduler import ComputeScheduler
 from nexus_server.config import Settings
 from nexus_server.db import build_engine
 from nexus_server.deployment_worker import DeploymentWorker
+from nexus_server.monitor import ServiceMonitorWorker
+from nexus_server.monitor import router as monitor_router
 from nexus_server.network_api import router as network_router
 from nexus_server.network_manager import NetworkManager, NetworkSettings
 from nexus_server.nodes_api import router as nodes_router
@@ -76,6 +78,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         probe = HttpProbe(probe_client, settings.health_targets)
         app.state.external = ExternalAdapter(probe)
         app.state.docker = DockerAdapter(docker_client, probe)
+        monitor_worker = ServiceMonitorWorker(
+            app.state.engine,
+            app.state,
+            interval_seconds=settings.monitor_interval_seconds,
+            retention_days=settings.monitor_retention_days,
+        )
+        app.state.monitor_worker = monitor_worker
         app.state.catalog = load_catalog(settings.catalog_dir)
         app.state.deployment_engine = DeploymentEngine(
             app.state.docker, settings.docker_socket, settings.runtime_scope
@@ -128,6 +137,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.warning(
                 "Network service initialization requires operator attention."
             )
+        monitor_worker.start()
         if settings.docker_socket:
             worker.start()
         if settings.ai_targets:
@@ -144,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await compute.close()
             if settings.ai_targets:
                 comfy_worker.close()
+            monitor_worker.close()
             if settings.docker_socket:
                 worker.close()
             if docker_client is not None:
@@ -223,6 +234,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(oidc_router)
     app.include_router(apps_router)
+    app.include_router(monitor_router)
     app.include_router(passwords_router)
     app.include_router(catalog_router)
     app.include_router(ai_router)
