@@ -34,6 +34,7 @@ import { Network } from "./network";
 import { Nodes } from "./nodes";
 import { OllamaConsole } from "./ollama";
 import { Passwords } from "./passwords";
+import { SecurityConsole } from "./security";
 import { StatusMonitor } from "./status";
 import { Workflows } from "./workflows";
 
@@ -56,6 +57,7 @@ type View =
   | "compute"
   | "backups"
   | "appearance"
+  | "security"
   | "audit";
 const views: View[] = [
   "overview",
@@ -76,6 +78,7 @@ const views: View[] = [
   "compute",
   "backups",
   "appearance",
+  "security",
   "audit",
 ];
 const viewPaths: Record<View, string> = {
@@ -97,6 +100,7 @@ const viewPaths: Record<View, string> = {
   compute: "/gpu",
   backups: "/backups",
   appearance: "/appearance",
+  security: "/security",
   audit: "/audit",
 };
 
@@ -320,6 +324,7 @@ export function Dashboard({
           item === "applications" ||
           item === "modelInventory" ||
           item === "nodes" ||
+          item === "security" ||
           (item === "compute" && account.role === "developer"),
       );
   const view = allowedViews.includes(selectedView) ? selectedView : "overview";
@@ -479,6 +484,9 @@ export function Dashboard({
         {view === "compute" && <Compute administrator={administrator} />}
         {view === "backups" && <Backups />}
         {view === "appearance" && <Appearance />}
+        {view === "security" && (
+          <SecurityConsole administrator={administrator} />
+        )}
         {view === "audit" && (
           <>
             {audit.isPending && (

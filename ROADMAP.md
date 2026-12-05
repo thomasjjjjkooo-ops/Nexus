@@ -243,3 +243,11 @@
 - 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 123 个文件）、98 项 `pytest`（含扩展 `tests/unit/test_catalog.py` 验证 16 个内置模板渲染、自定义模板安全拦截与密钥绑定格式化；新增 `tests/integration/test_catalog_custom_and_secrets.py` 验证自定义 YAML 导入/冲突/不安全拦截/删除审计与 `secret:<id>` 密码库预览脱敏和 `DeploymentWorker.resolve_secrets` 解密；以及 Alembic `0022` 空库/已有库升降级回归）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 20 项 Playwright E2E（含扩展 `tests/e2e/catalog.spec.ts` 验证新增 AI 模板展示、导入自定义 YAML、绑定密码管理器条目、预览仅显示 `${NEXUS_SECRET_...}` 且无明文泄露以及删除自定义模板）全部通过。
 - 尚待验证：在具备公网镜像拉取权限的 Docker Engine 宿主机上逐一实测 6 个新增模板（`vllm`/`n8n`/`qdrant`/`speaches`/`kokoro-tts`/`searxng`）的真实上游镜像摘要拉取与容器启动健康检查。
+
+### Web 端用户 / 会话治理与 TOTP MFA 验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 128 个文件）、101 项 `pytest`（含新增 `tests/unit/test_totp.py` RFC 6238 向量与恢复码单测、`tests/integration/test_security_iam_mfa.py` 覆盖本地账户创建/角色与停用/最后一个管理员保护、多账户登录、TOTP 绑定/轮换主密钥/二步挑战/一次性恢复码消费、自助改密、活跃会话查看与强制下线以及管理员重置 MFA，以及 Alembic `0023` 空库/已有库升降级回归）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 21 项 Playwright E2E（含新增 `tests/e2e/security.spec.ts` 覆盖 `/security` MFA 配置与恢复码生成、本地用户创建/停用、会话列表与中英双语切换）全部通过。
+- 尚待验证：在真实多终端 HTTPS 反向代理部署环境下使用手机身份验证器（Google Authenticator / Bitwarden / 1Password）扫码 `otpauth://` URI 实测时钟偏移与并发会话吊销表现。

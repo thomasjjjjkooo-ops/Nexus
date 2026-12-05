@@ -18,7 +18,7 @@
 | `developer`     | 资源状态、自己的计算任务与结果   |
 | `viewer`        | 系统、节点和应用的只读状态       |
 
-本地密码使用 Argon2id。控制台会话通过 `HttpOnly`、`SameSite=Strict` Cookie 传输，数据库仅保存令牌摘要。生产 Cookie 增加 `Secure`。OIDC 使用授权码、S256 PKCE、浏览器绑定的一次性 state、nonce 和签名 ID Token，账户使用 `issuer + sub` 绑定。角色变化或停用撤销已有会话。写入需要自定义 `X-Nexus-Request: 1` 请求头，跨源请求不获授权。API 按连接来源及账户限流，登录、节点注册和模型请求有单独额度。 [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
+本地密码使用 Argon2id。控制台会话通过 `HttpOnly`、`SameSite=Strict` Cookie 传输，数据库仅保存令牌摘要及会话元数据（创建时间、最近活跃时间、客户端 IP 与 User-Agent），用户与管理员均可在 `/security` 查看并强制吊销活跃会话（会话 ID 为不可逆摘要前缀，永不暴露原始令牌或哈希）。本地账户支持 RFC 6238 TOTP 双因素认证（密钥经 `ai_vault` 加密持久化并纳入 `rotate_secrets` 主密钥轮换，8 个一次性恢复码仅保存 SHA-256 摘要并在使用后立即销毁）；管理员可创建/启停/调整本地账户角色或重置失联账号的 MFA，服务端禁止停用或降级最后一个活跃管理员；用户修改自身密码会自动吊销其他活跃会话。生产 Cookie 增加 `Secure`。OIDC 使用授权码、S256 PKCE、浏览器绑定的一次性 state、nonce 和签名 ID Token，账户使用 `issuer + sub` 绑定。角色变化或停用撤销已有会话。写入需要自定义 `X-Nexus-Request: 1` 请求头，跨源请求不获授权。API 按连接来源及账户限流，登录、节点注册和模型请求有单独额度。 [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
 
 应用密码只对管理员开放。密码管理器在 SQLite 中存储密文，列表只读取应用名、账号和时间。查看密码需要独立的 POST 和写入请求头，响应禁止缓存。创建、修改、查看和删除事件仅记录操作者、条目 ID 和结果。浏览器在 30 秒后或离开页面时收起已显示的密码。
 

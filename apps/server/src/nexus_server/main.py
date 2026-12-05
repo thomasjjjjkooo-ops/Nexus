@@ -64,6 +64,7 @@ from nexus_server.passwords import router as passwords_router
 from nexus_server.problem import ApiProblem, error_response
 from nexus_server.rate_limit import RateLimiter
 from nexus_server.secrets import Vault
+from nexus_server.security_api import router as security_router
 
 logger = logging.getLogger(__name__)
 
@@ -291,6 +292,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(appearance_router)
     app.include_router(auth_router)
+    app.include_router(security_router)
     app.include_router(oidc_router)
     app.include_router(apps_router)
     app.include_router(monitor_router)

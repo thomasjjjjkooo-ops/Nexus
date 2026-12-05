@@ -106,12 +106,36 @@ function Login({
     if (oidcFailed)
       window.history.replaceState(null, "", window.location.pathname);
   }, [oidcFailed]);
+  const [mfaStep, setMfaStep] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
+  const [savedCreds, setSavedCreds] = useState<{
+    username: string;
+    password: string;
+  } | null>(null);
   const signIn = useMutation({
-    mutationFn: (body: { username: string; password: string }) =>
-      api<Account>("/auth/login", { method: "POST", body }),
+    mutationFn: (body: {
+      username: string;
+      password: string;
+      totp_code?: string;
+    }) => api<Account>("/auth/login", { method: "POST", body }),
     onSuccess: async (account) => {
+      setMfaStep(false);
+      setMfaCode("");
+      setSavedCreds(null);
       await client.cancelQueries({ queryKey: accountKey });
       client.setQueryData(accountKey, account);
+    },
+    onError: (error, variables) => {
+      if (
+        error instanceof ApiError &&
+        (error.code === "mfa_required" || error.code === "invalid_mfa_code")
+      ) {
+        setMfaStep(true);
+        setSavedCreds({
+          username: variables.username,
+          password: variables.password,
+        });
+      }
     },
     gcTime: 0,
   });
@@ -120,12 +144,15 @@ function Login({
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    signIn.mutate({
-      username: String(data.get("username")),
-      password: String(data.get("password")),
-    });
-    const password = form.elements.namedItem("password");
-    if (password instanceof HTMLInputElement) password.value = "";
+    const username = String(data.get("username") || savedCreds?.username || "");
+    const rawPassword = String(data.get("password") || "");
+    const password = rawPassword || savedCreds?.password || "";
+    const code = mfaStep ? mfaCode.trim() : "";
+    signIn.mutate(
+      code ? { username, password, totp_code: code } : { username, password },
+    );
+    const passwordInput = form.elements.namedItem("password");
+    if (passwordInput instanceof HTMLInputElement) passwordInput.value = "";
   }
 
   return (
@@ -140,7 +167,8 @@ function Login({
               name="username"
               autoComplete="username"
               maxLength={64}
-              required
+              defaultValue={savedCreds?.username ?? ""}
+              required={!mfaStep}
             />
           </label>
           <label>
@@ -150,9 +178,23 @@ function Login({
               type="password"
               autoComplete="current-password"
               maxLength={256}
-              required
+              required={!mfaStep}
             />
           </label>
+          {mfaStep && (
+            <label>
+              {t("mfaCode")}
+              <input
+                name="totp_code"
+                autoComplete="one-time-code"
+                value={mfaCode}
+                onChange={(event) => setMfaCode(event.target.value)}
+                maxLength={32}
+                autoFocus
+                required
+              />
+            </label>
+          )}
           {accountError != null && <ErrorBanner error={accountError} />}
           {signIn.isError && <ErrorBanner error={signIn.error} />}
           <button

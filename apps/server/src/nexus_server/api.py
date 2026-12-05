@@ -19,6 +19,7 @@ from nexus_server.db import (
     CustomCatalogTemplate,
     DeploymentOperation,
     GpuDevice,
+    LoginSessionMeta,
     McpClient,
     McpServer,
     MetricSample,
@@ -31,6 +32,7 @@ from nexus_server.db import (
     ServiceHeartbeat,
     UiAppearance,
     User,
+    UserMfa,
 )
 from nexus_server.problem import NO_CACHE, ErrorResponse, error_response
 
@@ -80,6 +82,8 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(McpClient.id).limit(1)).close()
             connection.execute(select(MetricSample.id).limit(1)).close()
             connection.execute(select(CustomCatalogTemplate.id).limit(1)).close()
+            connection.execute(select(UserMfa.user_id).limit(1)).close()
+            connection.execute(select(LoginSessionMeta.token_hash).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

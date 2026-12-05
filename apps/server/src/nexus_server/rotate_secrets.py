@@ -16,6 +16,7 @@ from nexus_server.db import (
     LmStudioInstance,
     McpServer,
     OllamaInstance,
+    UserMfa,
     build_engine,
 )
 from nexus_server.problem import ApiProblem
@@ -61,6 +62,9 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
     ).all()
     for item in mcp_credentials:
         item.auth_secret_encrypted = vault.rotate(item.auth_secret_encrypted)
+    mfa_secrets = database.scalars(select(UserMfa)).all()
+    for item in mfa_secrets:
+        item.secret_encrypted = vault.rotate(item.secret_encrypted)
     passwords = database.scalars(select(ApplicationPassword)).all()
     for item in passwords:
         item.encrypted_password = password_vault.rotate(item.encrypted_password)
@@ -71,6 +75,7 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
         + len(alert_credentials)
         + len(backup_credentials)
         + len(mcp_credentials)
+        + len(mfa_secrets)
         + len(passwords)
     )
     database.add(

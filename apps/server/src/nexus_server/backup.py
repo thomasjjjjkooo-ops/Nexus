@@ -181,6 +181,7 @@ def quarantine_restored_work(path: Path) -> None:
             )
         }
         for query, table in (
+            ("DELETE FROM login_session_meta", "login_session_meta"),
             ("DELETE FROM login_sessions", "login_sessions"),
             ("DELETE FROM oidc_transactions", "oidc_transactions"),
             ("UPDATE users SET disabled=1 WHERE id <> 1", "oidc_accounts"),

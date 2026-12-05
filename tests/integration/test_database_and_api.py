@@ -162,6 +162,14 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         assert "custom_catalog_templates" not in inspect(engine).get_table_names()
         command.upgrade(config, "head")
         assert "custom_catalog_templates" in inspect(engine).get_table_names()
+        assert "user_mfa" in inspect(engine).get_table_names()
+        assert "login_session_meta" in inspect(engine).get_table_names()
+        command.downgrade(config, "0022")
+        assert "user_mfa" not in inspect(engine).get_table_names()
+        assert "login_session_meta" not in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "user_mfa" in inspect(engine).get_table_names()
+        assert "login_session_meta" in inspect(engine).get_table_names()
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")

@@ -63,6 +63,30 @@ class LoginSession(Base):
     expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
 
 
+class LoginSessionMeta(Base):
+    __tablename__ = "login_session_meta"
+
+    token_hash: Mapped[str] = mapped_column(
+        ForeignKey(LoginSession.token_hash, ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    last_seen_at: Mapped[int] = mapped_column(BigInteger)
+    user_agent: Mapped[str | None] = mapped_column(String(256))
+    client_ip: Mapped[str | None] = mapped_column(String(64))
+
+
+class UserMfa(Base):
+    __tablename__ = "user_mfa"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey(User.id, ondelete="CASCADE"), primary_key=True
+    )
+    secret_encrypted: Mapped[str] = mapped_column(Text)
+    recovery_hashes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    enabled_at: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+
+
 class Application(Base):
     __tablename__ = "applications"
 

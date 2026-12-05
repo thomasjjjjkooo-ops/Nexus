@@ -2,6 +2,10 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **Web 端用户 / 会话治理与 TOTP MFA（`/security`）**：
+  - 通过 Alembic `0023` 可逆迁移新增 `user_mfa` 表（加密 TOTP 密钥与一次性恢复码 SHA-256 摘要，并接入 `/api/v1/health` 与 `rotate_secrets` 主密钥轮换）及 `login_session_meta` 表（关联记录 `created_at`/`last_seen_at`/`user_agent`/`client_ip` 会话元数据，保持旧版 `login_sessions` 结构完全兼容）。
+  - 新增纯 Python 标准库 RFC 6238 TOTP 模块（`totp.py`，160-bit Base32 密钥、`±1` 窗口常量时间校验、`otpauth://` URI 与 8 个一次性恢复码）与 `security_api.py`：提供本地用户管理（`/api/v1/users` 创建/角色调整/启停与最后一个活跃管理员防自锁保护、`/api/v1/users/{id}/reset-mfa` 管理员重置 MFA）、活跃会话治理（`/api/v1/sessions` 查看与强制吊销）、自助改密（`/api/v1/auth/password` 自动吊销其他会话）及 MFA 配置/验证启用/停用接口（`/api/v1/auth/mfa/*`）。
+  - 扩展 `/api/v1/auth/login` 支持多本地账户与二步验证挑战（`401 mfa_required` / `invalid_mfa_code`，支持 TOTP 验证码或一次性恢复码消费）；前端新增中英双语 `/security` 控制台页面与登录页条件式动态验证码输入框。
 - 新增 **应用目录扩展（AI 模板 + 自定义 YAML 导入）与密钥库联动**：
   - 在 `catalog/templates/` 新增 6 个 `@sha256:` 摘要锁定的 AI/基础设施应用模板：`vLLM`、`n8n`、`Qdrant`、`Speaches`、`Kokoro TTS` 与 `SearXNG`（内置模板增至 16 个），并在 `catalog.py` 支持声明式敏感环境变量（`secret: true`）。
   - 通过 Alembic `0022` 可逆迁移新增 `custom_catalog_templates` 表并接入 `/api/v1/health` 就绪检查；新增 `POST /api/v1/catalog/custom` 与 `DELETE /api/v1/catalog/custom/{template_id}` 管理员接口，内置严格安全校验（64 KiB 上限、仅允许 `@sha256:` 锁定镜像、`extra="forbid"` 阻断特权/宿主机绑定、禁止 `docker.sock` 与路径穿越、禁止覆盖内置模板、要求 `https://` 文档链接）并写入 `catalog.custom.import`/`delete` 审计日志。
