@@ -15,6 +15,7 @@ import { Appearance } from "./appearance";
 import { AuditConsole } from "./audit";
 import { Backups } from "./backups";
 import { Catalog, Deployments } from "./catalog";
+import { CommandPalette, CommandPaletteTrigger } from "./command_palette";
 import { Brand, ErrorBanner, Timestamp } from "./common";
 import {
   language,
@@ -38,7 +39,7 @@ import { SecurityConsole } from "./security";
 import { StatusMonitor } from "./status";
 import { Workflows } from "./workflows";
 
-type View =
+export type View =
   | "overview"
   | "statusMonitor"
   | "alerts"
@@ -254,6 +255,7 @@ export function Dashboard({
   const [selectedView, setView] = useState<View>(() =>
     viewFromPath(window.location.pathname),
   );
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const administrator = account.role === "administrator";
   const allowedViews = administrator
     ? views
@@ -309,6 +311,7 @@ export function Dashboard({
     <div className="console">
       <aside className="sidebar">
         <Brand />
+        <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
         <nav aria-label="Nexus">
           {allowedViews.map((item) => (
             <button
@@ -424,6 +427,15 @@ export function Dashboard({
         )}
         {view === "audit" && <AuditConsole />}
       </main>
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        allowedViews={allowedViews}
+        currentView={view}
+        onNavigate={navigate}
+        onSignOut={onSignOut}
+        canOperateMonitor={administrator || account.role === "operator"}
+      />
     </div>
   );
 }

@@ -259,3 +259,11 @@
 - 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 130 个文件）、103 项 `pytest`（含新增 `tests/unit/test_audit_export.py` 验证 CSV 公式注入中和、`tests/integration/test_audit_search_export.py` 验证 `/audit` 向后兼容、`/audit/search` 多条件筛选与分页、`/audit/export?format=csv|json` 安全响应头/公式中和及 `audit.export` 审计事件）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 22 项 Playwright E2E（含新增 `tests/e2e/audit.spec.ts` 覆盖 `/audit` 动作分组/结果/关键词筛选、CSV 与 JSON 导出下载及中文切换）全部通过。
 - 尚待验证：在数十万条历史审计记录规模下，结合反向代理流式下载大体积 CSV/JSON 导出文件时的内存与响应耗时表现。
+
+### 全局命令面板（`Ctrl+K` / `Cmd+K`）与快捷操作验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 130 个文件）、全部 103 项 `pytest` 回归通过。
+- 前端与 E2E：Prettier、ESLint、TypeScript/Vite 构建及全部 23 项 Playwright E2E（含新增 `tests/e2e/command_palette.spec.ts` 覆盖 `Ctrl+K` 唤起与自动聚焦、MCP 网关检索回车跳转、侧边栏触发按钮、`ArrowDown`/`Esc` 键盘导航、通过面板切换深色主题与简体中文以及拼音 `shenji` 检索直达审计日志）全部通过。
+- 尚待验证：在 macOS Safari / Firefox 环境下实测 `Cmd+K` 快捷键与中文输入法组合输入（IME composition）交互体验。

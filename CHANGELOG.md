@@ -2,6 +2,9 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **全局命令面板（`Ctrl+K` / `Cmd+K`）与快捷操作**：
+  - 新增中英双语、无障碍（`dialog`/`combobox`/`listbox`/`option`/`aria-activedescendant`）命令面板 `apps/web/src/command_palette.tsx` 及侧边栏快捷入口按钮，支持 `Ctrl+K` / `Cmd+K` 全局唤起、`↑`/`↓`/`Home`/`End`/`Enter`/`Esc` 全键盘导航与中英文/拼音模糊检索。
+  - 汇总受 RBAC `allowedViews` 约束的 20 个控制台页面直达、已注册应用原生入口（新标签页安全打开）、分布式节点与模型资产快速检索，以及语言/主题切换、刷新数据、触发服务巡检、CSS 安全模式（`?safe-css=1`）和退出登录等快捷操作。
 - 新增 **审计日志多条件搜索、分页与安全导出（`/audit`）**：
   - 扩展 `observability.py`：在保持 `GET /api/v1/audit`（数组返回）向后兼容的同时支持 `actor`/`action_prefix`/`outcome`/`q`/`since`/`until`/`limit`/`offset` 过滤参数；新增 `GET /api/v1/audit/search`（返回 `{ total, limit, offset, items }` 分页响应）与 `GET /api/v1/audit/export?format=csv|json`（最多导出 10,000 条、带 `Content-Disposition: attachment`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`，对 CSV 单元格中的 `=`/`+`/`-`/`@`/`\t`/`\r` 公式注入前缀进行安全中和，并写入 `audit.export` 审计记录）。
   - 新增中英双语 `/audit` 控制台组件 `apps/web/src/audit.tsx`，支持关键词搜索、操作者/动作分组/结果/时间范围多条件筛选、一键重置、CSV/JSON 导出、分页计数与行展开完整时间戳。
