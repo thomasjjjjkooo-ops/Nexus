@@ -4,6 +4,7 @@
 
 - 新增管理员密码管理器，支持保存、搜索、查看、复制、更新和删除应用登录密码。数据库加密保存密码，查看操作进入审计日志。已在 macOS arm64 的 Docker Desktop 中升级现有数据库，并用 Chromium 验证上述流程。
 - 目录预检查识别 Docker Desktop 为未发布端口的容器返回的 `Ports: null`。
+- 生产冒烟测试从容器读取首个 Agent 的进程号，消除对启动日志时序的依赖。
 - 将 `tests/integration/smoke_catalog.py` 与 `tests/integration/smoke_nodes.py` 的临时测试夹具挂载改为一次性 Docker 命名卷 + 标准输入 `tar` 流注入，消除 Windows Docker Desktop (`docker-vmm`) 宿主机目录共享弹窗阻断，实机通过 Phase 1 / Phase 2 / Phase 5（Windows 原生 Agent + Linux 容器 Agent）全链路验收。
 - 修复 `tests/integration/smoke_catalog.py` 在 Windows 下硬编码 `/tmp` 临时目录导致的 `FileNotFoundError`，补齐集成冒烟脚本的显式 UTF-8 编码，并在 `deployment_engine.py` 中补充 Windows 用户级 Docker Desktop CLI 探测路径。
 - 修复 Windows 原生运行兼容性：`observability.py` 磁盘监测路径转为字符串、`network_services.py` 关闭临时文件句柄后再原子替换、`backup.py` 适配 Windows 可写句柄 `fsync` 与跳过 POSIX 目录 `fsync`、`node_tls.py` 使用二进制模式写出 LF PEM 证书，并补齐文件与子进程显式 UTF-8 编码及 Windows Docker CLI 探测路径。

@@ -1,4 +1,4 @@
-"""Exercise v1.0 HTTPS, Keycloak login, capacity, and a real backup/restore in Docker."""
+"""Exercise production HTTPS, Keycloak login, capacity, and backup/restore in Docker."""
 
 import base64
 import json
@@ -31,6 +31,7 @@ IDP = "idp.nexus.test"
 SUFFIX = "/api/v1"
 ADMIN_NAME = "production-admin"
 VIEWER_ID = "70403efb-b3ca-4b74-9fe7-877ccd938198"
+AGENT_PID_PATH = "/run/nexus-fixture-agent.pid"
 
 
 def execute(command, *, env=None, stdin=None, check=True):
@@ -397,13 +398,15 @@ def run(directory):
             agent = str(Path(raw_agent).resolve())
             program = (
                 "import subprocess,time\n"
+                "from pathlib import Path\n"
                 "agent=[]\n"
                 "for i in range(20):\n"
                 " agent.append(subprocess.Popen(['/fixture-agent','--server','https://node-gateway:8443',"
                 "'--state-dir',f'/tmp/agent-{i}','--state-key-file',f'/fixture/key-{i}','--enroll-token-file',f'/fixture/invite-{i}',"
                 "'--ca','/fixture-ca','--heartbeat','10s','--scope','container']))\n"
+                " if i == 0:\n"
+                f"  Path({AGENT_PID_PATH!r}).write_text(str(agent[0].pid))\n"
                 " time.sleep(.25)\n"
-                "print(agent[0].pid, flush=True)\n"
                 "agent[0].wait()\n"
             )
             docker_call(
@@ -440,7 +443,7 @@ def run(directory):
                 raise AssertionError(
                     f"Agent status: {status}\n{agent_logs[-3000:]}"
                 ) from error
-            pid = docker_call("logs", agent_name).stdout.splitlines()[0]
+            pid = docker_call("exec", agent_name, "cat", AGENT_PID_PATH).stdout.strip()
             assert pid.isdecimal()
             agent_memory = cli_rss(
                 docker_call("exec", agent_name, "cat", f"/proc/{pid}/status").stdout
