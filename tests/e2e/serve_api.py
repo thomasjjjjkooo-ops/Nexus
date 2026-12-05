@@ -226,6 +226,51 @@ class LmStudioFixture(BaseHTTPRequestHandler):
             )
             self._send(200, {"status": "success"})
             return
+        if self.path == "/mcp":
+            method = body.get("method")
+            req_id = body.get("id", 1)
+            if method == "initialize":
+                self._send(
+                    200,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "protocolVersion": "2025-03-26",
+                            "serverInfo": {
+                                "name": "E2E MCP Server",
+                                "version": "1.0.0",
+                            },
+                        },
+                    },
+                )
+                return
+            if method == "tools/list":
+                self._send(
+                    200,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "tools": [
+                                {
+                                    "name": "query_docs",
+                                    "description": "Search local documentation",
+                                },
+                                {
+                                    "name": "list_projects",
+                                    "description": "List active projects",
+                                },
+                            ]
+                        },
+                    },
+                )
+                return
+            self._send(
+                200,
+                {"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}},
+            )
+            return
         self._send(404, {"error": "not found"})
 
     def do_DELETE(self) -> None:
@@ -248,6 +293,7 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
         "http://127.0.0.1:18001/ready,http://127.0.0.1:18001/down"
     )
     os.environ["NEXUS_AI_ALLOWED_BASES"] = "http://127.0.0.1:18002"
+    os.environ["NEXUS_MCP_TARGETS"] = "http://127.0.0.1:18002/mcp"
     os.environ["NEXUS_ALERT_TARGETS"] = "http://127.0.0.1:18001/hook"
     os.environ["NEXUS_BACKUP_KEY"] = base64.urlsafe_b64encode(os.urandom(32)).decode(
         "ascii"

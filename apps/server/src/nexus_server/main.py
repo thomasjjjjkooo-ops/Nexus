@@ -22,6 +22,7 @@ from nexus_server.adapters.docker import DockerAdapter
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
 from nexus_server.adapters.litellm import LiteLLM
 from nexus_server.adapters.lmstudio import LmStudio
+from nexus_server.adapters.mcp import McpAdapter
 from nexus_server.adapters.network_services import NetworkServices
 from nexus_server.adapters.notifications import NotificationAdapter
 from nexus_server.adapters.oidc import OidcProvider
@@ -46,6 +47,8 @@ from nexus_server.config import Settings
 from nexus_server.db import build_engine
 from nexus_server.deployment_worker import DeploymentWorker
 from nexus_server.lmstudio_api import router as lmstudio_router
+from nexus_server.mcp_api import gateway_router as mcp_gateway_router
+from nexus_server.mcp_api import router as mcp_router
 from nexus_server.models_api import router as models_router
 from nexus_server.models_api import sync_local_model_assets
 from nexus_server.monitor import ServiceMonitorWorker
@@ -160,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.comfy = ComfyUI(comfy_http, settings.ai_targets)
         app.state.lmstudio = LmStudio(ai_http, settings.ai_targets)
         app.state.ollama = Ollama(ai_http, settings.ai_targets)
+        app.state.mcp = McpAdapter(comfy_http, settings.mcp_targets)
         comfy_worker = ComfyWorker(app.state.engine, app.state.comfy)
         app.state.comfy_worker = comfy_worker
         compute = ComputeScheduler(
@@ -235,7 +239,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def enforce_api_policy(request: Request, call_next):
-        is_api = request.url.path.startswith(("/api/v1/", "/llm/v1/"))
+        is_api = request.url.path.startswith(("/api/v1/", "/llm/v1/", "/mcp/v1/"))
         if is_api and request.url.path != "/api/v1/health":
             try:
                 app.state.ip_limiter.reserve(
@@ -297,6 +301,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ollama_router)
     app.include_router(comfy_router)
     app.include_router(models_router)
+    app.include_router(mcp_router)
+    app.include_router(mcp_gateway_router)
     app.include_router(gateway_router)
     app.include_router(observability_router)
     app.include_router(network_router)

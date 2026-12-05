@@ -122,6 +122,7 @@ const english = {
   lmstudio: "LM Studio",
   workflows: "Workflows",
   modelInventory: "Model assets",
+  mcpGateway: "MCP gateway",
   networkRules: "Network rules",
   nodes: "Nodes",
   compute: "GPU & tasks",
@@ -582,6 +583,11 @@ const english = {
   backupCorruptedErr: "Backup verification failed.",
   backupScheduleConflictErr: "A backup schedule already uses this name.",
   backupRemoteFailedErr: "Remote backup upload failed.",
+  mcpTargetDeniedErr: "MCP server URL is outside NEXUS_MCP_TARGETS.",
+  mcpServerConflictErr: "An MCP server already uses this name.",
+  mcpClientConflictErr: "An MCP client already uses this name.",
+  mcpUnreachableErr: "The MCP server could not be reached.",
+  mcpRejectedErr: "The MCP server rejected the request.",
 };
 
 type Copy = keyof typeof english;
@@ -621,6 +627,7 @@ const chinese: Record<Copy, string> = {
   lmstudio: "LM Studio",
   workflows: "工作流",
   modelInventory: "模型资产",
+  mcpGateway: "MCP 网关",
   networkRules: "网络规则",
   nodes: "节点",
   compute: "GPU 与任务",
@@ -1057,6 +1064,11 @@ const chinese: Record<Copy, string> = {
   backupCorruptedErr: "备份归档完整性校验失败。",
   backupScheduleConflictErr: "已存在同名的定时备份策略。",
   backupRemoteFailedErr: "远程备份同步失败。",
+  mcpTargetDeniedErr: "MCP 服务器地址不在 NEXUS_MCP_TARGETS 白名单中。",
+  mcpServerConflictErr: "已存在同名的 MCP 服务器。",
+  mcpClientConflictErr: "已存在同名的 MCP 客户端。",
+  mcpUnreachableErr: "无法连接到 MCP 服务器。",
+  mcpRejectedErr: "MCP 服务器拒绝了当前请求。",
 };
 
 export const t = (key: Copy) => (language === "zh-CN" ? chinese : english)[key];
@@ -1155,6 +1167,12 @@ const errors: Partial<Record<string, Copy>> = {
   backup_remote_unreachable: "backupRemoteFailedErr",
   backup_remote_rejected: "backupRemoteFailedErr",
   backup_remote_redirect: "backupRemoteFailedErr",
+  mcp_target_not_allowed: "mcpTargetDeniedErr",
+  mcp_server_conflict: "mcpServerConflictErr",
+  mcp_client_conflict: "mcpClientConflictErr",
+  mcp_unreachable: "mcpUnreachableErr",
+  mcp_rejected: "mcpRejectedErr",
+  mcp_redirect_blocked: "mcpRejectedErr",
 };
 
 const detailCodes = new Set([

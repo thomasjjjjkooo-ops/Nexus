@@ -189,6 +189,10 @@ def quarantine_restored_work(path: Path) -> None:
                 "ai_client_keys",
             ),
             (
+                "UPDATE mcp_clients SET revoked_at=unixepoch() WHERE revoked_at IS NULL",
+                "mcp_clients",
+            ),
+            (
                 "UPDATE node_invitations SET revoked_at=unixepoch() WHERE used_at IS NULL AND revoked_at IS NULL",
                 "node_invitations",
             ),

@@ -2,6 +2,10 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **统一 MCP Server 注册、健康检查与受控网关（`/mcp`）**：
+  - 通过 Alembic `0020` 可逆迁移新增 `mcp_servers`（传输协议 `streamable_http`/`sse`、白名单端点地址、可选加密认证请求头、协议版本/服务端信息/工具目录快照与探测延迟）及 `mcp_clients`（按应用签发 `nxm_` 令牌哈希与授权服务器白名单），并接入 `/api/v1/health` 就绪检查、主密钥轮换（`rotate_secrets`）与加密备份恢复隔离（`backup` 恢复时自动吊销活跃 MCP 客户端令牌）。
+  - 新增 `NEXUS_MCP_TARGETS` 显式目标白名单配置、`adapters/mcp.py`（禁用重定向、支持 Streamable HTTP JSON/SSE 响应解析与 SSE GET 回退的 `initialize` + `tools/list` 探测与 JSON-RPC 转发）以及 `mcp_api.py`（`/api/v1/mcp/servers/*`、`/api/v1/mcp/clients/*` 管理接口与 `POST /mcp/v1/{server_id}` 受控网关代理）。
+  - 新增中英双语 `/mcp` MCP 网关控制台页面，支持白名单提示、MCP 服务器注册/编辑/探测与可展开工具清单预览、按应用签发隔离令牌并一键复制 `mcpServers` JSON 配置片段与吊销/删除管理。
 - 新增 **多机本地模型资产清点（`/models`）**：
   - 扩展 Go Agent（`apps/agent/models.go`）：新增 `--model-dirs` / `NEXUS_AGENT_MODEL_DIRS` 显式只读白名单目录扫描，安全过滤 `.gguf`/`.safetensors`/`.ckpt`/`.pt`/`.bin`/`.onnx` 模型文件、拒绝符号链接越界与路径穿越，自动分类（`llm`/`checkpoint`/`lora`/`vae`/`embedding`/`controlnet`/`onnx`/`other`）并计算前 64 KiB + 文件大小 SHA-256 指纹，经由心跳周期性上报（不泄露宿主机绝对路径）。
   - 通过 Alembic `0019` 可逆迁移新增 `model_assets` 表，并在控制平面新增 `NEXUS_MODEL_DIRS` 本机只读目录扫描与 `models_api.py`（`GET /api/v1/models/inventory` 跨节点聚合/空间分布/跨机重复组与可回收副本统计、`POST /api/v1/models/rescan` 管理员触发重扫与审计）。

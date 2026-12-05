@@ -201,3 +201,11 @@
 - 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 110 个文件）、83 项 `pytest`（含新增 `tests/integration/test_model_inventory.py` 路径穿越拦截、本机扫描、节点心跳同步、跨机重复检测与重扫审计，以及 Alembic `0019` 空库/已有库升降级回归）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 17 项 Playwright E2E（含新增 `tests/e2e/models.spec.ts`）全部通过。
 - 尚待验证：在挂载 TB 级共享存储与数千个权重文件的多节点真实集群中观察首次扫描耗时与心跳负载表现。
+
+### 统一 MCP Server 注册、健康检查与受控网关验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 115 个文件）、90 项 `pytest`（含新增 `tests/unit/test_mcp.py` 覆盖白名单/重定向拦截/Streamable HTTP JSON 与 SSE 响应解析/SSE 回退/非法头校验、`tests/integration/test_mcp_api.py` 覆盖注册探测/工具发现/隔离令牌网关转发/越权与吊销拦截/主密钥轮换重加密/备份恢复自动吊销，以及 Alembic `0020` 空库/已有库升降级回归）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 18 项 Playwright E2E（含新增 `tests/e2e/mcp.spec.ts` 覆盖服务器注册、探测与工具目录展开、隔离令牌与 `mcpServers` JSON 生成、吊销与中英切换）全部通过。
+- 尚待验证：接入真实长连接 SSE MCP Server 及高并发多客户端持续 JSON-RPC 会话保持时的超时与上游会话重建表现。

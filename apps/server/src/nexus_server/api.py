@@ -18,6 +18,8 @@ from nexus_server.db import (
     ComputeJob,
     DeploymentOperation,
     GpuDevice,
+    McpClient,
+    McpServer,
     ModelAsset,
     NetworkConfiguration,
     OidcAccount,
@@ -72,6 +74,8 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(BackupSchedule.id).limit(1)).close()
             connection.execute(select(BackupRecord.id).limit(1)).close()
             connection.execute(select(ModelAsset.id).limit(1)).close()
+            connection.execute(select(McpServer.id).limit(1)).close()
+            connection.execute(select(McpClient.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

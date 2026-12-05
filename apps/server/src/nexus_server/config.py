@@ -139,6 +139,7 @@ class Settings:
     backup_targets: frozenset[str] = frozenset()
     backup_check_interval_seconds: int = 60
     model_dirs: tuple[Path, ...] = ()
+    mcp_targets: frozenset[str] = frozenset()
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -165,6 +166,11 @@ class Settings:
             backup_targets = frozenset(
                 str(adapter.validate_python(target.strip())).rstrip("/")
                 for target in os.environ.get("NEXUS_BACKUP_TARGETS", "").split(",")
+                if target.strip()
+            )
+            mcp_targets = frozenset(
+                str(adapter.validate_python(target.strip())).rstrip("/")
+                for target in os.environ.get("NEXUS_MCP_TARGETS", "").split(",")
                 if target.strip()
             )
             litellm = os.environ.get("NEXUS_LITELLM_URL")
@@ -259,4 +265,5 @@ class Settings:
                 for entry in os.environ.get("NEXUS_MODEL_DIRS", "").split(",")
                 if entry.strip()
             ),
+            mcp_targets=mcp_targets,
         )

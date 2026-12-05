@@ -27,6 +27,7 @@ import {
 import type { Language, Theme } from "./copy";
 import { Compute } from "./compute";
 import { LmStudio } from "./lmstudio";
+import { McpConsole } from "./mcp";
 import { ModelInventory } from "./models";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
@@ -48,6 +49,7 @@ type View =
   | "ollama"
   | "workflows"
   | "modelInventory"
+  | "mcpGateway"
   | "networkRules"
   | "nodes"
   | "compute"
@@ -67,6 +69,7 @@ const views: View[] = [
   "ollama",
   "workflows",
   "modelInventory",
+  "mcpGateway",
   "networkRules",
   "nodes",
   "compute",
@@ -87,6 +90,7 @@ const viewPaths: Record<View, string> = {
   ollama: "/ollama",
   workflows: "/workflows",
   modelInventory: "/models",
+  mcpGateway: "/mcp",
   networkRules: "/network",
   nodes: "/nodes",
   compute: "/gpu",
@@ -467,6 +471,7 @@ export function Dashboard({
         {view === "modelInventory" && (
           <ModelInventory administrator={administrator} />
         )}
+        {view === "mcpGateway" && <McpConsole />}
         {view === "networkRules" && <Network />}
         {view === "nodes" && <Nodes administrator={administrator} />}
         {view === "compute" && <Compute administrator={administrator} />}
