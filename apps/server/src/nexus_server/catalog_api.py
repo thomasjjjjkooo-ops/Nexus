@@ -2,23 +2,33 @@ from time import time
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
 from nexus_server.catalog import (
     CatalogModel,
     CatalogTemplate,
     DeployInput,
     DeploymentPlan,
+    Slug,
     catalog_template,
     catalog_version,
+    load_all_templates,
     make_plan,
+    parse_custom_template,
 )
-from nexus_server.db import Application, Deployment, DeploymentOperation
+from nexus_server.db import (
+    Application,
+    ApplicationPassword,
+    CustomCatalogTemplate,
+    Deployment,
+    DeploymentOperation,
+)
 from nexus_server.problem import ApiProblem, ErrorResponse
 
 router = APIRouter(
@@ -53,6 +63,10 @@ class UpdateDeployment(ConfirmAction):
 
 class RemoveDeployment(ConfirmAction):
     retain_data: bool
+
+
+class CustomTemplateInput(CatalogModel):
+    yaml_text: str = Field(min_length=1, max_length=65536)
 
 
 class Preflight(BaseModel):
@@ -132,31 +146,127 @@ def new_operation(
     )
 
 
+def validate_secret_bindings(
+    request: Request, session: Session, plan: DeploymentPlan
+) -> list[str]:
+    if not plan.secret_bindings:
+        return []
+    errors: list[str] = []
+    if not request.app.state.password_vault.enabled:
+        errors.append(
+            "Configure the Nexus encryption key before binding password vault secrets."
+        )
+        return errors
+    for env_key, password_id in plan.secret_bindings.items():
+        if session.get(ApplicationPassword, password_id) is None:
+            errors.append(
+                f"Password vault entry for {env_key} ({password_id}) does not exist."
+            )
+    return errors
+
+
 def deployment_plan(
-    request: Request, value: DeployInput, owner: str, task: str
+    request: Request, session: Session, value: DeployInput, owner: str, task: str
 ) -> DeploymentPlan:
-    template = catalog_template(request.app.state.catalog, value.template_id)
+    templates = load_all_templates(request.app.state.catalog, session)
+    template = catalog_template(templates, value.template_id)
     project = f"nexusapp-{owner.replace('-', '')[:12]}-{task.replace('-', '')[:12]}"
-    return make_plan(template, value, owner, project)
+    plan = make_plan(template, value, owner, project)
+    secret_errors = validate_secret_bindings(request, session, plan)
+    if secret_errors:
+        raise ApiProblem(422, "secret_missing", secret_errors[0])
+    return plan
 
 
 @router.get("/templates", operation_id="listCatalogTemplates")
 def list_templates(request: Request, _admin: Admin) -> list[CatalogTemplate]:
+    with Session(request.app.state.engine) as session:
+        templates = load_all_templates(request.app.state.catalog, session)
     return sorted(
-        request.app.state.catalog.values(),
+        templates.values(),
         key=lambda template: template.name.casefold(),
     )
 
 
+@router.post(
+    "/custom",
+    operation_id="importCustomTemplate",
+    status_code=201,
+    dependencies=WRITES,
+)
+def import_custom_template(
+    payload: CustomTemplateInput, request: Request, admin: Admin
+) -> CatalogTemplate:
+    template = parse_custom_template(payload.yaml_text, set(request.app.state.catalog))
+    now = int(time())
+    with Session(request.app.state.engine) as session:
+        existing = session.get(CustomCatalogTemplate, template.id)
+        if existing is not None:
+            raise ApiProblem(
+                409,
+                "template_exists",
+                "A custom template with this id already exists. Delete it before re-importing.",
+            )
+        session.add(
+            CustomCatalogTemplate(
+                id=template.id,
+                name=template.name,
+                yaml_text=payload.yaml_text,
+                created_by=admin.username,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        session.add(audit_event(admin.username, "catalog.custom.import", template.id))
+        session.commit()
+    return template
+
+
+@router.delete(
+    "/custom/{template_id}",
+    operation_id="deleteCustomTemplate",
+    status_code=204,
+    dependencies=WRITES,
+)
+def delete_custom_template(
+    template_id: Slug, request: Request, admin: Admin
+) -> Response:
+    with Session(request.app.state.engine) as session:
+        row = session.get(CustomCatalogTemplate, template_id)
+        if row is None:
+            raise ApiProblem(
+                404,
+                "template_missing",
+                "The requested custom application template does not exist.",
+            )
+        in_use = session.scalar(
+            select(Deployment.id)
+            .where(Deployment.template_id == template_id, Deployment.state != "removed")
+            .limit(1)
+        )
+        if in_use is not None:
+            raise ApiProblem(
+                409,
+                "template_in_use",
+                "Remove existing deployments using this template before deleting it.",
+            )
+        session.delete(row)
+        session.add(audit_event(admin.username, "catalog.custom.delete", template_id))
+        session.commit()
+    return Response(status_code=204)
+
+
 @router.post("/preview", operation_id="previewDeployment", dependencies=WRITES)
 def preview(payload: DeployInput, request: Request, _admin: Admin) -> Preflight:
-    template = catalog_template(request.app.state.catalog, payload.template_id)
-    version = catalog_version(template, payload.version)
-    plan = make_plan(template, payload, "preview", "nexusapp-preview")
-    architecture, blockers = request.app.state.deployment_engine.blockers(
-        plan, template.requirements, set(version.download_bytes)
-    )
     with Session(request.app.state.engine) as session:
+        templates = load_all_templates(request.app.state.catalog, session)
+        template = catalog_template(templates, payload.template_id)
+        version = catalog_version(template, payload.version)
+        plan = make_plan(template, payload, "preview", "nexusapp-preview")
+        architecture, blockers = request.app.state.deployment_engine.blockers(
+            plan, template.requirements, set(version.download_bytes)
+        )
+        blockers.extend(validate_secret_bindings(request, session, plan))
         if session.scalar(
             select(Application.id).where(Application.name == payload.name)
         ) or session.scalar(
@@ -221,8 +331,8 @@ def deploy(
 ) -> OperationStatus:
     ensure_docker(request)
     owner, task = str(uuid4()), str(uuid4())
-    plan = deployment_plan(request, payload, owner, task)
     with Session(request.app.state.engine, expire_on_commit=False) as session:
+        plan = deployment_plan(request, session, payload, owner, task)
         if session.scalar(
             select(Application.id).where(Application.name == payload.name)
         ):
@@ -316,7 +426,7 @@ def upgrade(
             ports=current.ports,
             environment=current.environment,
         )
-        candidate = deployment_plan(request, values, deployment.id, task)
+        candidate = deployment_plan(request, session, values, deployment.id, task)
         return reserve(
             request,
             session,

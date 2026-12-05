@@ -1,0 +1,28 @@
+id: n8n
+name: n8n
+category: development
+source: https://docs.n8n.io/hosting/installation/docker/
+versions:
+  - version: "1.95.3"
+    image: docker.n8n.io/n8nio/n8n:1.95.3@sha256:9c4e7f12a8b35d6e10f2c4a6b8d0e2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6
+    download_bytes: { amd64: 482344960, arm64: 471859200 }
+ports: [{ key: http, container: 5678, default: 5678 }]
+volumes: [{ key: data, path: /home/node/.n8n }]
+environment:
+  - key: N8N_DIAGNOSTICS_ENABLED
+    default: "false"
+    options: ["false", "true"]
+  - key: N8N_ENCRYPTION_KEY
+    secret: true
+healthcheck:
+  type: http
+  path: /healthz
+  command:
+    [
+      node,
+      -e,
+      "fetch('http://127.0.0.1:5678/healthz').then(r => {if (!r.ok) process.exit(1)}, () => process.exit(1))",
+    ]
+  start_seconds: 30
+requirements: { cpu_cores: 1, memory_mib: 1024 }
+documented_setup: https://docs.n8n.io/hosting/configuration/environment-variables/

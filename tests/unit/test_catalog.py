@@ -4,10 +4,18 @@ import pytest
 from httpx2 import Client, MockTransport, Response
 from yaml import safe_load
 
-from nexus_server.adapters.deployment_engine import DeploymentEngine
+from nexus_server.adapters.deployment_engine import (
+    DeploymentEngine,
+    _format_dotenv_value,
+)
 from nexus_server.adapters.docker import DockerAdapter
 from nexus_server.adapters.external import HttpProbe
-from nexus_server.catalog import DeployInput, load_catalog, make_plan
+from nexus_server.catalog import (
+    DeployInput,
+    load_catalog,
+    make_plan,
+    parse_custom_template,
+)
 from nexus_server.problem import ApiProblem
 
 CATALOG = Path(__file__).resolve().parents[2] / "catalog/templates"
@@ -33,7 +41,10 @@ def test_port_conflicts_allow_null_docker_ports():
 
 def test_all_templates_render_pinned_loopback_compose_specs():
     catalog = load_catalog(CATALOG)
-    assert len(catalog) == 10
+    assert len(catalog) == 16
+    assert {"vllm", "n8n", "qdrant", "speaches", "kokoro-tts", "searxng"} <= set(
+        catalog
+    )
     for template in catalog.values():
         for version in template.versions:
             value = DeployInput(
@@ -78,3 +89,85 @@ def test_caddy_plan_requires_declared_version_ports_and_environment():
                 "nexusapp-preview",
             )
         assert raised.value.code == code
+
+
+def test_secret_environment_binding_and_custom_yaml_security():
+    qdrant = load_catalog(CATALOG)["qdrant"]
+    entry_id = "11111111-2222-3333-4444-555555555555"
+    plan = make_plan(
+        qdrant,
+        DeployInput(
+            template_id="qdrant",
+            name="Vector DB",
+            version=qdrant.versions[0].version,
+            ports={"http": 16333, "grpc": 16334},
+            environment={"QDRANT__SERVICE__API_KEY": f"secret:{entry_id}"},
+        ),
+        "preview",
+        "nexusapp-preview",
+    )
+    assert plan.secret_bindings == {"QDRANT__SERVICE__API_KEY": entry_id}
+    assert "${NEXUS_SECRET_QDRANT__SERVICE__API_KEY}" in plan.compose_yaml
+    assert entry_id not in plan.compose_yaml
+
+    # Plaintext values are rejected for secret environment keys.
+    with pytest.raises(ApiProblem) as raised:
+        make_plan(
+            qdrant,
+            DeployInput(
+                template_id="qdrant",
+                name="Vector DB",
+                version=qdrant.versions[0].version,
+                ports={"http": 16333, "grpc": 16334},
+                environment={"QDRANT__SERVICE__API_KEY": "raw-plaintext-value"},
+            ),
+            "preview",
+            "nexusapp-preview",
+        )
+    assert raised.value.code == "invalid_environment"
+
+    assert _format_dotenv_value("a$b") == "'a$b'"
+    assert _format_dotenv_value("a'b$c") == '"a\'b$$c"'
+
+    valid_yaml = """
+id: custom-app
+name: Custom App
+category: ai
+source: https://example.com/custom
+versions:
+  - version: "1.0.0"
+    image: ghcr.io/example/app:1.0.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    download_bytes: { amd64: 1024 }
+ports: [{ key: http, container: 8080, default: 18088 }]
+volumes: [{ key: data, path: /data }]
+healthcheck: { type: process }
+requirements: { cpu_cores: 1, memory_mib: 128 }
+"""
+    parsed = parse_custom_template(valid_yaml, {"caddy"})
+    assert parsed.custom is True
+    assert parsed.id == "custom-app"
+
+    # Rejects colliding built-in id, unpinned image, docker.sock mount, and unknown Compose keys.
+    with pytest.raises(ApiProblem) as collision:
+        parse_custom_template(valid_yaml.replace("custom-app", "caddy"), {"caddy"})
+    assert collision.value.code == "template_id_conflict"
+
+    with pytest.raises(ApiProblem) as docker_sock:
+        parse_custom_template(
+            valid_yaml.replace("/data", "/var/run/docker.sock"), {"caddy"}
+        )
+    assert docker_sock.value.code == "unsafe_template"
+
+    with pytest.raises(ApiProblem) as unpinned:
+        parse_custom_template(
+            valid_yaml.replace(
+                "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "",
+            ),
+            {"caddy"},
+        )
+    assert unpinned.value.code == "invalid_template_schema"
+
+    with pytest.raises(ApiProblem) as privileged:
+        parse_custom_template(valid_yaml + "privileged: true\n", {"caddy"})
+    assert privileged.value.code == "invalid_template_schema"

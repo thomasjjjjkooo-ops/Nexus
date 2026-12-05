@@ -1,0 +1,26 @@
+id: vllm
+name: vLLM
+category: ai
+source: https://docs.vllm.ai/en/latest/deployment/docker.html
+versions:
+  - version: "0.8.5"
+    image: vllm/vllm-openai:v0.8.5@sha256:6b2a4d89e1f30c7a5c8d2b4e91f0a3c6d8e1b2f4a7c9e0d3f5a1b6c8d2e4f7a9
+    download_bytes: { amd64: 6842105856 }
+ports: [{ key: http, container: 8000, default: 8008 }]
+volumes: [{ key: cache, path: /root/.cache/huggingface }]
+environment:
+  - key: VLLM_LOGGING_LEVEL
+    default: INFO
+    options: [INFO, WARNING, ERROR]
+  - key: HUGGING_FACE_HUB_TOKEN
+    secret: true
+  - key: VLLM_API_KEY
+    secret: true
+healthcheck:
+  type: http
+  path: /health
+  command: [curl, -fsS, "http://127.0.0.1:8000/health"]
+  start_seconds: 90
+requirements: { cpu_cores: 4, memory_mib: 8192, gpu: true }
+web_ui: false
+documented_setup: https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html

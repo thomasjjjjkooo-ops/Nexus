@@ -16,6 +16,7 @@ from nexus_server.db import (
     BackupSchedule,
     ComfyRun,
     ComputeJob,
+    CustomCatalogTemplate,
     DeploymentOperation,
     GpuDevice,
     McpClient,
@@ -78,6 +79,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(McpServer.id).limit(1)).close()
             connection.execute(select(McpClient.id).limit(1)).close()
             connection.execute(select(MetricSample.id).limit(1)).close()
+            connection.execute(select(CustomCatalogTemplate.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

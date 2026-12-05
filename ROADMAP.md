@@ -235,3 +235,11 @@
 - 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 121 个文件）、96 项 `pytest`（含新增 `tests/integration/test_heterogeneous_gpu_and_agent_version.py` 覆盖 `rocm`/`intel` GPU 协议与 `/api/v1/gpu` 展示，以及 `/api/v1/nodes` 版本落后检测与缺失能力识别）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 19 项 Playwright E2E（含更新 `tests/e2e/nodes.spec.ts` 与 `tests/e2e/metrics_history.spec.ts` 验证升级提示与 `AMD ROCm` 显卡渲染）全部通过。
 - 尚待验证：本机未装配真实 AMD ROCm 与 Intel Arc 独立显卡，上述遥测解析基于官方 `rocm-smi`/`xpu-smi` JSON 夹具完成；接入真实硬件后可实测多卡温度、功耗与显存采样。
+
+### 应用目录扩展（AI 模板 + 自定义导入）与密钥库联动验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 123 个文件）、98 项 `pytest`（含扩展 `tests/unit/test_catalog.py` 验证 16 个内置模板渲染、自定义模板安全拦截与密钥绑定格式化；新增 `tests/integration/test_catalog_custom_and_secrets.py` 验证自定义 YAML 导入/冲突/不安全拦截/删除审计与 `secret:<id>` 密码库预览脱敏和 `DeploymentWorker.resolve_secrets` 解密；以及 Alembic `0022` 空库/已有库升降级回归）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 20 项 Playwright E2E（含扩展 `tests/e2e/catalog.spec.ts` 验证新增 AI 模板展示、导入自定义 YAML、绑定密码管理器条目、预览仅显示 `${NEXUS_SECRET_...}` 且无明文泄露以及删除自定义模板）全部通过。
+- 尚待验证：在具备公网镜像拉取权限的 Docker Engine 宿主机上逐一实测 6 个新增模板（`vllm`/`n8n`/`qdrant`/`speaches`/`kokoro-tts`/`searxng`）的真实上游镜像摘要拉取与容器启动健康检查。

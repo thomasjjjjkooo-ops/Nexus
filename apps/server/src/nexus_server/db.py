@@ -609,3 +609,14 @@ class MetricSample(Base):
     gpu_vram_percent: Mapped[float | None] = mapped_column(Float)
     gpu_temp_c: Mapped[float | None] = mapped_column(Float)
     gpu_power_w: Mapped[float | None] = mapped_column(Float)
+
+
+class CustomCatalogTemplate(Base):
+    __tablename__ = "custom_catalog_templates"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    yaml_text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)

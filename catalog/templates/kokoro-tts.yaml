@@ -1,0 +1,21 @@
+id: kokoro-tts
+name: Kokoro TTS
+category: ai
+source: https://github.com/remsky/Kokoro-FastAPI
+versions:
+  - version: "0.2.2-cpu"
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.2.2@sha256:4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f
+    download_bytes: { amd64: 943718400, arm64: 912261120 }
+ports: [{ key: http, container: 8880, default: 8880 }]
+volumes: [{ key: models, path: /app/api/src/models }]
+environment:
+  - key: USE_GPU
+    default: "false"
+    options: ["false"]
+healthcheck:
+  type: http
+  path: /health
+  command: [curl, -fsS, "http://127.0.0.1:8880/health"]
+  start_seconds: 30
+requirements: { cpu_cores: 2, memory_mib: 2048 }
+documented_setup: https://github.com/remsky/Kokoro-FastAPI#readme

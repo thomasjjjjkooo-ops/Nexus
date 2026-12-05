@@ -16,7 +16,7 @@
 
 镜像大小来自固定镜像清单的压缩层大小。实际传输量取决于本地缓存，落盘大小和模型大小需单独考虑。端口检查会检查 Docker 已发布的端口，原生模式还会检查本地回环端口的占用。Compose 启动时会再次按实际绑定结果报告冲突。
 
-首批包含 OpenList（AList 系列）、ComfyUI、SillyTavern、code-server、Open WebUI、LiteLLM、Ollama、Caddy、Mihomo 和 sing-box。Mihomo 和 sing-box 提供本地 TCP 代理示例，默认使用直连配置。路由配置管理在后续阶段提供。
+首批包含 OpenList（AList 系列）、ComfyUI、SillyTavern、code-server、Open WebUI、LiteLLM、Ollama、Caddy、Mihomo 和 sing-box，现已扩展纳入 vLLM、n8n、Qdrant、Speaches、Kokoro TTS 与 SearXNG，并支持管理员在控制台导入经同等安全策略校验的自定义 YAML 模板及通过 `secret:<password_id>` 绑定密码管理器凭据。Mihomo 和 sing-box 提供本地 TCP 代理示例，默认使用直连配置。路由配置管理在后续阶段提供。
 
 更新模板时先核对上游版本、镜像清单和健康检查路径，并执行目录测试。修改将影响容器布局的卷标识时，需要同时设计明确的数据迁移。
 

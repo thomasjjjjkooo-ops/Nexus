@@ -35,6 +35,14 @@ def error_detail(output: str) -> str:
     return text.strip()[-1600:]
 
 
+def _format_dotenv_value(value: str) -> str:
+    cleaned = value.replace("\r", "").replace("\n", " ")
+    if "'" not in cleaned:
+        return f"'{cleaned}'"
+    escaped = cleaned.replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$")
+    return f'"{escaped}"'
+
+
 class DeploymentEngine:
     def __init__(
         self, docker: DockerAdapter, docker_socket: str | None, runtime_scope: str
@@ -141,12 +149,27 @@ class DeploymentEngine:
                 )
             return stdout.strip()
 
-    def compose(self, plan: DeploymentPlan, *arguments: str, timeout: int = 900) -> str:
+    def compose(
+        self,
+        plan: DeploymentPlan,
+        *arguments: str,
+        timeout: int = 900,
+        secrets: dict[str, str] | None = None,
+    ) -> str:
         with TemporaryDirectory(prefix="nexus-compose-") as directory:
             manifest = Path(directory) / "compose.yaml"
             manifest.write_text(plan.compose_yaml, encoding="utf-8")
             env_file = Path(directory) / "compose.env"
-            env_file.touch()
+            lines = [
+                f"NEXUS_SECRET_{key}={_format_dotenv_value((secrets or {}).get(key, ''))}"
+                for key in plan.secret_bindings
+            ]
+            env_file.write_text(
+                "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8"
+            )
+            if os.name == "posix":
+                with suppress(OSError):
+                    os.chmod(env_file, 0o600)
             return self.run(
                 "compose",
                 "--ansi",
@@ -338,7 +361,13 @@ class DeploymentEngine:
             if ids:
                 self.run("rm", "-f", *ids.splitlines(), timeout=20)
 
-    def start(self, plan: DeploymentPlan, owner: str) -> str:
+    def start(
+        self,
+        plan: DeploymentPlan,
+        owner: str,
+        *,
+        secrets: dict[str, str] | None = None,
+    ) -> str:
         self.compose(
             plan,
             "up",
@@ -349,6 +378,7 @@ class DeploymentEngine:
             "--wait-timeout",
             str(plan.wait_seconds),
             timeout=plan.wait_seconds + 30,
+            secrets=secrets,
         )
         identity = self.compose(plan, "ps", "--quiet", "app", timeout=15)
         container = self.docker.inspect(identity)

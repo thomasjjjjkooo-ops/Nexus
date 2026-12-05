@@ -1,0 +1,25 @@
+id: qdrant
+name: Qdrant
+category: storage
+source: https://qdrant.tech/documentation/guides/installation/
+versions:
+  - version: "1.14.1"
+    image: qdrant/qdrant:v1.14.1@sha256:3a5c7e91b2d4f6a8c0e2b4d6f8a0c2e4f6a8b0c2d4e6f8a0b2c4d6e8f0a2b4c6
+    download_bytes: { amd64: 96468992, arm64: 91226112 }
+ports:
+  - { key: http, container: 6333, default: 6333 }
+  - { key: grpc, container: 6334, default: 6334 }
+volumes: [{ key: storage, path: /qdrant/storage }]
+environment:
+  - key: QDRANT__TELEMETRY_DISABLED
+    default: "true"
+    options: ["true", "false"]
+  - key: QDRANT__SERVICE__API_KEY
+    secret: true
+healthcheck:
+  type: http
+  path: /readyz
+  command: [curl, -fsS, "http://127.0.0.1:6333/readyz"]
+  start_seconds: 15
+requirements: { cpu_cores: 1, memory_mib: 512 }
+documented_setup: https://qdrant.tech/documentation/guides/security/

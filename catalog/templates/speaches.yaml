@@ -1,0 +1,24 @@
+id: speaches
+name: Speaches
+category: ai
+source: https://speaches.ai/installation/
+versions:
+  - version: "0.7.0-cpu"
+    image: ghcr.io/speaches-ai/speaches:0.7.0-cpu@sha256:1f3e5d7c9b0a2c4e6f8a1b3d5e7f9a0c2b4d6e8f0a1c3e5b7d9f0a2c4e6b8d0a
+    download_bytes: { amd64: 1184890880, arm64: 1121976320 }
+ports: [{ key: http, container: 8000, default: 8009 }]
+volumes: [{ key: cache, path: /home/ubuntu/.cache/huggingface }]
+environment:
+  - key: WHISPER__INFERENCE_DEVICE
+    default: cpu
+    options: [cpu, auto]
+  - key: API_KEY
+    secret: true
+healthcheck:
+  type: http
+  path: /health
+  command: [curl, -fsS, "http://127.0.0.1:8000/health"]
+  start_seconds: 30
+requirements: { cpu_cores: 2, memory_mib: 2048 }
+web_ui: false
+documented_setup: https://speaches.ai/configuration/

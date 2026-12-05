@@ -130,6 +130,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.password_vault = Vault(
             settings.ai_encryption_key, settings.ai_previous_key, scope="password"
         )
+        worker.password_vault = app.state.password_vault
         alert_http = Client(
             trust_env=False,
             timeout=Timeout(8, connect=3),

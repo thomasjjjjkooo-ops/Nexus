@@ -2,6 +2,11 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **应用目录扩展（AI 模板 + 自定义 YAML 导入）与密钥库联动**：
+  - 在 `catalog/templates/` 新增 6 个 `@sha256:` 摘要锁定的 AI/基础设施应用模板：`vLLM`、`n8n`、`Qdrant`、`Speaches`、`Kokoro TTS` 与 `SearXNG`（内置模板增至 16 个），并在 `catalog.py` 支持声明式敏感环境变量（`secret: true`）。
+  - 通过 Alembic `0022` 可逆迁移新增 `custom_catalog_templates` 表并接入 `/api/v1/health` 就绪检查；新增 `POST /api/v1/catalog/custom` 与 `DELETE /api/v1/catalog/custom/{template_id}` 管理员接口，内置严格安全校验（64 KiB 上限、仅允许 `@sha256:` 锁定镜像、`extra="forbid"` 阻断特权/宿主机绑定、禁止 `docker.sock` 与路径穿越、禁止覆盖内置模板、要求 `https://` 文档链接）并写入 `catalog.custom.import`/`delete` 审计日志。
+  - 实现部署参数与密码管理器（`ApplicationPassword`）的 `secret:<password_id>` 联动：拒绝向敏感环境变量传入明文；Compose 预览与数据库计划仅保留 `${NEXUS_SECRET_<KEY>}` 占位符与绑定 ID，不暴露明文；`DeploymentWorker` 在容器启动瞬间经 `password_vault` 解密写入一次性受限临时 `.env` 文件注入容器，随后自动销毁。
+  - 升级 `/catalog` 前端控制台（中英双语）：新增分类筛选栏、自定义 YAML 模板导入面板与一键示例模板、自定义模板徽章与删除操作，以及敏感环境变量的密钥库下拉选择器。
 - 新增 **异构 GPU 遥测（AMD ROCm / Intel Arc）与 Agent 版本管理**：
   - 扩展 Go Agent（`apps/agent/gpu.go`、`apps/agent/gpu_test.go`）：在 NVIDIA NVML 与 Apple Silicon 之外，新增 AMD ROCm（`rocm-smi` JSON 输出，后端 `rocm`）与 Intel Arc（`xpu-smi discovery -j`，后端 `intel`）只读遥测采集与单元测试。
   - 扩展节点协议（`node_protocol.py`）与节点管理接口（`nodes_api.py`）：支持 `cuda`/`metal`/`rocm`/`intel` 四种异构 GPU 后端；`/api/v1/nodes` 返回控制平面推荐版本 `recommended_agent_version` 以及各节点的 `agent_version`、`version_outdated` 语义化版本落后标识与 `missing_capabilities` 缺失能力列表。

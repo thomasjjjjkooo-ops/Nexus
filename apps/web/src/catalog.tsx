@@ -12,12 +12,46 @@ type DeployInput = Types["DeployInput"];
 type Deployment = Types["DeploymentStatus"];
 type Operation = Types["OperationStatus"];
 type Preview = Types["Preflight"];
+type PasswordList = Types["PasswordList"];
+
+const SAMPLE_CUSTOM_YAML = `id: custom-nginx
+name: Custom Static Site
+category: network
+source: https://hub.docker.com/_/nginx
+versions:
+  - version: "1.27.5-alpine"
+    image: nginx:1.27.5-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    download_bytes: { amd64: 20480000, arm64: 19800000 }
+ports: [{ key: http, container: 80, default: 18090 }]
+volumes: [{ key: html, path: /usr/share/nginx/html }]
+environment:
+  - key: SITE_API_SECRET
+    secret: true
+healthcheck: { type: process }
+requirements: { cpu_cores: 1, memory_mib: 128 }
+`;
 
 const english = {
+  all: "All",
   storage: "Storage",
   ai: "AI services",
   development: "Development",
   network: "Network",
+  custom: "Custom",
+  importCustom: "Import custom YAML",
+  importTitle: "Import custom catalog template",
+  importHint:
+    "Custom templates must use @sha256:-pinned images, loopback ports, and named volumes. Host binds and docker.sock mounts are blocked.",
+  yamlLabel: "Template YAML",
+  loadSample: "Load sample YAML",
+  importSubmit: "Import template",
+  deleteCustom: "Delete template",
+  secretVault: "Password vault binding",
+  secretUnset: "None (leave unset)",
+  secretHint:
+    "Encrypted at rest in Password Manager; Compose preview uses ${NEXUS_SECRET_...} without exposing plaintext.",
+  secretVaultDisabled:
+    "Password Manager encryption key is not configured on this server.",
   configure: "Configure",
   details: "Deployment plan",
   version: "Version",
@@ -77,10 +111,25 @@ const english = {
   dataCopies: "Owned data volumes",
 };
 const chinese: Record<keyof typeof english, string> = {
+  all: "全部",
   storage: "存储",
   ai: "AI 服务",
   development: "开发",
   network: "网络",
+  custom: "自定义",
+  importCustom: "导入自定义 YAML",
+  importTitle: "导入自定义目录模板",
+  importHint:
+    "自定义模板必须使用 @sha256: 摘要锁定镜像、回环端口与命名卷，禁止宿主机绑定与 docker.sock 挂载。",
+  yamlLabel: "模板 YAML",
+  loadSample: "填入示例 YAML",
+  importSubmit: "导入模板",
+  deleteCustom: "删除模板",
+  secretVault: "密钥库绑定",
+  secretUnset: "不绑定（留空）",
+  secretHint:
+    "凭据来自密码管理器加密存储；Compose 预览仅显示 ${NEXUS_SECRET_...} 占位符，不暴露明文。",
+  secretVaultDisabled: "服务端尚未配置密码管理器加密密钥。",
   configure: "配置",
   details: "部署计划",
   version: "版本",
@@ -172,6 +221,12 @@ function TemplateForm({
 }) {
   const client = useQueryClient();
   const [version, setVersion] = useState(template.versions[0].version);
+  const hasSecrets = (template.environment ?? []).some((item) => item.secret);
+  const passwords = useQuery({
+    queryKey: ["passwords"],
+    queryFn: ({ signal }) => api<PasswordList>("/passwords", { signal }),
+    enabled: hasSecrets,
+  });
   const selectedVersion =
     template.versions.find((entry) => entry.version === version) ??
     template.versions[0];
@@ -260,16 +315,36 @@ function TemplateForm({
               <small className="muted">{c("localOnly")}</small>
             </label>
           ))}
-          {(template.environment ?? []).map((item) => (
-            <label key={item.key}>
-              {item.key}
-              <select name={item.key} defaultValue={item.default}>
-                {item.options.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-          ))}
+          {(template.environment ?? []).map((item) =>
+            item.secret ? (
+              <label key={item.key}>
+                {item.key} ({c("secretVault")})
+                <select name={item.key} defaultValue="">
+                  <option value="">{c("secretUnset")}</option>
+                  {(passwords.data?.entries ?? []).map((entry) => (
+                    <option key={entry.id} value={"secret:" + entry.id}>
+                      {entry.application}
+                      {entry.username ? " (" + entry.username + ")" : ""}
+                    </option>
+                  ))}
+                </select>
+                <small className="muted">
+                  {passwords.data && !passwords.data.enabled
+                    ? c("secretVaultDisabled")
+                    : c("secretHint")}
+                </small>
+              </label>
+            ) : (
+              <label key={item.key}>
+                {item.key}
+                <select name={item.key} defaultValue={item.default ?? ""}>
+                  {(item.options ?? []).map((value) => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            ),
+          )}
         </div>
         <dl className="catalog-facts">
           <div>
@@ -359,12 +434,120 @@ function TemplateForm({
 }
 
 export function Catalog({ onQueued }: { onQueued: () => void }) {
+  const client = useQueryClient();
   const [selected, setSelected] = useState<Template | null>(null);
+  const [category, setCategory] = useState<
+    "all" | "ai" | "storage" | "development" | "network"
+  >("all");
+  const [importing, setImporting] = useState(false);
+  const [yamlText, setYamlText] = useState("");
   const templates = useTemplates();
+  const importTemplate = useMutation({
+    mutationFn: (text: string) =>
+      api<Template>("/catalog/custom", {
+        method: "POST",
+        body: { yaml_text: text },
+      }),
+    onSuccess: (created) => {
+      setYamlText("");
+      setImporting(false);
+      setSelected(created);
+      void client.invalidateQueries({ queryKey: ["catalog-templates"] });
+    },
+  });
+  const deleteTemplate = useMutation({
+    mutationFn: (templateId: string) =>
+      api<void>("/catalog/custom/" + encodeURIComponent(templateId), {
+        method: "DELETE",
+      }),
+    onSuccess: (_data, templateId) => {
+      if (selected?.id === templateId) setSelected(null);
+      void client.invalidateQueries({ queryKey: ["catalog-templates"] });
+    },
+  });
   if (templates.isPending) return <p role="status">{t("loading")}</p>;
   if (templates.isError) return <ErrorBanner error={templates.error} />;
+  const visible =
+    category === "all"
+      ? templates.data
+      : templates.data.filter((item) => item.category === category);
   return (
     <>
+      <div className="button-row" style={{ marginBottom: "0.75rem" }}>
+        {(["all", "ai", "storage", "development", "network"] as const).map(
+          (item) => (
+            <button
+              key={item}
+              type="button"
+              className={category === item ? "button primary" : "button"}
+              onClick={() => setCategory(item)}
+            >
+              {c(item)}
+            </button>
+          ),
+        )}
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            importTemplate.reset();
+            setImporting((open) => !open);
+          }}
+        >
+          {c("importCustom")}
+        </button>
+      </div>
+      {importing && (
+        <section className="panel editor" aria-labelledby="custom-import-title">
+          <h2 id="custom-import-title">{c("importTitle")}</h2>
+          <p className="muted">{c("importHint")}</p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              importTemplate.mutate(yamlText);
+            }}
+          >
+            <label>
+              {c("yamlLabel")}
+              <textarea
+                rows={12}
+                value={yamlText}
+                onChange={(event) => setYamlText(event.target.value)}
+                required
+                spellCheck={false}
+                style={{ fontFamily: "monospace", width: "100%" }}
+              />
+            </label>
+            {importTemplate.isError && (
+              <ErrorBanner error={importTemplate.error} />
+            )}
+            <div className="button-row" style={{ marginTop: "0.5rem" }}>
+              <button
+                type="submit"
+                className="button primary"
+                disabled={importTemplate.isPending || !yamlText.trim()}
+              >
+                {importTemplate.isPending ? t("fetching") : c("importSubmit")}
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={() => setYamlText(SAMPLE_CUSTOM_YAML)}
+              >
+                {c("loadSample")}
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={() => setImporting(false)}
+              >
+                {t("cancel")}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+      {deleteTemplate.isError && <ErrorBanner error={deleteTemplate.error} />}
       {selected && (
         <TemplateForm
           key={selected.id}
@@ -374,9 +557,15 @@ export function Catalog({ onQueued }: { onQueued: () => void }) {
         />
       )}
       <div className="catalog-grid">
-        {templates.data.map((template) => (
+        {visible.map((template) => (
           <article className="panel catalog-card" key={template.id}>
-            <span className="muted">{c(template.category)}</span>
+            <div
+              className="button-row"
+              style={{ justifyContent: "space-between" }}
+            >
+              <span className="muted">{c(template.category)}</span>
+              {template.custom && <Badge tone="muted">{c("custom")}</Badge>}
+            </div>
             <h2>{template.name}</h2>
             <p>
               {template.versions[0].version} ·{" "}
@@ -410,17 +599,29 @@ export function Catalog({ onQueued }: { onQueued: () => void }) {
                   </a>
                 )}
             </div>
-            <button
-              type="button"
-              className="button"
-              onClick={() => setSelected(template)}
-            >
-              {c("configure")}
-            </button>
+            <div className="button-row">
+              <button
+                type="button"
+                className="button"
+                onClick={() => setSelected(template)}
+              >
+                {c("configure")}
+              </button>
+              {template.custom && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={deleteTemplate.isPending}
+                  onClick={() => deleteTemplate.mutate(template.id)}
+                >
+                  {c("deleteCustom")}
+                </button>
+              )}
+            </div>
           </article>
         ))}
       </div>
-      {templates.data.length === 0 && <p>{c("noTemplates")}</p>}
+      {visible.length === 0 && <p>{c("noTemplates")}</p>}
     </>
   );
 }

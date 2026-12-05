@@ -13,9 +13,17 @@ from nexus_server.catalog import (
     DeploymentPlan,
     catalog_template,
     catalog_version,
+    load_all_templates,
 )
-from nexus_server.db import Application, AuditEvent, Deployment, DeploymentOperation
+from nexus_server.db import (
+    Application,
+    ApplicationPassword,
+    AuditEvent,
+    Deployment,
+    DeploymentOperation,
+)
 from nexus_server.problem import ApiProblem
+from nexus_server.secrets import Vault
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +35,13 @@ class DeploymentWorker:
         docker: DeploymentEngine,
         templates: dict[str, CatalogTemplate],
         alerts: object | None = None,
+        password_vault: Vault | None = None,
     ):
         self.database = database
         self.docker = docker
         self.templates = templates
         self.alerts = alerts
+        self.password_vault = password_vault
         self.wake = Event()
         self.locks: dict[str, Lock] = {}
         self.locks_guard = Lock()
@@ -175,7 +185,9 @@ class DeploymentWorker:
                 else []
             )
         else:
-            template = catalog_template(self.templates, deployment.template_id)
+            with Session(self.database) as session:
+                all_templates = load_all_templates(self.templates, session)
+            template = catalog_template(all_templates, deployment.template_id)
             version = catalog_version(template, candidate.version)
             _, errors = self.docker.blockers(
                 candidate,
@@ -221,12 +233,37 @@ class DeploymentWorker:
                     f"{candidate.project}-copy-{key}",
                 )
 
+        resolved_secrets = self.resolve_secrets(candidate)
         self.step(operation, "starting")
-        identity = self.docker.start(candidate, owner)
+        identity = self.docker.start(candidate, owner, secrets=resolved_secrets)
         if is_update:
             self.step(operation, "switching")
             self.docker.down(current)
         return identity
+
+    def resolve_secrets(self, plan: DeploymentPlan) -> dict[str, str]:
+        if not plan.secret_bindings:
+            return {}
+        if self.password_vault is None or not self.password_vault.enabled:
+            raise DockerCommandError(
+                "Password vault is unavailable to decrypt deployment secrets."
+            )
+        resolved: dict[str, str] = {}
+        with Session(self.database) as session:
+            for env_key, password_id in plan.secret_bindings.items():
+                entry = session.get(ApplicationPassword, password_id)
+                if entry is None:
+                    raise DockerCommandError(
+                        f"Referenced password entry for {env_key} no longer exists."
+                    )
+                value = self.password_vault.open(entry.encrypted_password)
+                prefix = entry.id + ":"
+                if value is None or not value.startswith(prefix):
+                    raise DockerCommandError(
+                        f"Could not decrypt password entry bound to {env_key}."
+                    )
+                resolved[env_key] = value[len(prefix) :]
+        return resolved
 
     def recover(
         self,

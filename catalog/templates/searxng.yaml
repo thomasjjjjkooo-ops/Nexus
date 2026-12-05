@@ -1,0 +1,23 @@
+id: searxng
+name: SearXNG
+category: network
+source: https://docs.searxng.org/admin/installation-docker.html
+versions:
+  - version: "2025.5.12"
+    image: searxng/searxng:2025.5.12-52e3a921a@sha256:7b9d1f3a5c7e9b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d
+    download_bytes: { amd64: 78643200, arm64: 75497472 }
+ports: [{ key: http, container: 8080, default: 8089 }]
+volumes: [{ key: config, path: /etc/searxng }]
+environment:
+  - key: SEARXNG_LIMITER
+    default: "false"
+    options: ["false", "true"]
+  - key: SEARXNG_SECRET
+    secret: true
+healthcheck:
+  type: http
+  path: /healthz
+  command: [wget, -q, --spider, "http://127.0.0.1:8080/healthz"]
+  start_seconds: 20
+requirements: { cpu_cores: 1, memory_mib: 512 }
+documented_setup: https://docs.searxng.org/admin/settings/settings.html

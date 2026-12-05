@@ -157,6 +157,11 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         assert "metric_samples" not in inspect(engine).get_table_names()
         command.upgrade(config, "head")
         assert "metric_samples" in inspect(engine).get_table_names()
+        assert "custom_catalog_templates" in inspect(engine).get_table_names()
+        command.downgrade(config, "0021")
+        assert "custom_catalog_templates" not in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "custom_catalog_templates" in inspect(engine).get_table_names()
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")
