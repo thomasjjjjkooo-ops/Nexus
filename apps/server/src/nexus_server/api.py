@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from nexus_server.db import (
     AiModel,
+    AlertChannel,
     Application,
     ApplicationPassword,
     ComfyRun,
@@ -62,6 +63,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(OidcAccount.user_id).limit(1)).close()
             connection.execute(select(OidcTransaction.state_hash).limit(1)).close()
             connection.execute(select(UiAppearance.id).limit(1)).close()
+            connection.execute(select(AlertChannel.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

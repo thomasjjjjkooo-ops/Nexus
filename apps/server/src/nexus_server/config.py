@@ -132,6 +132,8 @@ class Settings:
     ai_previous_key: str | None = field(default=None, repr=False)
     monitor_interval_seconds: int = 30
     monitor_retention_days: int = 30
+    alert_targets: frozenset[str] = frozenset()
+    alert_smtp_hosts: frozenset[str] = frozenset()
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -150,6 +152,11 @@ class Settings:
                 for target in os.environ.get("NEXUS_AI_ALLOWED_BASES", "").split(",")
                 if target.strip()
             )
+            alert_targets = frozenset(
+                str(adapter.validate_python(target.strip())).rstrip("/")
+                for target in os.environ.get("NEXUS_ALERT_TARGETS", "").split(",")
+                if target.strip()
+            )
             litellm = os.environ.get("NEXUS_LITELLM_URL")
             litellm_url = (
                 str(adapter.validate_python(litellm)).rstrip("/") if litellm else None
@@ -166,6 +173,26 @@ class Settings:
             raise ValueError(
                 "NEXUS_ALLOWED_HOSTS entries must be valid hostnames or IP addresses without wildcards."
             ) from None
+        smtp_hosts = []
+        for entry in os.environ.get("NEXUS_ALERT_SMTP_HOSTS", "").split(","):
+            raw_host = entry.strip()
+            if not raw_host:
+                continue
+            host_part, sep, port_part = raw_host.rpartition(":")
+            if not sep or not host_part:
+                raise ValueError(
+                    "NEXUS_ALERT_SMTP_HOSTS entries must be host:port values."
+                )
+            try:
+                norm_host = hostname(host_part)
+                port_num = int(port_part)
+                if not 1 <= port_num <= 65535:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(
+                    "NEXUS_ALERT_SMTP_HOSTS entries must be valid host:port values."
+                ) from None
+            smtp_hosts.append(f"{norm_host}:{port_num}")
         secure = os.environ.get("NEXUS_SECURE_COOKIES") == "1"
         production = os.environ.get("NEXUS_PRODUCTION") == "1"
         if production:
@@ -205,4 +232,6 @@ class Settings:
             monitor_retention_days=bounded_setting(
                 "NEXUS_MONITOR_RETENTION_DAYS", 30, 1, 365
             ),
+            alert_targets=alert_targets,
+            alert_smtp_hosts=frozenset(smtp_hosts),
         )

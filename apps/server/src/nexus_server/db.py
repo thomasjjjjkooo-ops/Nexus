@@ -390,3 +390,58 @@ class UiAppearance(Base):
     custom_css: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[int | None] = mapped_column(BigInteger)
     updated_by: Mapped[str | None] = mapped_column(String(64))
+
+
+class AlertChannel(Base):
+    __tablename__ = "alert_channels"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    target: Mapped[str] = mapped_column(String(2048))
+    config: Mapped[dict] = mapped_column(JSON)
+    secret_encrypted: Mapped[str | None] = mapped_column(Text)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+    __table_args__ = (Index("ix_alert_rules_event_enabled", "event_type", "enabled"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    event_type: Mapped[str] = mapped_column(String(40))
+    channel_id: Mapped[str] = mapped_column(
+        ForeignKey(AlertChannel.id, ondelete="CASCADE")
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    target_filter: Mapped[str | None] = mapped_column(String(160))
+    threshold: Mapped[float | None] = mapped_column(Float)
+    cooldown_seconds: Mapped[int] = mapped_column()
+    silence_during_maintenance: Mapped[bool] = mapped_column(Boolean)
+    last_triggered_at: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class AlertDelivery(Base):
+    __tablename__ = "alert_deliveries"
+    __table_args__ = (Index("ix_alert_deliveries_created_at", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    rule_id: Mapped[str | None] = mapped_column(
+        ForeignKey(AlertRule.id, ondelete="SET NULL")
+    )
+    channel_id: Mapped[str | None] = mapped_column(
+        ForeignKey(AlertChannel.id, ondelete="SET NULL")
+    )
+    channel_name: Mapped[str] = mapped_column(String(100))
+    event_type: Mapped[str] = mapped_column(String(40))
+    severity: Mapped[str] = mapped_column(String(16))
+    subject: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(24))
+    error: Mapped[str | None] = mapped_column(String(240))
+    created_at: Mapped[int] = mapped_column(BigInteger)

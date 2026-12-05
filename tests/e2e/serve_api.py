@@ -21,6 +21,13 @@ class HealthFixture(BaseHTTPRequestHandler):
         self.send_response(200 if self.path == "/ready" else 503)
         self.end_headers()
 
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length:
+            self.rfile.read(length)
+        self.send_response(200 if self.path == "/hook" else 404)
+        self.end_headers()
+
     def log_message(self, _format, *_args) -> None:
         pass
 
@@ -157,6 +164,7 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
         "http://127.0.0.1:18001/ready,http://127.0.0.1:18001/down"
     )
     os.environ["NEXUS_AI_ALLOWED_BASES"] = "http://127.0.0.1:18002"
+    os.environ["NEXUS_ALERT_TARGETS"] = "http://127.0.0.1:18001/hook"
     os.environ["NEXUS_NODES_ENABLED"] = "1"
     os.environ["NEXUS_LOGIN_PER_MINUTE"] = "60"
     command.upgrade(Config("alembic.ini"), "head")

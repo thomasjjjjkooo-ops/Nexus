@@ -355,6 +355,12 @@ class ServiceMonitorWorker:
                             continue
                     database.commit()
             self.prune_if_due(now)
+            alert_manager = getattr(self.state, "alerts", None)
+            if alert_manager is not None:
+                try:
+                    alert_manager.evaluate_system_state(now=now)
+                except Exception:
+                    logger.warning("Alert evaluation after monitor sweep failed.")
             return len(results), to_datetime(now)
 
 

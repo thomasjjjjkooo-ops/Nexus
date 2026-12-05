@@ -24,6 +24,8 @@
 
 界面自定义 CSS 仅允许管理员修改和重置，写入需要 `X-Nexus-Request: 1` 请求头并记入审计日志。服务端对 CSS 做大小上限（64 KiB）与安全校验，禁止 `@import`、外部 `url()` / `image-set()` 地址、旧版脚本绑定（`expression()`、`behavior`、`-moz-binding`、`javascript:`）以及 `</style` 标签，并解码 CSS 转义序列以防绕过。生效样式经同源 `/api/v1/appearance/custom.css`（`text/css`、`X-Content-Type-Options: nosniff`）加载，编辑期实时预览使用 Constructable Stylesheets（`adoptedStyleSheets`），无需放宽生产环境 `Content-Security-Policy: default-src 'self'`；任意页面附带 `?safe-css=1` 可临时绕过自定义样式以便恢复。
 
+告警通知渠道与规则仅允许管理员创建、编辑、删除、测试发送与触发评估（观察者仅可只读查看脱敏列表与推送历史），写入需携带 `X-Nexus-Request: 1` 并写入审计日志。HTTP(S) 通知渠道目标必须命中部署者显式配置的 `NEXUS_ALERT_TARGETS` 白名单（禁用环境代理与 HTTP 重定向），SMTP 目标必须命中 `NEXUS_ALERT_SMTP_HOSTS` 白名单。Webhook 签名密钥、Telegram Bot 令牌与 SMTP 密码经加密后保存在 SQLite，参与主密钥轮换（`rotate_secrets`）与加密备份，不返回明文且不写入日志或错误详情。节点处于维护模式时，启用静默策略的规则会自动拦截外发通知并记录 `suppressed` 投递历史。
+
 ## Docker 管理边界
 
 Docker Socket 是高权限入口，显式启用的 Compose 叠加文件会把本地 socket 提供给 API 进程。只读挂载限制对 socket 文件的写入，进程仍可通过 socket 调用 Engine 的有副作用方法。请在自身可信的本地环境使用此模式。

@@ -1508,3 +1508,65 @@ pre {
     grid-template-columns: 1fr;
   }
 }
+
+/* Shared console layout helpers */
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 0.75rem;
+  padding: 0.9rem;
+  margin: 0.75rem 0;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--canvas);
+}
+.form-grid h3,
+.form-grid .actions-row {
+  grid-column: 1 / -1;
+}
+.form-grid label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.form-grid label.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: end;
+}
+.form-grid input:not([type="checkbox"]),
+.form-grid select,
+.form-grid textarea {
+  width: 100%;
+  padding: 0.48rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.42rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}

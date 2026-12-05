@@ -7,6 +7,7 @@ from time import time
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -218,8 +219,9 @@ def test_appearance_survives_encrypted_backup_and_restore(tmp_path, monkeypatch)
         assert res.status_code == 200
 
     key = base64.urlsafe_b64decode(base64.urlsafe_b64encode(os.urandom(32)))
+    head = ScriptDirectory.from_config(alembic_cfg).get_current_head()
     revision = create_backup(source_db, archive, key)
-    assert revision == "0013"
+    assert revision == head
     restore_backup(archive, restored_db, key, config=alembic_cfg)
 
     restored_url = f"sqlite:///{restored_db.as_posix()}"

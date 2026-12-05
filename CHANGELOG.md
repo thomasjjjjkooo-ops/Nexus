@@ -2,6 +2,11 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **告警规则与通知中心（`/alerts`）**：
+  - 通过 Alembic `0014` 可逆迁移新增 `alert_channels`（加密凭据纳入主密钥轮换与加密备份）、`alert_rules` 与 `alert_deliveries` 表，并接入 `/api/v1/health` 就绪检查。
+  - 新增 `adapters/notifications.py` 外发通知适配器（支持 Webhook HMAC/Bearer、Telegram、Discord、飞书、钉钉、Bark 与 SMTP，强制校验 `NEXUS_ALERT_TARGETS` / `NEXUS_ALERT_SMTP_HOSTS` 白名单并禁用重定向）。
+  - 新增 `alerts.py` 规则评估与防风暴引擎（支持服务连续探活失败/恢复、节点离线、宿主机 CPU/内存/磁盘阈值、GPU 温度/显存阈值、目录部署失败与备份失败事件；内置冷却期去重，并与节点维护模式联动自动静默）。
+  - 新增 `/api/v1/alerts/*` 管理接口与中英双语 `/alerts` 控制台页面，支持渠道/规则 CRUD、一键测试推送、手动评估与投递历史追踪。
 - 新增 **CSS 自定义界面功能（`/appearance`）**：
   - 通过 Alembic `0013` 可逆迁移新增 `ui_appearance` 持久化表（随加密备份一并保存与恢复），并接入 `/api/v1/health` 数据库就绪检查。
   - 新增 `/api/v1/appearance` 管理员配置与重置接口（记录 `appearance.update` / `appearance.reset` 审计日志）及同源样式表输出 `/api/v1/appearance/custom.css`（`text/css; charset=utf-8`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store`）。

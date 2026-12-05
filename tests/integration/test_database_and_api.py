@@ -58,6 +58,16 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         assert "lmstudio_instances" in inspect(engine).get_table_names()
         assert "lmstudio_downloads" in inspect(engine).get_table_names()
         assert "ui_appearance" in inspect(engine).get_table_names()
+        assert "alert_channels" in inspect(engine).get_table_names()
+        assert "alert_rules" in inspect(engine).get_table_names()
+        assert "alert_deliveries" in inspect(engine).get_table_names()
+        command.downgrade(config, "0013")
+        assert "alert_channels" not in inspect(engine).get_table_names()
+        assert "alert_rules" not in inspect(engine).get_table_names()
+        assert "alert_deliveries" not in inspect(engine).get_table_names()
+        assert "ui_appearance" in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "alert_channels" in inspect(engine).get_table_names()
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")

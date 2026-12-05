@@ -22,9 +22,12 @@ from nexus_server.adapters.external import ExternalAdapter, HttpProbe
 from nexus_server.adapters.litellm import LiteLLM
 from nexus_server.adapters.lmstudio import LmStudio
 from nexus_server.adapters.network_services import NetworkServices
+from nexus_server.adapters.notifications import NotificationAdapter
 from nexus_server.adapters.oidc import OidcProvider
 from nexus_server.ai_gateway import admin_router as ai_router
 from nexus_server.ai_gateway import gateway_router
+from nexus_server.alerts import AlertManager
+from nexus_server.alerts_api import router as alerts_router
 from nexus_server.api import router
 from nexus_server.appearance import router as appearance_router
 from nexus_server.applications import router as apps_router
@@ -116,6 +119,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.password_vault = Vault(
             settings.ai_encryption_key, settings.ai_previous_key, scope="password"
         )
+        alert_http = Client(
+            trust_env=False,
+            timeout=Timeout(8, connect=3),
+            limits=Limits(max_connections=8),
+        )
+        app.state.notifications = NotificationAdapter(
+            alert_http, settings.alert_targets, settings.alert_smtp_hosts
+        )
+        app.state.alerts = AlertManager(
+            app.state.engine,
+            app.state.notifications,
+            app.state.ai_vault,
+            settings.database_url,
+        )
+        worker.alerts = app.state.alerts
         app.state.ai_registry_lock = Lock()
         app.state.ai_usage_lock = Lock()
         app.state.ai_event_key = token_bytes(32)
@@ -164,6 +182,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if docker_client is not None:
                 docker_client.close()
             probe_client.close()
+            alert_http.close()
             comfy_http.close()
             ai_http.close()
             await ai_stream.aclose()
@@ -240,6 +259,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(oidc_router)
     app.include_router(apps_router)
     app.include_router(monitor_router)
+    app.include_router(alerts_router)
     app.include_router(passwords_router)
     app.include_router(catalog_router)
     app.include_router(ai_router)

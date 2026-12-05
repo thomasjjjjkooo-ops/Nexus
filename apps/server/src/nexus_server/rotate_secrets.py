@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from nexus_server.config import Settings
 from nexus_server.db import (
     AiProvider,
+    AlertChannel,
     ApplicationPassword,
     AuditEvent,
     LmStudioInstance,
@@ -35,10 +36,20 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
     ).all()
     for item in lmstudio_credentials:
         item.credential = vault.rotate(item.credential)
+    alert_credentials = database.scalars(
+        select(AlertChannel).where(AlertChannel.secret_encrypted.is_not(None))
+    ).all()
+    for item in alert_credentials:
+        item.secret_encrypted = vault.rotate(item.secret_encrypted)
     passwords = database.scalars(select(ApplicationPassword)).all()
     for item in passwords:
         item.encrypted_password = password_vault.rotate(item.encrypted_password)
-    count = len(credentials) + len(lmstudio_credentials) + len(passwords)
+    count = (
+        len(credentials)
+        + len(lmstudio_credentials)
+        + len(alert_credentials)
+        + len(passwords)
+    )
     database.add(
         AuditEvent(
             at=int(time()),

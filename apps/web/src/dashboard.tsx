@@ -11,6 +11,7 @@ import type {
 import { ApplicationTable } from "./apps";
 import type { StatusQueries } from "./apps";
 import { AiGateway } from "./ai";
+import { Alerts } from "./alerts";
 import { Appearance } from "./appearance";
 import { Catalog, Deployments } from "./catalog";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
@@ -34,6 +35,7 @@ import { Workflows } from "./workflows";
 type View =
   | "overview"
   | "statusMonitor"
+  | "alerts"
   | "applications"
   | "passwords"
   | "catalog"
@@ -49,6 +51,7 @@ type View =
 const views: View[] = [
   "overview",
   "statusMonitor",
+  "alerts",
   "applications",
   "passwords",
   "catalog",
@@ -65,6 +68,7 @@ const views: View[] = [
 const viewPaths: Record<View, string> = {
   overview: "/",
   statusMonitor: "/status",
+  alerts: "/alerts",
   applications: "/applications",
   passwords: "/passwords",
   catalog: "/catalog",
@@ -295,6 +299,7 @@ export function Dashboard({
         (item) =>
           item === "overview" ||
           item === "statusMonitor" ||
+          item === "alerts" ||
           item === "applications" ||
           item === "nodes" ||
           (item === "compute" && account.role === "developer"),
@@ -436,6 +441,7 @@ export function Dashboard({
             operable={administrator || account.role === "operator"}
           />
         )}
+        {view === "alerts" && <Alerts administrator={administrator} />}
         {view === "passwords" && <Passwords apps={apps} />}
         {view === "catalog" && (
           <Catalog onQueued={() => navigate("deployments")} />

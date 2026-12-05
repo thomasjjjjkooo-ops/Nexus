@@ -26,10 +26,12 @@ class DeploymentWorker:
         database: Engine,
         docker: DeploymentEngine,
         templates: dict[str, CatalogTemplate],
+        alerts: object | None = None,
     ):
         self.database = database
         self.docker = docker
         self.templates = templates
+        self.alerts = alerts
         self.wake = Event()
         self.locks: dict[str, Lock] = {}
         self.locks_guard = Lock()
@@ -323,3 +325,15 @@ class DeploymentWorker:
                 )
             )
             session.commit()
+        if error and self.alerts is not None:
+            try:
+                self.alerts.dispatch_event(
+                    "deployment_failed",
+                    subject=f"Deployment failed: {subject}",
+                    summary=f"{operation.kind} failed for {subject}: {error[:240]}",
+                    severity="critical",
+                    target_id=operation.deployment_id,
+                    target_name=subject,
+                )
+            except Exception:
+                logger.warning("Alert dispatch for deployment failure failed.")
