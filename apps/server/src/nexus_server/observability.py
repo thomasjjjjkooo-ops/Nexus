@@ -1,4 +1,5 @@
 import platform
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from nexus_server.auth import AUTH_ERRORS, Admin, Observe
 from nexus_server.db import AuditEvent
+from nexus_server.metrics_api import record_host_metric_sample
 
 router = APIRouter(prefix="/api/v1", responses=AUTH_ERRORS)
 
@@ -73,7 +75,7 @@ def system_status(request: Request, _admin: Observe) -> SystemMetrics:
                 max(0, network_after.bytes_sent - network_before.bytes_sent) / elapsed
             ),
         )
-    return SystemMetrics(
+    metrics = SystemMetrics(
         sampled_at=datetime.now(UTC),
         scope=settings.runtime_scope,
         operating_system=platform.system(),
@@ -84,6 +86,24 @@ def system_status(request: Request, _admin: Observe) -> SystemMetrics:
         disk=Capacity(used_bytes=disk.used, total_bytes=disk.total),
         network=network,
     )
+    mem_pct = (
+        round(((memory.total - memory.available) / memory.total) * 100.0, 2)
+        if memory.total > 0
+        else None
+    )
+    disk_pct = round((disk.used / disk.total) * 100.0, 2) if disk.total > 0 else None
+    with suppress(Exception):
+        record_host_metric_sample(
+            request.app.state.engine,
+            settings.database_url,
+            min_gap_seconds=30,
+            cpu_percent=cpu,
+            memory_percent=mem_pct,
+            disk_percent=disk_pct,
+            net_rx_bytes=network.rx_bytes_per_second if network else None,
+            net_tx_bytes=network.tx_bytes_per_second if network else None,
+        )
+    return metrics
 
 
 @router.get("/audit", operation_id="listAuditEvents")

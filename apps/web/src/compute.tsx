@@ -5,6 +5,7 @@ import type { components } from "@nexus/contracts";
 import { api } from "./api";
 import { Badge, ErrorBanner, Timestamp } from "./common";
 import { language, t } from "./copy";
+import { MetricHistoryPanel } from "./metric_charts";
 
 type Api = components["schemas"];
 type Resources = Api["ComputeView"];
@@ -554,6 +555,7 @@ export function Compute({ administrator }: { administrator: boolean }) {
       {fleet.data.executors.some(
         (item) => item.kind === "llama" || item.kind === "lmstudio",
       ) && <Models executors={fleet.data.executors} />}
+      <MetricHistoryPanel mode="gpu" />
       <section className="panel editor">
         <h2>{n("tasks")}</h2>
         {(history.error || detail.error || cancel.error) && (

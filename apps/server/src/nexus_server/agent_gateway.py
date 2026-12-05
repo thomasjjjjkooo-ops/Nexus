@@ -27,6 +27,7 @@ from nexus_server.db import (
     RemoteNode,
     build_engine,
 )
+from nexus_server.metrics_api import record_node_metric_samples
 from nexus_server.node_protocol import (
     BODY_LIMIT,
     CLOCK_WINDOW,
@@ -304,6 +305,7 @@ def heartbeat(engine, headers, content, now):
             report.capabilities = []
         record_gpu_samples(db, identity, report, now)
         record_model_assets(db, identity, updated.name, report, now)
+        record_node_metric_samples(db, identity, report, now)
         db.execute(
             update(RemoteNode)
             .where(RemoteNode.id == identity)

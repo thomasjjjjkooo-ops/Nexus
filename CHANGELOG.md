@@ -2,6 +2,10 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **主机与 GPU 历史时序曲线（`metric_samples`）**：
+  - 通过 Alembic `0021` 可逆迁移新增 `metric_samples` 表（按 `scope` 与 `sampled_at` 建立复合索引，保留 7 天自动清理），并接入 `/api/v1/health` 就绪检查。
+  - 在 `monitor.py` 后台巡检、`observability.py`（`/api/v1/system/status`）与 `agent_gateway.py` 心跳中按 30 秒节流自动写入控制平面主机（`host`）、远程节点（`node:<id>`）及 GPU（`gpu:<node_id>:<gpu_id>`）时序采样点。
+  - 新增 `metrics_api.py`（`GET /api/v1/metrics/scopes` 与 `GET /api/v1/metrics/history?scope=...&window=1h|24h|7d`，超过 120 点自动降采样聚合）以及前端响应式 SVG 趋势图组件 `metric_charts.tsx`，在总览页（`/`）展示主机与节点资源历史曲线，在 GPU 页（`/gpu`）展示 GPU 利用率/显存/温度历史曲线。
 - 新增 **容器实时流式日志（SSE）与资源占用监控（Stats）**：
   - 扩展本地 Docker 适配器（`adapters/docker.py`）与应用接口（`applications.py`）：新增 `GET /api/v1/apps/{app_id}/stats`（解析运行中受控容器的 CPU%、扣除缓存后的实际内存占用与上限、网络收发与块 I/O、PIDs）以及 `GET /api/v1/apps/{app_id}/logs/stream`（鉴权并复核 `io.nexus.managed=true` 标签、支持字节与时长上限的 SSE 实时日志流，写入 `app.logs.stream` 审计日志）。
   - 扩展 Go Agent（`apps/agent/docker.go`、`apps/agent/protocol.go`）与节点协议（`node_protocol.py`）：以受控并发为运行中远程受控容器采集并随心跳上报 `stats`（CPU%、内存、网络收发与 PIDs）。

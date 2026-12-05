@@ -28,6 +28,7 @@ import type { Language, Theme } from "./copy";
 import { Compute } from "./compute";
 import { LmStudio } from "./lmstudio";
 import { McpConsole } from "./mcp";
+import { MetricHistoryPanel } from "./metric_charts";
 import { ModelInventory } from "./models";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
@@ -429,6 +430,7 @@ export function Dashboard({
             )}
             {system.isError && <ErrorBanner error={system.error} />}
             {system.data && <ResourceCards data={system.data} />}
+            <MetricHistoryPanel mode="host" />
           </>
         )}
         {showApplications && (

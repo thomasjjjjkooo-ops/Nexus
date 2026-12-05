@@ -49,6 +49,7 @@ from nexus_server.deployment_worker import DeploymentWorker
 from nexus_server.lmstudio_api import router as lmstudio_router
 from nexus_server.mcp_api import gateway_router as mcp_gateway_router
 from nexus_server.mcp_api import router as mcp_router
+from nexus_server.metrics_api import router as metrics_router
 from nexus_server.models_api import router as models_router
 from nexus_server.models_api import sync_local_model_assets
 from nexus_server.monitor import ServiceMonitorWorker
@@ -184,13 +185,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.warning(
                 "Network service initialization requires operator attention."
             )
-        monitor_worker.start()
-        backup_manager.start()
         if settings.model_dirs:
             try:
                 sync_local_model_assets(app.state.engine, settings.model_dirs)
             except (OSError, SQLAlchemyError):
                 logger.warning("Initial local model directory scan failed.")
+        monitor_worker.start()
+        backup_manager.start()
         if settings.docker_socket:
             worker.start()
         if settings.ai_targets:
@@ -305,6 +306,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(mcp_gateway_router)
     app.include_router(gateway_router)
     app.include_router(observability_router)
+    app.include_router(metrics_router)
     app.include_router(network_router)
     app.include_router(nodes_router)
     app.include_router(compute_router)

@@ -17,6 +17,7 @@ from nexus_server.adapters.base import Health, Runtime, ServiceAdapter, ServiceS
 from nexus_server.applications import Kind, get_app
 from nexus_server.auth import AUTH_ERRORS, Observe, Operate, require_write_header
 from nexus_server.db import Application, Deployment, ServiceHeartbeat
+from nexus_server.metrics_api import record_host_metric_sample
 from nexus_server.problem import ErrorResponse
 
 logger = logging.getLogger(__name__)
@@ -355,6 +356,17 @@ class ServiceMonitorWorker:
                             continue
                     database.commit()
             self.prune_if_due(now)
+            settings = getattr(self.state, "settings", None)
+            if settings is not None:
+                try:
+                    record_host_metric_sample(
+                        self.engine,
+                        settings.database_url,
+                        now=now,
+                        min_gap_seconds=30,
+                    )
+                except Exception:
+                    logger.debug("Host metric sampling skipped during monitor sweep.")
             alert_manager = getattr(self.state, "alerts", None)
             if alert_manager is not None:
                 try:

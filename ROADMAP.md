@@ -218,3 +218,11 @@
 - 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 117 个文件）、94 项 `pytest`（含新增 `tests/unit/test_docker_stats_logs.py` 与 `tests/integration/test_docker_stream_and_stats.py` 覆盖 Stats 解析、外部应用 409 拒绝、多路复用流式日志拆帧与 `app.logs.stream` 审计记录）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 18 项 Playwright E2E（含更新 `tests/e2e/nodes.spec.ts` 校验远程容器 CPU/内存资源占用展示）全部通过。
 - 尚待验证：连接真实 Docker Engine 长时间持续输出高频日志时的 SSE 浏览器内存占用与反向代理超时配置表现。
+
+### 主机与 GPU 历史时序曲线验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 120 个文件）、95 项 `pytest`（含新增 `tests/integration/test_metrics_history.py` 覆盖主机 30s 节流采样、7 天过期清理、远程节点与 GPU 采样、120 点降采样与 `/api/v1/metrics/scopes|history`，以及 Alembic `0021` 空库/已有库升降级回归）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 19 项 Playwright E2E（含新增 `tests/e2e/metrics_history.spec.ts` 覆盖总览主机曲线、时间窗切换、GPU 遥测曲线与中文切换）全部通过。
+- 尚待验证：多节点持续运行 7 天满载采样下 SQLite 查询与清理任务的长期磁盘占用表现。

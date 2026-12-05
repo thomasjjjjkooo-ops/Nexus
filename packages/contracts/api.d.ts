@@ -1685,6 +1685,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/metrics/scopes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Metric Scopes */
+    get: operations["listMetricScopes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/metrics/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Metric History */
+    get: operations["getMetricHistory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/network": {
     parameters: {
       query?: never;
@@ -3855,6 +3889,56 @@ export interface components {
       group_name?: string | null;
       /** Tags */
       tags?: string[];
+    };
+    /** MetricHistoryView */
+    MetricHistoryView: {
+      /** Scope */
+      scope: string;
+      /**
+       * Window
+       * @enum {string}
+       */
+      window: "1h" | "24h" | "7d";
+      /** Points */
+      points: components["schemas"]["MetricPoint"][];
+    };
+    /** MetricPoint */
+    MetricPoint: {
+      /**
+       * Sampled At
+       * Format: date-time
+       */
+      sampled_at: string;
+      /** Cpu Percent */
+      cpu_percent?: number | null;
+      /** Memory Percent */
+      memory_percent?: number | null;
+      /** Disk Percent */
+      disk_percent?: number | null;
+      /** Net Rx Bytes */
+      net_rx_bytes?: number | null;
+      /** Net Tx Bytes */
+      net_tx_bytes?: number | null;
+      /** Gpu Util */
+      gpu_util?: number | null;
+      /** Gpu Vram Percent */
+      gpu_vram_percent?: number | null;
+      /** Gpu Temp C */
+      gpu_temp_c?: number | null;
+      /** Gpu Power W */
+      gpu_power_w?: number | null;
+    };
+    /** MetricScopeOption */
+    MetricScopeOption: {
+      /** Scope */
+      scope: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "host" | "node" | "gpu";
+      /** Label */
+      label: string;
     };
     /** ModelAssetView */
     ModelAssetView: {
@@ -13644,6 +13728,112 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listMetricScopes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MetricScopeOption"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getMetricHistory: {
+    parameters: {
+      query?: {
+        scope?: string;
+        window?: "1h" | "24h" | "7d";
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MetricHistoryView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
       /** @description Rate limited */

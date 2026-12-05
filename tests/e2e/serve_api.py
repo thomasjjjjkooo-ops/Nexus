@@ -19,6 +19,8 @@ from nexus_server.db import (
     ComfyInstance,
     ComfyRun,
     ComfyWorkflow,
+    GpuDevice,
+    MetricSample,
     ModelAsset,
     RemoteNode,
     build_engine,
@@ -461,6 +463,53 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
                     scanned_at=now,
                 )
             )
+            db.add(
+                GpuDevice(
+                    node_id="1" * 64,
+                    identity="GPU-e2e-0",
+                    sampled_at=now,
+                    metrics={
+                        "id": "GPU-e2e-0",
+                        "name": "RTX 4090 E2E",
+                        "backend": "cuda",
+                        "memory_kind": "dedicated",
+                        "total_mib": 24576.0,
+                        "used_mib": 10240.0,
+                        "free_mib": 14336.0,
+                        "utilization": 64.0,
+                        "temperature_c": 59.0,
+                        "power_watts": 220.0,
+                        "sampled_at": now,
+                    },
+                )
+            )
+            for idx, (cpu_v, mem_v, gpu_v, vram_v, temp_v) in enumerate(
+                [
+                    (18.0, 42.0, 40.0, 35.0, 52.0),
+                    (27.5, 45.0, 58.0, 41.5, 57.0),
+                    (31.0, 46.5, 64.0, 42.0, 59.0),
+                ]
+            ):
+                stamp = now - (3 - idx) * 300
+                db.add(
+                    MetricSample(
+                        scope="host",
+                        sampled_at=stamp,
+                        cpu_percent=cpu_v,
+                        memory_percent=mem_v,
+                        disk_percent=51.0,
+                    )
+                )
+                db.add(
+                    MetricSample(
+                        scope=f"gpu:{'1' * 64}:GPU-e2e-0",
+                        sampled_at=stamp,
+                        gpu_util=gpu_v,
+                        gpu_vram_percent=vram_v,
+                        gpu_temp_c=temp_v,
+                        gpu_power_w=220.0,
+                    )
+                )
             db.commit()
     finally:
         engine.dispose()

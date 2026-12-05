@@ -152,6 +152,11 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         command.upgrade(config, "head")
         assert "mcp_servers" in inspect(engine).get_table_names()
         assert "mcp_clients" in inspect(engine).get_table_names()
+        assert "metric_samples" in inspect(engine).get_table_names()
+        command.downgrade(config, "0020")
+        assert "metric_samples" not in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "metric_samples" in inspect(engine).get_table_names()
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")
