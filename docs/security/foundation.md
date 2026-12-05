@@ -26,6 +26,8 @@
 
 告警通知渠道与规则仅允许管理员创建、编辑、删除、测试发送与触发评估（观察者仅可只读查看脱敏列表与推送历史），写入需携带 `X-Nexus-Request: 1` 并写入审计日志。HTTP(S) 通知渠道目标必须命中部署者显式配置的 `NEXUS_ALERT_TARGETS` 白名单（禁用环境代理与 HTTP 重定向），SMTP 目标必须命中 `NEXUS_ALERT_SMTP_HOSTS` 白名单。Webhook 签名密钥、Telegram Bot 令牌与 SMTP 密码经加密后保存在 SQLite，参与主密钥轮换（`rotate_secrets`）与加密备份，不返回明文且不写入日志或错误详情。节点处于维护模式时，启用静默策略的规则会自动拦截外发通知并记录 `suppressed` 投递历史。
 
+Web 端加密备份管理（`/api/v1/backups/*`）仅对管理员开放，所有变更与校验操作需携带 `X-Nexus-Request: 1` 并写入审计日志。归档文件严格限定在部署者配置的 `NEXUS_BACKUP_DIR`（默认数据库同级 `backups/` 目录）下，文件名经过正则校验并防止路径穿越；备份内容始终在落盘与远程上传前经 32 字节 `NEXUS_BACKUP_KEY` 以 AES-256-GCM 加密。定时策略的可选远程同步目标（WebDAV / OpenList / HTTP PUT）必须命中 `NEXUS_BACKUP_TARGETS` 白名单（禁用重定向与环境代理），远程访问凭据经加密保存并参与 `rotate_secrets` 主密钥轮换。
+
 ## Docker 管理边界
 
 Docker Socket 是高权限入口，显式启用的 Compose 叠加文件会把本地 socket 提供给 API 进程。只读挂载限制对 socket 文件的写入，进程仍可通过 socket 调用 Engine 的有副作用方法。请在自身可信的本地环境使用此模式。

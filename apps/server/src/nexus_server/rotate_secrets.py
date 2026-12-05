@@ -12,6 +12,7 @@ from nexus_server.db import (
     AlertChannel,
     ApplicationPassword,
     AuditEvent,
+    BackupSchedule,
     LmStudioInstance,
     OllamaInstance,
     build_engine,
@@ -47,6 +48,13 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
     ).all()
     for item in alert_credentials:
         item.secret_encrypted = vault.rotate(item.secret_encrypted)
+    backup_credentials = database.scalars(
+        select(BackupSchedule).where(
+            BackupSchedule.remote_secret_encrypted.is_not(None)
+        )
+    ).all()
+    for item in backup_credentials:
+        item.remote_secret_encrypted = vault.rotate(item.remote_secret_encrypted)
     passwords = database.scalars(select(ApplicationPassword)).all()
     for item in passwords:
         item.encrypted_password = password_vault.rotate(item.encrypted_password)
@@ -55,6 +63,7 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
         + len(lmstudio_credentials)
         + len(ollama_credentials)
         + len(alert_credentials)
+        + len(backup_credentials)
         + len(passwords)
     )
     database.add(

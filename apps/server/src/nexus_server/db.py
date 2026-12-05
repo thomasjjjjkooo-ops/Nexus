@@ -486,3 +486,46 @@ class OllamaPull(Base):
     completed_bytes: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class BackupSchedule(Base):
+    __tablename__ = "backup_schedules"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    interval_hours: Mapped[int] = mapped_column()
+    retention_count: Mapped[int] = mapped_column()
+    remote_kind: Mapped[str | None] = mapped_column(String(24))
+    remote_url: Mapped[str | None] = mapped_column(String(2048))
+    remote_username: Mapped[str | None] = mapped_column(String(200))
+    remote_secret_encrypted: Mapped[str | None] = mapped_column(Text)
+    last_run_at: Mapped[int | None] = mapped_column(BigInteger)
+    next_run_at: Mapped[int | None] = mapped_column(BigInteger)
+    last_status: Mapped[str | None] = mapped_column(String(24))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class BackupRecord(Base):
+    __tablename__ = "backup_records"
+    __table_args__ = (Index("ix_backup_records_created_at", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    schedule_id: Mapped[str | None] = mapped_column(
+        ForeignKey(BackupSchedule.id, ondelete="SET NULL")
+    )
+    filename: Mapped[str] = mapped_column(String(200), unique=True)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    db_revision: Mapped[str] = mapped_column(String(32))
+    trigger: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(24))
+    verified_at: Mapped[int | None] = mapped_column(BigInteger)
+    verify_status: Mapped[str | None] = mapped_column(String(24))
+    remote_synced_at: Mapped[int | None] = mapped_column(BigInteger)
+    remote_status: Mapped[str | None] = mapped_column(String(24))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[int] = mapped_column(BigInteger)

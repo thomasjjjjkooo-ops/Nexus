@@ -134,6 +134,10 @@ class Settings:
     monitor_retention_days: int = 30
     alert_targets: frozenset[str] = frozenset()
     alert_smtp_hosts: frozenset[str] = frozenset()
+    backup_key: str | None = field(default=None, repr=False)
+    backup_dir: Path | None = None
+    backup_targets: frozenset[str] = frozenset()
+    backup_check_interval_seconds: int = 60
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -155,6 +159,11 @@ class Settings:
             alert_targets = frozenset(
                 str(adapter.validate_python(target.strip())).rstrip("/")
                 for target in os.environ.get("NEXUS_ALERT_TARGETS", "").split(",")
+                if target.strip()
+            )
+            backup_targets = frozenset(
+                str(adapter.validate_python(target.strip())).rstrip("/")
+                for target in os.environ.get("NEXUS_BACKUP_TARGETS", "").split(",")
                 if target.strip()
             )
             litellm = os.environ.get("NEXUS_LITELLM_URL")
@@ -234,4 +243,14 @@ class Settings:
             ),
             alert_targets=alert_targets,
             alert_smtp_hosts=frozenset(smtp_hosts),
+            backup_key=secret("NEXUS_BACKUP_KEY"),
+            backup_dir=(
+                Path(os.environ["NEXUS_BACKUP_DIR"])
+                if os.environ.get("NEXUS_BACKUP_DIR")
+                else None
+            ),
+            backup_targets=backup_targets,
+            backup_check_interval_seconds=bounded_setting(
+                "NEXUS_BACKUP_CHECK_INTERVAL_SECONDS", 60, 0, 3600
+            ),
         )

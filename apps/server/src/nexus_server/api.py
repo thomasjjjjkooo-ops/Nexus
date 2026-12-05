@@ -12,6 +12,8 @@ from nexus_server.db import (
     AlertChannel,
     Application,
     ApplicationPassword,
+    BackupRecord,
+    BackupSchedule,
     ComfyRun,
     ComputeJob,
     DeploymentOperation,
@@ -66,6 +68,8 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(UiAppearance.id).limit(1)).close()
             connection.execute(select(AlertChannel.id).limit(1)).close()
             connection.execute(select(OllamaInstance.id).limit(1)).close()
+            connection.execute(select(BackupSchedule.id).limit(1)).close()
+            connection.execute(select(BackupRecord.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

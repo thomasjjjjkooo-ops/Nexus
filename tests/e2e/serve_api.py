@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +27,13 @@ class HealthFixture(BaseHTTPRequestHandler):
         if length:
             self.rfile.read(length)
         self.send_response(200 if self.path == "/hook" else 404)
+        self.end_headers()
+
+    def do_PUT(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length:
+            self.rfile.read(length)
+        self.send_response(201 if self.path.startswith("/dav/") else 404)
         self.end_headers()
 
     def log_message(self, _format, *_args) -> None:
@@ -219,6 +227,12 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
     )
     os.environ["NEXUS_AI_ALLOWED_BASES"] = "http://127.0.0.1:18002"
     os.environ["NEXUS_ALERT_TARGETS"] = "http://127.0.0.1:18001/hook"
+    os.environ["NEXUS_BACKUP_KEY"] = base64.urlsafe_b64encode(os.urandom(32)).decode(
+        "ascii"
+    )
+    os.environ["NEXUS_BACKUP_DIR"] = (Path(directory) / "backups").as_posix()
+    os.environ["NEXUS_BACKUP_TARGETS"] = "http://127.0.0.1:18001/dav"
+    os.environ["NEXUS_BACKUP_CHECK_INTERVAL_SECONDS"] = "0"
     os.environ["NEXUS_NODES_ENABLED"] = "1"
     os.environ["NEXUS_LOGIN_PER_MINUTE"] = "60"
     command.upgrade(Config("alembic.ini"), "head")

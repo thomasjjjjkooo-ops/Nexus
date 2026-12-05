@@ -13,6 +13,7 @@ import type { StatusQueries } from "./apps";
 import { AiGateway } from "./ai";
 import { Alerts } from "./alerts";
 import { Appearance } from "./appearance";
+import { Backups } from "./backups";
 import { Catalog, Deployments } from "./catalog";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
 import {
@@ -48,6 +49,7 @@ type View =
   | "networkRules"
   | "nodes"
   | "compute"
+  | "backups"
   | "appearance"
   | "audit";
 const views: View[] = [
@@ -65,6 +67,7 @@ const views: View[] = [
   "networkRules",
   "nodes",
   "compute",
+  "backups",
   "appearance",
   "audit",
 ];
@@ -83,6 +86,7 @@ const viewPaths: Record<View, string> = {
   networkRules: "/network",
   nodes: "/nodes",
   compute: "/gpu",
+  backups: "/backups",
   appearance: "/appearance",
   audit: "/audit",
 };
@@ -458,6 +462,7 @@ export function Dashboard({
         {view === "networkRules" && <Network />}
         {view === "nodes" && <Nodes administrator={administrator} />}
         {view === "compute" && <Compute administrator={administrator} />}
+        {view === "backups" && <Backups />}
         {view === "appearance" && <Appearance />}
         {view === "audit" && (
           <>

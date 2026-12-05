@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from nexus_server import __version__
+from nexus_server.adapters.backup_storage import BackupStorageAdapter
 from nexus_server.adapters.comfyui import ComfyUI
 from nexus_server.adapters.deployment_engine import DeploymentEngine
 from nexus_server.adapters.docker import DockerAdapter
@@ -33,6 +34,8 @@ from nexus_server.api import router
 from nexus_server.appearance import router as appearance_router
 from nexus_server.applications import router as apps_router
 from nexus_server.auth import router as auth_router
+from nexus_server.backups_api import BackupManager
+from nexus_server.backups_api import router as backups_router
 from nexus_server.catalog import load_catalog
 from nexus_server.catalog_api import router as catalog_router
 from nexus_server.comfy_api import router as comfy_router
@@ -136,6 +139,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.database_url,
         )
         worker.alerts = app.state.alerts
+        backup_http = Client(
+            trust_env=False,
+            timeout=Timeout(30, connect=5),
+            limits=Limits(max_connections=4),
+        )
+        backup_manager = BackupManager(
+            app.state.engine,
+            settings,
+            app.state.ai_vault,
+            BackupStorageAdapter(backup_http, settings.backup_targets),
+            app.state.alerts,
+        )
+        app.state.backups = backup_manager
         app.state.ai_registry_lock = Lock()
         app.state.ai_usage_lock = Lock()
         app.state.ai_event_key = token_bytes(32)
@@ -163,6 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Network service initialization requires operator attention."
             )
         monitor_worker.start()
+        backup_manager.start()
         if settings.docker_socket:
             worker.start()
         if settings.ai_targets:
@@ -180,11 +197,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if settings.ai_targets:
                 comfy_worker.close()
             monitor_worker.close()
+            backup_manager.close()
             if settings.docker_socket:
                 worker.close()
             if docker_client is not None:
                 docker_client.close()
             probe_client.close()
+            backup_http.close()
             alert_http.close()
             comfy_http.close()
             ai_http.close()
@@ -263,6 +282,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(apps_router)
     app.include_router(monitor_router)
     app.include_router(alerts_router)
+    app.include_router(backups_router)
     app.include_router(passwords_router)
     app.include_router(catalog_router)
     app.include_router(ai_router)

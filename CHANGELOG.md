@@ -2,6 +2,11 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **Web 端备份管理与定时自动备份（`/backups`）**：
+  - 通过 Alembic `0017` 可逆迁移新增 `backup_schedules`（定时执行间隔、本地保留份数、可选 WebDAV/OpenList/HTTP PUT 远程同步目标与加密凭据）及 `backup_records`（归档元数据、SHA-256、数据库版本、校验状态与同步状态），并接入 `/api/v1/health` 就绪检查与主密钥轮换（`rotate_secrets`）。
+  - 新增 `adapters/backup_storage.py` 加密归档远程上传适配器（强制校验 `NEXUS_BACKUP_TARGETS` 白名单、禁用重定向与代理、支持 Basic/Bearer 认证且不泄露凭据）。
+  - 新增 `backups_api.py`（`/api/v1/backups/*`）与后台定时备份线程：支持一键在线 AES-256-GCM 加密备份、归档完整性校验、受控下载、过期保留清理与 `backup_failed` 告警联动。
+  - 新增中英双语 `/backups` 管理员控制台页面。
 - 新增 **AI 网关配额、费用统计与模型回退（Fallback）**：
   - 通过 Alembic `0016` 可逆迁移扩展 `ai_models`（每百万输入/输出 Token 单价与回退模型别名列表）、`ai_client_keys`（日/月 Token 配额与日/月 USD 费用预算上限）以及 `ai_usage`（实际服务模型 `served_model`、回退标记 `fallback_used` 与估算费用 `estimated_cost_usd`）。
   - `/llm/v1/chat/completions` 新增日/月配额与预算前置拦截（超限返回 `429 ai_quota_exceeded` 或 `402 ai_budget_exceeded`）以及主模型失败时的自动回退链路（同时覆盖普通与 SSE 流式响应，响应头返回 `X-Nexus-Served-Model` / `X-Nexus-Fallback-Used`，按实际服务模型单价核算费用）。

@@ -111,6 +111,14 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         assert "fallback_models" in {
             column["name"] for column in inspect(engine).get_columns("ai_models")
         }
+        assert "backup_schedules" in inspect(engine).get_table_names()
+        assert "backup_records" in inspect(engine).get_table_names()
+        command.downgrade(config, "0016")
+        assert "backup_schedules" not in inspect(engine).get_table_names()
+        assert "backup_records" not in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "backup_schedules" in inspect(engine).get_table_names()
+        assert "backup_records" in inspect(engine).get_table_names()
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")
