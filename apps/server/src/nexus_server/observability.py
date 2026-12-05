@@ -1,19 +1,24 @@
+import csv
+import io
+import json
 import platform
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
+from typing import Annotated, Literal
 
 import psutil
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from nexus_server.auth import AUTH_ERRORS, Admin, Observe
 from nexus_server.db import AuditEvent
 from nexus_server.metrics_api import record_host_metric_sample
+from nexus_server.problem import NO_CACHE
 
 router = APIRouter(prefix="/api/v1", responses=AUTH_ERRORS)
 
@@ -45,6 +50,70 @@ class AuditEntry(BaseModel):
     action: str
     subject: str | None
     outcome: str
+
+
+class AuditSearchResponse(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[AuditEntry]
+
+
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+MAX_EXPORT_ROWS = 10_000
+
+
+def csv_safe_cell(value: str | None) -> str:
+    if value is None:
+        return ""
+    text = str(value)
+    if text and text[0] in CSV_FORMULA_PREFIXES:
+        return "'" + text
+    return text
+
+
+def _audit_entry(event: AuditEvent) -> AuditEntry:
+    return AuditEntry(
+        id=event.id,
+        at=datetime.fromtimestamp(event.at, UTC),
+        actor=event.actor,
+        action=event.action,
+        subject=event.subject,
+        outcome=event.outcome,
+    )
+
+
+def _audit_conditions(
+    *,
+    actor: str | None = None,
+    action_prefix: str | None = None,
+    outcome: str | None = None,
+    q: str | None = None,
+    since: int | None = None,
+    until: int | None = None,
+) -> list:
+    conditions = []
+    if actor:
+        conditions.append(AuditEvent.actor.ilike(f"%{actor.strip()}%"))
+    if action_prefix:
+        conditions.append(AuditEvent.action.startswith(action_prefix.strip()))
+    if outcome:
+        conditions.append(AuditEvent.outcome == outcome.strip())
+    if since is not None:
+        conditions.append(AuditEvent.at >= since)
+    if until is not None:
+        conditions.append(AuditEvent.at <= until)
+    if q:
+        needle = f"%{q.strip()}%"
+        conditions.append(
+            or_(
+                AuditEvent.actor.ilike(needle),
+                AuditEvent.action.ilike(needle),
+                AuditEvent.subject.ilike(needle),
+                AuditEvent.outcome.ilike(needle),
+            )
+        )
+    return conditions
 
 
 @router.get("/system/status", operation_id="getSystemStatus")
@@ -107,19 +176,154 @@ def system_status(request: Request, _admin: Observe) -> SystemMetrics:
 
 
 @router.get("/audit", operation_id="listAuditEvents")
-def audit_events(request: Request, _admin: Admin) -> list[AuditEntry]:
+def audit_events(
+    request: Request,
+    _admin: Admin,
+    actor: Annotated[str | None, Query(max_length=64)] = None,
+    action_prefix: Annotated[str | None, Query(max_length=48)] = None,
+    outcome: Annotated[
+        Literal["success", "failed", "denied", "pending"] | None, Query()
+    ] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    since: Annotated[int | None, Query(ge=0)] = None,
+    until: Annotated[int | None, Query(ge=0)] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[AuditEntry]:
+    conditions = _audit_conditions(
+        actor=actor,
+        action_prefix=action_prefix,
+        outcome=outcome,
+        q=q,
+        since=since,
+        until=until,
+    )
     with Session(request.app.state.engine) as database:
-        events = database.scalars(
-            select(AuditEvent).order_by(AuditEvent.id.desc()).limit(100)
+        stmt = (
+            select(AuditEvent)
+            .where(*conditions)
+            .order_by(AuditEvent.id.desc())
+            .offset(offset)
+            .limit(limit)
         )
-        return [
-            AuditEntry(
-                id=event.id,
-                at=datetime.fromtimestamp(event.at, UTC),
-                actor=event.actor,
-                action=event.action,
-                subject=event.subject,
-                outcome=event.outcome,
+        return [_audit_entry(event) for event in database.scalars(stmt)]
+
+
+@router.get("/audit/search", operation_id="searchAuditEvents")
+def search_audit_events(
+    request: Request,
+    _admin: Admin,
+    actor: Annotated[str | None, Query(max_length=64)] = None,
+    action_prefix: Annotated[str | None, Query(max_length=48)] = None,
+    outcome: Annotated[
+        Literal["success", "failed", "denied", "pending"] | None, Query()
+    ] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    since: Annotated[int | None, Query(ge=0)] = None,
+    until: Annotated[int | None, Query(ge=0)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> AuditSearchResponse:
+    conditions = _audit_conditions(
+        actor=actor,
+        action_prefix=action_prefix,
+        outcome=outcome,
+        q=q,
+        since=since,
+        until=until,
+    )
+    with Session(request.app.state.engine) as database:
+        total = (
+            database.scalar(select(func.count(AuditEvent.id)).where(*conditions)) or 0
+        )
+        rows = database.scalars(
+            select(AuditEvent)
+            .where(*conditions)
+            .order_by(AuditEvent.id.desc())
+            .offset(offset)
+            .limit(limit)
+        ).all()
+        return AuditSearchResponse(
+            total=int(total),
+            limit=limit,
+            offset=offset,
+            items=[_audit_entry(event) for event in rows],
+        )
+
+
+@router.get("/audit/export", operation_id="exportAuditEvents")
+def export_audit_events(
+    request: Request,
+    admin: Admin,
+    export_format: Annotated[Literal["json", "csv"], Query(alias="format")] = "csv",
+    actor: Annotated[str | None, Query(max_length=64)] = None,
+    action_prefix: Annotated[str | None, Query(max_length=48)] = None,
+    outcome: Annotated[
+        Literal["success", "failed", "denied", "pending"] | None, Query()
+    ] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    since: Annotated[int | None, Query(ge=0)] = None,
+    until: Annotated[int | None, Query(ge=0)] = None,
+) -> Response:
+    conditions = _audit_conditions(
+        actor=actor,
+        action_prefix=action_prefix,
+        outcome=outcome,
+        q=q,
+        since=since,
+        until=until,
+    )
+    with Session(request.app.state.engine) as database:
+        rows = database.scalars(
+            select(AuditEvent)
+            .where(*conditions)
+            .order_by(AuditEvent.id.desc())
+            .limit(MAX_EXPORT_ROWS)
+        ).all()
+        entries = [_audit_entry(event) for event in rows]
+        database.add(
+            AuditEvent(
+                at=int(time()),
+                actor=admin.username,
+                action="audit.export",
+                subject=export_format,
+                outcome="success",
             )
-            for event in events
-        ]
+        )
+        database.commit()
+
+    headers = {
+        **NO_CACHE,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f'attachment; filename="nexus-audit.{export_format}"',
+    }
+    if export_format == "json":
+        payload = json.dumps(
+            [entry.model_dump(mode="json") for entry in entries],
+            ensure_ascii=False,
+            indent=2,
+        )
+        return Response(
+            content=payload,
+            media_type="application/json; charset=utf-8",
+            headers=headers,
+        )
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["id", "at", "actor", "action", "subject", "outcome"])
+    for entry in entries:
+        writer.writerow(
+            [
+                entry.id,
+                entry.at.isoformat(),
+                csv_safe_cell(entry.actor),
+                csv_safe_cell(entry.action),
+                csv_safe_cell(entry.subject),
+                csv_safe_cell(entry.outcome),
+            ]
+        )
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers=headers,
+    )

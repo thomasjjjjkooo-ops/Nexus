@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import type {
   Account,
-  Activity,
   RegisteredApp,
   ServiceStatus,
   SystemMetrics,
@@ -13,9 +12,10 @@ import type { StatusQueries } from "./apps";
 import { AiGateway } from "./ai";
 import { Alerts } from "./alerts";
 import { Appearance } from "./appearance";
+import { AuditConsole } from "./audit";
 import { Backups } from "./backups";
 import { Catalog, Deployments } from "./catalog";
-import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
+import { Brand, ErrorBanner, Timestamp } from "./common";
 import {
   language,
   setLanguage,
@@ -240,65 +240,6 @@ function ResourceCards({ data }: { data: SystemMetrics }) {
   );
 }
 
-function AuditTable({ events }: { events: Activity[] }) {
-  return (
-    <section className="panel" aria-label={t("audit")}>
-      {events.length === 0 ? (
-        <p className="empty">{t("noEvents")}</p>
-      ) : (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                {(
-                  ["time", "actor", "action", "subject", "outcome"] as const
-                ).map((key) => (
-                  <th key={key} scope="col">
-                    {t(key)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((event) => {
-                const outcome = event.outcome;
-                return (
-                  <tr key={event.id}>
-                    <td>
-                      <Timestamp value={event.at} />
-                    </td>
-                    <td>{event.actor ?? "—"}</td>
-                    <td className="mono">{event.action}</td>
-                    <td>{event.subject ?? "—"}</td>
-                    <td>
-                      <Badge
-                        tone={
-                          outcome === "success"
-                            ? "good"
-                            : outcome === "pending"
-                              ? "warn"
-                              : "bad"
-                        }
-                      >
-                        {outcome === "success" ||
-                        outcome === "failed" ||
-                        outcome === "denied" ||
-                        outcome === "pending"
-                          ? t(outcome)
-                          : outcome}
-                      </Badge>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-}
-
 export function Dashboard({
   account,
   onSignOut,
@@ -362,12 +303,6 @@ export function Dashboard({
     queryFn: ({ signal }) => api<SystemMetrics>("/system/status", { signal }),
     enabled: view === "overview",
     refetchInterval: 5000,
-  });
-  const audit = useQuery({
-    queryKey: ["audit"],
-    queryFn: ({ signal }) => api<Activity[]>("/audit", { signal }),
-    enabled: view === "audit",
-    staleTime: 0,
   });
 
   return (
@@ -487,17 +422,7 @@ export function Dashboard({
         {view === "security" && (
           <SecurityConsole administrator={administrator} />
         )}
-        {view === "audit" && (
-          <>
-            {audit.isPending && (
-              <p role="status" className="muted">
-                {t("loading")}
-              </p>
-            )}
-            {audit.isError && <ErrorBanner error={audit.error} />}
-            {audit.data && <AuditTable events={audit.data} />}
-          </>
-        )}
+        {view === "audit" && <AuditConsole />}
       </main>
     </div>
   );

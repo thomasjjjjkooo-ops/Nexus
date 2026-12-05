@@ -2,6 +2,9 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **审计日志多条件搜索、分页与安全导出（`/audit`）**：
+  - 扩展 `observability.py`：在保持 `GET /api/v1/audit`（数组返回）向后兼容的同时支持 `actor`/`action_prefix`/`outcome`/`q`/`since`/`until`/`limit`/`offset` 过滤参数；新增 `GET /api/v1/audit/search`（返回 `{ total, limit, offset, items }` 分页响应）与 `GET /api/v1/audit/export?format=csv|json`（最多导出 10,000 条、带 `Content-Disposition: attachment`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`，对 CSV 单元格中的 `=`/`+`/`-`/`@`/`\t`/`\r` 公式注入前缀进行安全中和，并写入 `audit.export` 审计记录）。
+  - 新增中英双语 `/audit` 控制台组件 `apps/web/src/audit.tsx`，支持关键词搜索、操作者/动作分组/结果/时间范围多条件筛选、一键重置、CSV/JSON 导出、分页计数与行展开完整时间戳。
 - 新增 **Web 端用户 / 会话治理与 TOTP MFA（`/security`）**：
   - 通过 Alembic `0023` 可逆迁移新增 `user_mfa` 表（加密 TOTP 密钥与一次性恢复码 SHA-256 摘要，并接入 `/api/v1/health` 与 `rotate_secrets` 主密钥轮换）及 `login_session_meta` 表（关联记录 `created_at`/`last_seen_at`/`user_agent`/`client_ip` 会话元数据，保持旧版 `login_sessions` 结构完全兼容）。
   - 新增纯 Python 标准库 RFC 6238 TOTP 模块（`totp.py`，160-bit Base32 密钥、`±1` 窗口常量时间校验、`otpauth://` URI 与 8 个一次性恢复码）与 `security_api.py`：提供本地用户管理（`/api/v1/users` 创建/角色调整/启停与最后一个活跃管理员防自锁保护、`/api/v1/users/{id}/reset-mfa` 管理员重置 MFA）、活跃会话治理（`/api/v1/sessions` 查看与强制吊销）、自助改密（`/api/v1/auth/password` 自动吊销其他会话）及 MFA 配置/验证启用/停用接口（`/api/v1/auth/mfa/*`）。

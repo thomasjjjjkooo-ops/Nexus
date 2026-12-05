@@ -251,3 +251,11 @@
 - 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 128 个文件）、101 项 `pytest`（含新增 `tests/unit/test_totp.py` RFC 6238 向量与恢复码单测、`tests/integration/test_security_iam_mfa.py` 覆盖本地账户创建/角色与停用/最后一个管理员保护、多账户登录、TOTP 绑定/轮换主密钥/二步挑战/一次性恢复码消费、自助改密、活跃会话查看与强制下线以及管理员重置 MFA，以及 Alembic `0023` 空库/已有库升降级回归）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 21 项 Playwright E2E（含新增 `tests/e2e/security.spec.ts` 覆盖 `/security` MFA 配置与恢复码生成、本地用户创建/停用、会话列表与中英双语切换）全部通过。
 - 尚待验证：在真实多终端 HTTPS 反向代理部署环境下使用手机身份验证器（Google Authenticator / Bitwarden / 1Password）扫码 `otpauth://` URI 实测时钟偏移与并发会话吊销表现。
+
+### 审计日志多条件搜索与安全导出验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 130 个文件）、103 项 `pytest`（含新增 `tests/unit/test_audit_export.py` 验证 CSV 公式注入中和、`tests/integration/test_audit_search_export.py` 验证 `/audit` 向后兼容、`/audit/search` 多条件筛选与分页、`/audit/export?format=csv|json` 安全响应头/公式中和及 `audit.export` 审计事件）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 22 项 Playwright E2E（含新增 `tests/e2e/audit.spec.ts` 覆盖 `/audit` 动作分组/结果/关键词筛选、CSV 与 JSON 导出下载及中文切换）全部通过。
+- 尚待验证：在数十万条历史审计记录规模下，结合反向代理流式下载大体积 CSV/JSON 导出文件时的内存与响应耗时表现。
