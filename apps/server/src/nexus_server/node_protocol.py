@@ -60,11 +60,21 @@ class Resources(WireModel):
     disk_used: Bytes | None = None
 
 
+class NodeContainerStats(WireModel):
+    cpu_percent: float | None = Field(default=None, ge=0, le=65535)
+    memory_used: Bytes | None = None
+    memory_limit: Bytes | None = None
+    network_rx_bytes: Bytes | None = None
+    network_tx_bytes: Bytes | None = None
+    pids: int | None = Field(default=None, ge=0, le=2**31 - 1)
+
+
 class NodeContainer(WireModel):
     id: NodeID
     name: str = Field(min_length=1, max_length=128)
     image: str = Field(min_length=1, max_length=240)
     state: ContainerState
+    stats: NodeContainerStats | None = None
 
 
 MiB = Annotated[float, Field(ge=0, le=2**30)]

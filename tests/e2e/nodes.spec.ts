@@ -42,6 +42,8 @@ test("toggles node maintenance mode and exposes remote container pause and resum
   // Verify pause/resume container buttons based on container state and queue a pause operation.
   const runningRow = page.locator("li", { hasText: "worker-running" });
   const pausedRow = page.locator("li", { hasText: "worker-paused" });
+  await expect(runningRow).toContainText("CPU 34.5%");
+  await expect(runningRow).toContainText("512 MiB / 2 GiB");
   await expect(runningRow.getByRole("button", { name: "暂停" })).toBeVisible();
   await expect(runningRow.getByRole("button", { name: "恢复" })).toHaveCount(0);
   await expect(pausedRow.getByRole("button", { name: "恢复" })).toBeVisible();

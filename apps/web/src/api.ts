@@ -18,6 +18,7 @@ export type BackupScheduleInput = Schema["BackupScheduleInput"];
 export type BackupScheduleView = Schema["BackupScheduleView"];
 export type BackupStatusView = Schema["BackupStatusView"];
 export type ContainerList = Schema["DockerContainers"];
+export type ContainerStats = Schema["ContainerStats"];
 export type HeartbeatPoint = Schema["HeartbeatPoint"];
 export type LogOutput = Schema["LogOutput"];
 export type MonitorCheckResult = Schema["MonitorCheckResult"];

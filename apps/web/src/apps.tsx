@@ -1,17 +1,284 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "./api";
 import type {
   AppInput,
   ContainerList,
+  ContainerStats,
   LogOutput,
   Operation,
   RegisteredApp,
   ServiceStatus,
 } from "./api";
 import { Badge, ErrorBanner, Timestamp } from "./common";
-import { t } from "./copy";
+import { language, t } from "./copy";
+
+const logCopy = {
+  en: {
+    liveFollow: "Live follow (SSE)",
+    streaming: "Streaming…",
+    stopStream: "Stop stream",
+    filterLogs: "Filter logs by keyword",
+    downloadLog: "Download .log",
+    refresh: "Refresh",
+    matches: "matching lines",
+    statsCpu: "CPU",
+    statsMem: "Mem",
+    statsNet: "Net",
+  },
+  "zh-CN": {
+    liveFollow: "实时跟踪 (SSE)",
+    streaming: "实时接收中…",
+    stopStream: "停止跟踪",
+    filterLogs: "按关键词过滤日志",
+    downloadLog: "下载 .log",
+    refresh: "刷新",
+    matches: "条匹配行",
+    statsCpu: "CPU",
+    statsMem: "内存",
+    statsNet: "网络",
+  },
+};
+
+const lc = (key: keyof (typeof logCopy)["en"]) =>
+  (language === "zh-CN" ? logCopy["zh-CN"] : logCopy.en)[key];
+
+function formatCompactBytes(bytes?: number | null): string {
+  if (bytes == null) return "—";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let value = bytes;
+  let idx = 0;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return `${value.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+function highlightLine(line: string, query: string) {
+  if (!query) return line;
+  const lower = line.toLowerCase();
+  const needle = query.toLowerCase();
+  const parts: Array<string | { match: string; key: number }> = [];
+  let cursor = 0;
+  let pos = lower.indexOf(needle, cursor);
+  let idx = 0;
+  while (pos !== -1) {
+    if (pos > cursor) parts.push(line.slice(cursor, pos));
+    parts.push({ match: line.slice(pos, pos + needle.length), key: idx++ });
+    cursor = pos + needle.length;
+    pos = lower.indexOf(needle, cursor);
+  }
+  if (cursor < line.length) parts.push(line.slice(cursor));
+  return parts.map((item) =>
+    typeof item === "string" ? item : <mark key={item.key}>{item.match}</mark>,
+  );
+}
+
+function downloadLogText(filename: string, text: string) {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function ContainerStatsSummary({ appId }: { appId: string }) {
+  const stats = useQuery({
+    queryKey: ["app-stats", appId],
+    queryFn: ({ signal }) =>
+      api<ContainerStats>("/apps/" + appId + "/stats", { signal }),
+    refetchInterval: 10000,
+    retry: false,
+  });
+  const data = stats.data;
+  if (!data || (data.cpu_percent == null && data.memory_used == null)) {
+    return null;
+  }
+  return (
+    <small className="muted" style={{ display: "block", marginTop: "0.2rem" }}>
+      {data.cpu_percent != null && `${lc("statsCpu")} ${data.cpu_percent}%`}
+      {data.cpu_percent != null && data.memory_used != null && " · "}
+      {data.memory_used != null &&
+        `${lc("statsMem")} ${formatCompactBytes(data.memory_used)}${
+          data.memory_limit ? ` / ${formatCompactBytes(data.memory_limit)}` : ""
+        }`}
+      {data.network_rx_bytes != null &&
+        data.network_tx_bytes != null &&
+        ` · ${lc("statsNet")} ↓${formatCompactBytes(data.network_rx_bytes)} ↑${formatCompactBytes(data.network_tx_bytes)}`}
+    </small>
+  );
+}
+
+function LogViewerPanel({
+  app,
+  onClose,
+}: {
+  app: RegisteredApp;
+  onClose: () => void;
+}) {
+  const [live, setLive] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [streamLines, setStreamLines] = useState<string[]>([]);
+  const [streamError, setStreamError] = useState<string | null>(null);
+
+  const logs = useQuery({
+    queryKey: ["app-logs", app.id],
+    queryFn: ({ signal }) =>
+      api<LogOutput>("/apps/" + app.id + "/logs", { signal }),
+    enabled: !live,
+    gcTime: 0,
+  });
+
+  useEffect(() => {
+    if (!live) return;
+    const source = new EventSource(
+      `/api/v1/apps/${app.id}/logs/stream?tail=100&duration=120`,
+      { withCredentials: true },
+    );
+    source.addEventListener("log", (event) => {
+      try {
+        const parsed = JSON.parse((event as MessageEvent).data) as {
+          line?: string;
+        };
+        if (typeof parsed.line === "string") {
+          setStreamLines((prev) => {
+            const next = [...prev, parsed.line as string];
+            return next.length > 2000 ? next.slice(next.length - 2000) : next;
+          });
+        }
+      } catch {
+        /* ignore malformed frame */
+      }
+    });
+    source.addEventListener("end", () => {
+      source.close();
+      setLive(false);
+    });
+    source.addEventListener("error", (event) => {
+      const data = (event as MessageEvent).data;
+      if (typeof data === "string") {
+        try {
+          const parsed = JSON.parse(data) as { message?: string };
+          if (parsed.message) setStreamError(parsed.message);
+        } catch {
+          /* ignore */
+        }
+      }
+      source.close();
+      setLive(false);
+    });
+    return () => {
+      source.close();
+    };
+  }, [live, app.id]);
+
+  const rawText = live ? streamLines.join("\n") : (logs.data?.text ?? "");
+  const allLines = rawText ? rawText.split(/\r?\n/) : [];
+  const trimmed = filter.trim();
+  const visibleLines = trimmed
+    ? allLines.filter((line) =>
+        line.toLowerCase().includes(trimmed.toLowerCase()),
+      )
+    : allLines;
+
+  return (
+    <section className="panel log-panel" aria-labelledby="log-title">
+      <div className="panel-header">
+        <h2 id="log-title">
+          {t("logs")} · {app.name}
+          {live && (
+            <>
+              {" "}
+              <Badge tone="good">{lc("streaming")}</Badge>
+            </>
+          )}
+        </h2>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="small-button"
+            onClick={() => {
+              if (live) {
+                setLive(false);
+              } else {
+                setStreamLines([]);
+                setStreamError(null);
+                setLive(true);
+              }
+            }}
+          >
+            {live ? lc("stopStream") : lc("liveFollow")}
+          </button>
+          {!live && (
+            <button
+              type="button"
+              className="small-button"
+              onClick={() => void logs.refetch()}
+            >
+              {lc("refresh")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="small-button"
+            disabled={!rawText}
+            onClick={() =>
+              downloadLogText(
+                `${app.name.replace(/[^a-zA-Z0-9._-]+/g, "_")}.log`,
+                rawText,
+              )
+            }
+          >
+            {lc("downloadLog")}
+          </button>
+          <button type="button" className="button" onClick={onClose}>
+            {t("close")}
+          </button>
+        </div>
+      </div>
+      <div className="row-actions" style={{ marginBottom: "0.6rem" }}>
+        <input
+          type="search"
+          aria-label={lc("filterLogs")}
+          placeholder={lc("filterLogs")}
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+        {trimmed && (
+          <small className="muted">
+            {visibleLines.length} {lc("matches")}
+          </small>
+        )}
+      </div>
+      {!live && logs.isPending && <p>{t("loading")}</p>}
+      {!live && logs.isError && <ErrorBanner error={logs.error} />}
+      {streamError && (
+        <p className="error-banner" role="alert">
+          {streamError}
+        </p>
+      )}
+      {(live || logs.data) && (
+        <pre>
+          {visibleLines.length === 0
+            ? t("noLogs")
+            : visibleLines.map((line, index) => (
+                <span key={index}>
+                  {highlightLine(line, trimmed)}
+                  {index < visibleLines.length - 1 ? "\n" : ""}
+                </span>
+              ))}
+        </pre>
+      )}
+      {!live && logs.data?.truncated && (
+        <p className="muted">{t("logsTruncated")}</p>
+      )}
+    </section>
+  );
+}
 
 export type StatusQueries = ReadonlyArray<{
   data?: ServiceStatus;
@@ -212,13 +479,6 @@ export function ApplicationTable({
   const [editor, setEditor] = useState<RegisteredApp | "new" | null>(null);
   const [logApp, setLogApp] = useState<RegisteredApp | null>(null);
   const client = useQueryClient();
-  const logs = useQuery({
-    queryKey: ["app-logs", logApp?.id],
-    queryFn: ({ signal }) =>
-      api<LogOutput>("/apps/" + logApp?.id + "/logs", { signal }),
-    enabled: logApp !== null,
-    gcTime: 0,
-  });
   const change = useMutation({
     mutationFn: ({
       app,
@@ -289,6 +549,10 @@ export function ApplicationTable({
                           status={status}
                           pending={query?.isPending ?? true}
                         />
+                        {app.kind === "docker" &&
+                          status?.state === "running" && (
+                            <ContainerStatsSummary appId={app.id} />
+                          )}
                       </td>
                       <td className="muted" role="cell">
                         <span className="mobile-check-label">
@@ -378,26 +642,11 @@ export function ApplicationTable({
         />
       )}
       {logApp && (
-        <section className="panel log-panel" aria-labelledby="log-title">
-          <div className="panel-header">
-            <h2 id="log-title">
-              {t("logs")} · {logApp.name}
-            </h2>
-            <button
-              type="button"
-              className="button"
-              onClick={() => setLogApp(null)}
-            >
-              {t("close")}
-            </button>
-          </div>
-          {logs.isPending && <p>{t("loading")}</p>}
-          {logs.isError && <ErrorBanner error={logs.error} />}
-          {logs.data && <pre>{logs.data.text || t("noLogs")}</pre>}
-          {logs.data?.truncated && (
-            <p className="muted">{t("logsTruncated")}</p>
-          )}
-        </section>
+        <LogViewerPanel
+          key={logApp.id}
+          app={logApp}
+          onClose={() => setLogApp(null)}
+        />
       )}
     </>
   );

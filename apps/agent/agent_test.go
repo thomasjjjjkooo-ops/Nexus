@@ -121,3 +121,39 @@ func TestDockerLifecycleQueryParameters(t *testing.T) {
 		}
 	}
 }
+
+func TestDockerInventoryCollectsRunningContainerStats(t *testing.T) {
+	id := strings.Repeat("c", 64)
+	engine := &dockerEngine{client: &http.Client{Transport: dockerTransport(func(request *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasPrefix(request.URL.Path, "/v1.48/containers/json"):
+			body := `[{"Id":"` + id + `","Names":["/inference"],"Image":"vllm:1","State":"running","Labels":{"io.nexus.node-managed":"true"}}]`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		case request.URL.Path == "/v1.48/containers/"+id+"/stats":
+			body := `{"cpu_stats":{"cpu_usage":{"total_usage":200000000},"system_cpu_usage":1000000000,"online_cpus":4},"precpu_stats":{"cpu_usage":{"total_usage":100000000},"system_cpu_usage":500000000},"memory_stats":{"usage":524288000,"limit":2147483648,"stats":{"inactive_file":24288000}},"networks":{"eth0":{"rx_bytes":1024,"tx_bytes":2048}},"pids_stats":{"current":12}}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		default:
+			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+	})}}
+	items, err := engine.inventory(t.Context())
+	if err != nil {
+		t.Fatalf("inventory failed: %v", err)
+	}
+	if len(items) != 1 || items[0].Stats == nil {
+		t.Fatalf("expected 1 container with stats, got %+v", items)
+	}
+	s := items[0].Stats
+	if s.CPUPercent == nil || *s.CPUPercent != 80.0 {
+		t.Fatalf("unexpected cpu_percent: %+v", s.CPUPercent)
+	}
+	if s.MemoryUsed == nil || *s.MemoryUsed != 500000000 || s.MemoryLimit == nil || *s.MemoryLimit != 2147483648 {
+		t.Fatalf("unexpected memory stats: %+v", s)
+	}
+	if s.NetworkRxBytes == nil || *s.NetworkRxBytes != 1024 || s.NetworkTxBytes == nil || *s.NetworkTxBytes != 2048 {
+		t.Fatalf("unexpected network stats: %+v", s)
+	}
+	if s.PIDs == nil || *s.PIDs != 12 {
+		t.Fatalf("unexpected pids: %+v", s.PIDs)
+	}
+}

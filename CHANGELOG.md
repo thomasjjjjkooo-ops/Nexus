@@ -2,6 +2,10 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **容器实时流式日志（SSE）与资源占用监控（Stats）**：
+  - 扩展本地 Docker 适配器（`adapters/docker.py`）与应用接口（`applications.py`）：新增 `GET /api/v1/apps/{app_id}/stats`（解析运行中受控容器的 CPU%、扣除缓存后的实际内存占用与上限、网络收发与块 I/O、PIDs）以及 `GET /api/v1/apps/{app_id}/logs/stream`（鉴权并复核 `io.nexus.managed=true` 标签、支持字节与时长上限的 SSE 实时日志流，写入 `app.logs.stream` 审计日志）。
+  - 扩展 Go Agent（`apps/agent/docker.go`、`apps/agent/protocol.go`）与节点协议（`node_protocol.py`）：以受控并发为运行中远程受控容器采集并随心跳上报 `stats`（CPU%、内存、网络收发与 PIDs）。
+  - 升级 `/applications` 与 `/nodes` 前端控制台：实时展示本地与远程运行中容器的 CPU/内存/网络占用，并在日志面板支持 SSE 实时跟踪开关、关键词过滤高亮与 `.log` 日志文件下载。
 - 新增 **统一 MCP Server 注册、健康检查与受控网关（`/mcp`）**：
   - 通过 Alembic `0020` 可逆迁移新增 `mcp_servers`（传输协议 `streamable_http`/`sse`、白名单端点地址、可选加密认证请求头、协议版本/服务端信息/工具目录快照与探测延迟）及 `mcp_clients`（按应用签发 `nxm_` 令牌哈希与授权服务器白名单），并接入 `/api/v1/health` 就绪检查、主密钥轮换（`rotate_secrets`）与加密备份恢复隔离（`backup` 恢复时自动吊销活跃 MCP 客户端令牌）。
   - 新增 `NEXUS_MCP_TARGETS` 显式目标白名单配置、`adapters/mcp.py`（禁用重定向、支持 Streamable HTTP JSON/SSE 响应解析与 SSE GET 回退的 `initialize` + `tools/list` 探测与 JSON-RPC 转发）以及 `mcp_api.py`（`/api/v1/mcp/servers/*`、`/api/v1/mcp/clients/*` 管理接口与 `POST /mcp/v1/{server_id}` 受控网关代理）。

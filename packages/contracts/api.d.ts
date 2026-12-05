@@ -247,6 +247,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/apps/{app_id}/stats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** App Stats */
+    get: operations["getAppStats"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/apps/{app_id}/logs/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Stream App Logs */
+    get: operations["streamAppLogs"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/apps/{app_id}/{operation}": {
     parameters: {
       query?: never;
@@ -2645,6 +2679,27 @@ export interface components {
       /** Duration Ms */
       duration_ms: number;
     };
+    /** ContainerStats */
+    ContainerStats: {
+      /** Cpu Percent */
+      cpu_percent?: number | null;
+      /** Memory Used */
+      memory_used?: number | null;
+      /** Memory Limit */
+      memory_limit?: number | null;
+      /** Memory Percent */
+      memory_percent?: number | null;
+      /** Network Rx Bytes */
+      network_rx_bytes?: number | null;
+      /** Network Tx Bytes */
+      network_tx_bytes?: number | null;
+      /** Block Read Bytes */
+      block_read_bytes?: number | null;
+      /** Block Write Bytes */
+      block_write_bytes?: number | null;
+      /** Pids */
+      pids?: number | null;
+    };
     /** ContainerSummary */
     ContainerSummary: {
       /** Id */
@@ -4095,6 +4150,22 @@ export interface components {
         | "dead"
         | "removing"
         | "unknown";
+      stats?: components["schemas"]["NodeContainerStats"] | null;
+    };
+    /** NodeContainerStats */
+    NodeContainerStats: {
+      /** Cpu Percent */
+      cpu_percent?: number | null;
+      /** Memory Used */
+      memory_used?: number | null;
+      /** Memory Limit */
+      memory_limit?: number | null;
+      /** Network Rx Bytes */
+      network_rx_bytes?: number | null;
+      /** Network Tx Bytes */
+      network_tx_bytes?: number | null;
+      /** Pids */
+      pids?: number | null;
     };
     /** NodeModelAsset */
     NodeModelAsset: {
@@ -6341,6 +6412,197 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["LogOutput"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Application or container not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict with the application or container state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Docker returned an error */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Docker unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getAppStats: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        app_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ContainerStats"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Application or container not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict with the application or container state */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Docker returned an error */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Docker unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  streamAppLogs: {
+    parameters: {
+      query?: {
+        tail?: number;
+        duration?: number;
+      };
+      header?: never;
+      path: {
+        app_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
       /** @description Authentication required */

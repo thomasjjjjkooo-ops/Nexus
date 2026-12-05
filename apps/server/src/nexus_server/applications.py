@@ -1,15 +1,23 @@
+import json
+from collections.abc import Iterator
 from time import time
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from nexus_server.adapters.base import Operation, ServiceAdapter, ServiceStatus
-from nexus_server.adapters.docker import ContainerSummary, DockerAdapter, LogOutput
+from nexus_server.adapters.docker import (
+    ContainerStats,
+    ContainerSummary,
+    DockerAdapter,
+    LogOutput,
+)
 from nexus_server.auth import AUTH_ERRORS, Admin, Observe, Operate, require_write_header
 from nexus_server.db import Application, AuditEvent, Deployment
 from nexus_server.network import WebURL
@@ -260,6 +268,50 @@ def app_logs(
         database.add(audit_event(admin.username, "app.logs", app.name))
         database.commit()
     return logs
+
+
+@router.get("/{app_id}/stats", operation_id="getAppStats")
+def app_stats(app_id: UUID, request: Request, _admin: Observe) -> ContainerStats:
+    app = registered_app(request, app_id)
+    adapter = docker_for_app(request, app)
+    return adapter.stats(app.container_id)
+
+
+@router.get("/{app_id}/logs/stream", operation_id="streamAppLogs")
+def stream_app_logs(
+    app_id: UUID,
+    request: Request,
+    admin: Admin,
+    tail: Annotated[int, Query(ge=1, le=500)] = 100,
+    duration: Annotated[int, Query(ge=1, le=120)] = 60,
+) -> StreamingResponse:
+    app = registered_app(request, app_id)
+    adapter = docker_for_app(request, app)
+    # Pre-validate authorization & log availability before opening SSE stream
+    container = adapter.inspect(app.container_id)
+    if container["HostConfig"]["LogConfig"]["Type"] == "none":
+        raise ApiProblem(
+            409, "logs_unavailable", "Logging is disabled for this container."
+        )
+    with Session(request.app.state.engine) as database:
+        database.add(audit_event(admin.username, "app.logs.stream", app.name))
+        database.commit()
+
+    def events() -> Iterator[str]:
+        try:
+            for line in adapter.stream_logs(
+                app.container_id, tail=tail, max_seconds=duration
+            ):
+                yield f"event: log\ndata: {json.dumps({'line': line})}\n\n"
+            yield 'event: end\ndata: {"reason":"complete"}\n\n'
+        except ApiProblem as error:
+            yield f"event: error\ndata: {json.dumps({'code': error.code, 'message': error.message})}\n\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post(

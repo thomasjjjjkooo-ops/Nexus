@@ -270,6 +270,7 @@ function NodeDetails({
     unloads: number;
   } | null>(null);
   const [selection, setSelection] = useState("");
+  const [logFilter, setLogFilter] = useState("");
   const pending = useQuery({
     queryKey: ["nodes", node.id, "operations"],
     queryFn: ({ signal }) => api<Operation[]>(path + "/operations", { signal }),
@@ -338,6 +339,17 @@ function NodeDetails({
   const online = node.status === "online";
   const snapshot = report?.resources;
   const format = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
+  const compactBytes = (bytes?: number | null) => {
+    if (bytes == null) return "—";
+    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let val = bytes;
+    let idx = 0;
+    while (val >= 1024 && idx < units.length - 1) {
+      val /= 1024;
+      idx += 1;
+    }
+    return `${format.format(val)} ${units[idx]}`;
+  };
   const total = (used?: number | null, capacity?: number | null) => {
     if (capacity == null || used == null) return "—";
     return (
@@ -628,6 +640,26 @@ function NodeDetails({
                 <small>
                   {item.image} · {item.state}
                 </small>
+                {item.stats &&
+                  (item.stats.cpu_percent != null ||
+                    item.stats.memory_used != null) && (
+                    <small className="muted" style={{ display: "block" }}>
+                      {item.stats.cpu_percent != null &&
+                        `CPU ${format.format(item.stats.cpu_percent)}%`}
+                      {item.stats.cpu_percent != null &&
+                        item.stats.memory_used != null &&
+                        " · "}
+                      {item.stats.memory_used != null &&
+                        `${t("memory")} ${compactBytes(item.stats.memory_used)}${
+                          item.stats.memory_limit
+                            ? ` / ${compactBytes(item.stats.memory_limit)}`
+                            : ""
+                        }`}
+                      {item.stats.network_rx_bytes != null &&
+                        item.stats.network_tx_bytes != null &&
+                        ` · ↓${compactBytes(item.stats.network_rx_bytes)} ↑${compactBytes(item.stats.network_tx_bytes)}`}
+                    </small>
+                  )}
               </div>
               <div className="row-actions">
                 {administrator &&
@@ -724,7 +756,52 @@ function NodeDetails({
                 </strong>
                 {selected.data.error && <p>{n(selected.data.error)}</p>}
                 {selected.data.log_text != null && (
-                  <pre>{selected.data.log_text}</pre>
+                  <>
+                    <div className="row-actions" style={{ margin: "0.4rem 0" }}>
+                      <input
+                        type="search"
+                        placeholder={
+                          language === "zh-CN"
+                            ? "按关键词过滤日志"
+                            : "Filter logs by keyword"
+                        }
+                        value={logFilter}
+                        onChange={(event) => setLogFilter(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="small-button"
+                        onClick={() => {
+                          const blob = new Blob(
+                            [selected.data.log_text ?? ""],
+                            {
+                              type: "text/plain;charset=utf-8",
+                            },
+                          );
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `${node.name}-${selected.data.id.slice(0, 8)}.log`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                      >
+                        {language === "zh-CN" ? "下载 .log" : "Download .log"}
+                      </button>
+                    </div>
+                    <pre>
+                      {logFilter.trim()
+                        ? selected.data.log_text
+                            .split(/\r?\n/)
+                            .filter((line) =>
+                              line
+                                .toLowerCase()
+                                .includes(logFilter.trim().toLowerCase()),
+                            )
+                            .join("\n")
+                        : selected.data.log_text}
+                    </pre>
+                  </>
                 )}
                 {selected.data.truncated && <p>{n("truncated")}</p>}
               </div>

@@ -37,11 +37,21 @@ type resources struct {
 	DiskUsed        *uint64  `json:"disk_used"`
 }
 
+type containerStats struct {
+	CPUPercent     *float64 `json:"cpu_percent,omitempty"`
+	MemoryUsed     *uint64  `json:"memory_used,omitempty"`
+	MemoryLimit    *uint64  `json:"memory_limit,omitempty"`
+	NetworkRxBytes *uint64  `json:"network_rx_bytes,omitempty"`
+	NetworkTxBytes *uint64  `json:"network_tx_bytes,omitempty"`
+	PIDs           *uint64  `json:"pids,omitempty"`
+}
+
 type container struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Image string `json:"image"`
-	State string `json:"state"`
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Image string          `json:"image"`
+	State string          `json:"state"`
+	Stats *containerStats `json:"stats,omitempty"`
 }
 
 type report struct {

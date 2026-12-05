@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -98,12 +100,117 @@ func (engine *dockerEngine) inventory(ctx context.Context) ([]container, error) 
 		if image == "" {
 			image = "(unknown)"
 		}
-		summaries = append(summaries, container{item.ID, clip(name, 128), image, state})
+		summaries = append(summaries, container{ID: item.ID, Name: clip(name, 128), Image: image, State: state})
 		if len(summaries) == 100 {
 			break
 		}
 	}
+	engine.attachStats(ctx, summaries)
 	return summaries, nil
+}
+
+func (engine *dockerEngine) attachStats(ctx context.Context, containers []container) {
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	collected := 0
+	for i := range containers {
+		if containers[i].State != "running" || collected >= 16 {
+			continue
+		}
+		collected++
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, id string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			sctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+			defer cancel()
+			if stats, err := engine.containerStats(sctx, id); err == nil {
+				containers[idx].Stats = stats
+			}
+		}(i, containers[i].ID)
+	}
+	wg.Wait()
+}
+
+func (engine *dockerEngine) containerStats(ctx context.Context, id string) (*containerStats, error) {
+	var raw struct {
+		CPUStats struct {
+			CPUUsage struct {
+				TotalUsage  uint64   `json:"total_usage"`
+				PercpuUsage []uint64 `json:"percpu_usage"`
+			} `json:"cpu_usage"`
+			SystemCPUUsage uint64 `json:"system_cpu_usage"`
+			OnlineCPUs     uint32 `json:"online_cpus"`
+		} `json:"cpu_stats"`
+		PreCPUStats struct {
+			CPUUsage struct {
+				TotalUsage uint64 `json:"total_usage"`
+			} `json:"cpu_usage"`
+			SystemCPUUsage uint64 `json:"system_cpu_usage"`
+		} `json:"precpu_stats"`
+		MemoryStats struct {
+			Usage uint64            `json:"usage"`
+			Limit uint64            `json:"limit"`
+			Stats map[string]uint64 `json:"stats"`
+		} `json:"memory_stats"`
+		Networks map[string]struct {
+			RxBytes uint64 `json:"rx_bytes"`
+			TxBytes uint64 `json:"tx_bytes"`
+		} `json:"networks"`
+		PidsStats struct {
+			Current uint64 `json:"current"`
+		} `json:"pids_stats"`
+	}
+	if err := engine.get(ctx, "/containers/"+id+"/stats?stream=false", &raw); err != nil {
+		return nil, err
+	}
+	out := &containerStats{}
+	if raw.CPUStats.CPUUsage.TotalUsage > raw.PreCPUStats.CPUUsage.TotalUsage &&
+		raw.CPUStats.SystemCPUUsage > raw.PreCPUStats.SystemCPUUsage {
+		cpuDelta := float64(raw.CPUStats.CPUUsage.TotalUsage - raw.PreCPUStats.CPUUsage.TotalUsage)
+		sysDelta := float64(raw.CPUStats.SystemCPUUsage - raw.PreCPUStats.SystemCPUUsage)
+		cpus := float64(raw.CPUStats.OnlineCPUs)
+		if cpus == 0 {
+			cpus = float64(len(raw.CPUStats.CPUUsage.PercpuUsage))
+		}
+		if cpus == 0 {
+			cpus = 1
+		}
+		pct := math.Round((cpuDelta/sysDelta)*cpus*10000) / 100
+		if pct >= 0 && pct <= 65535 {
+			out.CPUPercent = &pct
+		}
+	}
+	if raw.MemoryStats.Limit > 0 || raw.MemoryStats.Usage > 0 {
+		cache := raw.MemoryStats.Stats["inactive_file"]
+		if cache == 0 {
+			cache = raw.MemoryStats.Stats["cache"]
+		}
+		used := raw.MemoryStats.Usage
+		if used > cache {
+			used -= cache
+		}
+		out.MemoryUsed = &used
+		if raw.MemoryStats.Limit > 0 {
+			limit := raw.MemoryStats.Limit
+			out.MemoryLimit = &limit
+		}
+	}
+	if len(raw.Networks) > 0 {
+		var rx, tx uint64
+		for _, netStats := range raw.Networks {
+			rx += netStats.RxBytes
+			tx += netStats.TxBytes
+		}
+		out.NetworkRxBytes = &rx
+		out.NetworkTxBytes = &tx
+	}
+	if raw.PidsStats.Current > 0 {
+		pids := raw.PidsStats.Current
+		out.PIDs = &pids
+	}
+	return out, nil
 }
 
 func execute(ctx context.Context, engine *dockerEngine, job command) result {

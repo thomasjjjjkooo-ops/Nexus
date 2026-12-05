@@ -347,6 +347,14 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
                                 "name": "worker-running",
                                 "image": "nexus/worker:1",
                                 "state": "running",
+                                "stats": {
+                                    "cpu_percent": 34.5,
+                                    "memory_used": 512 * 1024 * 1024,
+                                    "memory_limit": 2 * 1024 * 1024 * 1024,
+                                    "network_rx_bytes": 1024 * 1024,
+                                    "network_tx_bytes": 512 * 1024,
+                                    "pids": 14,
+                                },
                             },
                             {
                                 "id": "b" * 64,

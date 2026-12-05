@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from time import monotonic
 from typing import cast
 
@@ -43,6 +44,111 @@ class ContainerSummary(BaseModel):
 class LogOutput(BaseModel):
     text: str
     truncated: bool
+
+
+class ContainerStats(BaseModel):
+    cpu_percent: float | None = None
+    memory_used: int | None = None
+    memory_limit: int | None = None
+    memory_percent: float | None = None
+    network_rx_bytes: int | None = None
+    network_tx_bytes: int | None = None
+    block_read_bytes: int | None = None
+    block_write_bytes: int | None = None
+    pids: int | None = None
+
+
+def parse_container_stats(payload: dict) -> ContainerStats:
+    cpu_stats = payload.get("cpu_stats") or {}
+    pre_stats = payload.get("precpu_stats") or {}
+    cpu_usage = cpu_stats.get("cpu_usage") or {}
+    pre_usage = pre_stats.get("cpu_usage") or {}
+    total_now = cpu_usage.get("total_usage")
+    total_prev = pre_usage.get("total_usage")
+    sys_now = cpu_stats.get("system_cpu_usage")
+    sys_prev = pre_stats.get("system_cpu_usage")
+    cpu_percent: float | None = None
+    if (
+        isinstance(total_now, int)
+        and isinstance(total_prev, int)
+        and isinstance(sys_now, int)
+        and isinstance(sys_prev, int)
+        and total_now > total_prev
+        and sys_now > sys_prev
+    ):
+        online_cpus = cpu_stats.get("online_cpus")
+        if not isinstance(online_cpus, int) or online_cpus <= 0:
+            percpu = cpu_usage.get("percpu_usage")
+            online_cpus = len(percpu) if isinstance(percpu, list) and percpu else 1
+        cpu_percent = round(
+            ((total_now - total_prev) / (sys_now - sys_prev)) * online_cpus * 100.0, 2
+        )
+
+    mem_stats = payload.get("memory_stats") or {}
+    mem_usage = mem_stats.get("usage")
+    mem_limit = mem_stats.get("limit")
+    mem_sub = mem_stats.get("stats") or {}
+    memory_used: int | None = None
+    memory_limit: int | None = None
+    memory_percent: float | None = None
+    if isinstance(mem_usage, int) and mem_usage >= 0:
+        cache = mem_sub.get("inactive_file")
+        if not isinstance(cache, int) or cache <= 0:
+            cache = mem_sub.get("cache")
+        if isinstance(cache, int) and 0 < cache <= mem_usage:
+            memory_used = mem_usage - cache
+        else:
+            memory_used = mem_usage
+    if isinstance(mem_limit, int) and mem_limit > 0:
+        memory_limit = mem_limit
+        if memory_used is not None:
+            memory_percent = round((memory_used / memory_limit) * 100.0, 2)
+
+    networks = payload.get("networks") or {}
+    rx_bytes: int | None = None
+    tx_bytes: int | None = None
+    if isinstance(networks, dict) and networks:
+        rx_sum = 0
+        tx_sum = 0
+        for iface in networks.values():
+            if isinstance(iface, dict):
+                rx_sum += int(iface.get("rx_bytes") or 0)
+                tx_sum += int(iface.get("tx_bytes") or 0)
+        rx_bytes = rx_sum
+        tx_bytes = tx_sum
+
+    blkio = (payload.get("blkio_stats") or {}).get("io_service_bytes_recursive") or []
+    read_bytes: int | None = None
+    write_bytes: int | None = None
+    if isinstance(blkio, list) and blkio:
+        r_sum = 0
+        w_sum = 0
+        for entry in blkio:
+            if not isinstance(entry, dict):
+                continue
+            op = str(entry.get("op") or "").lower()
+            val = int(entry.get("value") or 0)
+            if op == "read":
+                r_sum += val
+            elif op == "write":
+                w_sum += val
+        read_bytes = r_sum
+        write_bytes = w_sum
+
+    pids_raw = (payload.get("pids_stats") or {}).get("current")
+    pids = int(pids_raw) if isinstance(pids_raw, int) and pids_raw >= 0 else None
+
+    return ContainerStats(
+        cpu_percent=cpu_percent,
+        memory_used=memory_used,
+        memory_limit=memory_limit,
+        memory_percent=memory_percent,
+        network_rx_bytes=rx_bytes,
+        network_tx_bytes=tx_bytes,
+        block_read_bytes=read_bytes,
+        block_write_bytes=write_bytes,
+        pids=pids,
+    )
 
 
 def docker_error(response: Response) -> None:
@@ -210,3 +316,99 @@ class DockerAdapter:
             else decode_multiplexed_logs(payload)
         )
         return LogOutput(text=output, truncated=truncated)
+
+    def stats(self, container_id: str | None) -> ContainerStats:
+        container = self.inspect(container_id)
+        if container["State"]["Status"] != "running":
+            return ContainerStats()
+        payload = self.request(
+            "GET",
+            f"/containers/{container['Id']}/stats",
+            params={"stream": "false"},
+        ).json()
+        return parse_container_stats(payload if isinstance(payload, dict) else {})
+
+    def stream_logs(
+        self,
+        container_id: str | None,
+        *,
+        tail: int = 100,
+        max_seconds: int = 120,
+        max_bytes: int = 512 * 1024,
+    ) -> Iterator[str]:
+        container = self.inspect(container_id)
+        if container["HostConfig"]["LogConfig"]["Type"] == "none":
+            raise ApiProblem(
+                409, "logs_unavailable", "Logging is disabled for this container."
+            )
+        tty = bool(container["Config"].get("Tty"))
+        client = self.require_client()
+        deadline = monotonic() + max(1, min(max_seconds, 120))
+        emitted_bytes = 0
+        raw_buf = bytearray()
+        line_buf = ""
+
+        def extract_lines(chunk_text: str) -> list[str]:
+            nonlocal line_buf
+            line_buf += chunk_text
+            parts = line_buf.splitlines(keepends=False)
+            if line_buf.endswith(("\n", "\r")):
+                line_buf = ""
+                return parts
+            if parts:
+                line_buf = parts.pop()
+            return parts
+
+        try:
+            with client.stream(
+                "GET",
+                f"/containers/{container['Id']}/logs",
+                params={
+                    "stdout": "1",
+                    "stderr": "1",
+                    "follow": "1",
+                    "tail": str(tail),
+                    "timestamps": "1",
+                },
+            ) as response:
+                docker_error(response)
+                for chunk in response.iter_bytes():
+                    if not chunk:
+                        continue
+                    if tty:
+                        decoded = chunk.decode("utf-8", errors="replace")
+                        emitted_bytes += len(chunk)
+                        for line in extract_lines(decoded):
+                            yield line
+                    else:
+                        raw_buf.extend(chunk)
+                        while len(raw_buf) >= 8:
+                            if raw_buf[0] not in (0, 1, 2, 3) or raw_buf[1:4] != bytes(
+                                3
+                            ):
+                                # Fallback for plain text if engine did not multiplex
+                                decoded = bytes(raw_buf).decode(
+                                    "utf-8", errors="replace"
+                                )
+                                emitted_bytes += len(raw_buf)
+                                raw_buf.clear()
+                                for line in extract_lines(decoded):
+                                    yield line
+                                break
+                            frame_size = int.from_bytes(raw_buf[4:8], "big")
+                            if len(raw_buf) < 8 + frame_size:
+                                break
+                            payload = bytes(raw_buf[8 : 8 + frame_size])
+                            del raw_buf[: 8 + frame_size]
+                            emitted_bytes += len(payload)
+                            decoded = payload.decode("utf-8", errors="replace")
+                            for line in extract_lines(decoded):
+                                yield line
+                    if emitted_bytes >= max_bytes or monotonic() >= deadline:
+                        break
+        except HTTPError as error:
+            raise ApiProblem(
+                503, "docker_unreachable", "The Docker engine cannot be reached."
+            ) from error
+        if line_buf:
+            yield line_buf
