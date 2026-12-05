@@ -445,3 +445,34 @@ class AlertDelivery(Base):
     status: Mapped[str] = mapped_column(String(24))
     error: Mapped[str | None] = mapped_column(String(240))
     created_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class OllamaInstance(Base):
+    __tablename__ = "ollama_instances"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    base_url: Mapped[str] = mapped_column(String(2048), unique=True)
+    credential: Mapped[str | None] = mapped_column(Text)
+    default_keep_alive: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class OllamaPull(Base):
+    __tablename__ = "ollama_pulls"
+    __table_args__ = (
+        Index("ix_ollama_pulls_instance_created", "instance_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    instance_id: Mapped[str] = mapped_column(
+        ForeignKey(OllamaInstance.id, ondelete="CASCADE")
+    )
+    model: Mapped[str] = mapped_column(String(240))
+    status: Mapped[str] = mapped_column(String(32))
+    detail: Mapped[str | None] = mapped_column(String(240))
+    total_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    completed_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)

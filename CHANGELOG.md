@@ -2,6 +2,11 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **Ollama 原生管理适配器与 GPU 计算执行器（`/ollama`）**：
+  - 通过 Alembic `0015` 可逆迁移新增 `ollama_instances`（含加密可选 Bearer 令牌与默认 `keep_alive`）及 `ollama_pulls` 拉取历史表，并接入 `/api/v1/health` 就绪检查、主密钥轮换（`rotate_secrets`）与加密备份恢复隔离（`backup`）。
+  - 新增 `adapters/ollama.py` 官方 REST API 适配器（`/api/version`、`/api/tags`、`/api/ps`、`/api/generate` `keep_alive` 加载与 `keep_alive=0` 卸载、`/api/pull`、`/api/delete`，严格校验 `NEXUS_AI_TARGETS` 白名单与禁用重定向）与 `OllamaRouter` 异步计算执行器。
+  - 在 GPU 调度器（`NEXUS_GPU_EXECUTORS`）中支持 `kind: "ollama"` 一等执行器，统一纳入任务优先级排队、设备排他租约与闲置/显存压力卸载。
+  - 新增 `/api/v1/ai/ollama/*` 控制接口与中英双语 `/ollama` 控制台页面，支持多实例管理、显存驻留查看、加载/卸载、远程拉取/删除模型与一键同步至 LiteLLM 模型网关。
 - 新增 **告警规则与通知中心（`/alerts`）**：
   - 通过 Alembic `0014` 可逆迁移新增 `alert_channels`（加密凭据纳入主密钥轮换与加密备份）、`alert_rules` 与 `alert_deliveries` 表，并接入 `/api/v1/health` 就绪检查。
   - 新增 `adapters/notifications.py` 外发通知适配器（支持 Webhook HMAC/Bearer、Telegram、Discord、飞书、钉钉、Bark 与 SMTP，强制校验 `NEXUS_ALERT_TARGETS` / `NEXUS_ALERT_SMTP_HOSTS` 白名单并禁用重定向）。

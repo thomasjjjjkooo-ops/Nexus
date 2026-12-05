@@ -160,3 +160,11 @@
 - 后端：Ruff lint 与格式检查通过，73 项 `pytest`（含新增 `tests/unit/test_notifications.py`、`tests/integration/test_alerts_api.py` 与 Alembic `0014` 空库/已有库升降级回归）全部通过，覆盖 HTTP/SMTP 白名单校验、重定向拦截、Webhook HMAC/Bearer 与多渠道格式化、节点维护期自动静默、冷却期去重、RBAC 只读隔离、主密钥轮换及加密备份恢复。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 12 项 Playwright E2E（含新增 `tests/e2e/alerts.spec.ts`）全部通过。
 - 尚待验证：对接真实公网 Telegram / Discord / 飞书 / 钉钉 / Bark 与 SMTP 服务器时的外网投递表现（测试环境已通过受控本地 HTTP 替身完成全链路闭环验证）。
+
+### Ollama 原生管理与计算执行器验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查通过，76 项 `pytest`（含新增 `tests/unit/test_ollama.py`、`tests/integration/test_ollama_api.py` 与 Alembic `0015` 空库/已有库升降级回归）全部通过，覆盖官方 Ollama REST API 探测/加载/卸载/拉取/删除、`NEXUS_AI_TARGETS` 白名单拦截、加密 Bearer 令牌主密钥轮换、备份恢复拉取任务隔离、一键同步至 LiteLLM 模型网关以及 GPU 调度器 `kind: "ollama"` 执行器接入。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 13 项 Playwright E2E（含新增 `tests/e2e/ollama.spec.ts`）全部通过。
+- 尚待验证：本机未运行真实 Ollama 服务实例，上述验证基于对照 Ollama 官方 REST API 实现的本地 HTTP 替身完成；接入真实 Ollama 实例后可按需实测大型 GGUF 拉取耗时与多卡显存卸载行为。

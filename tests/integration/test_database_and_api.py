@@ -68,6 +68,14 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         assert "ui_appearance" in inspect(engine).get_table_names()
         command.upgrade(config, "head")
         assert "alert_channels" in inspect(engine).get_table_names()
+        assert "ollama_instances" in inspect(engine).get_table_names()
+        assert "ollama_pulls" in inspect(engine).get_table_names()
+        command.downgrade(config, "0014")
+        assert "ollama_instances" not in inspect(engine).get_table_names()
+        assert "ollama_pulls" not in inspect(engine).get_table_names()
+        assert "alert_channels" in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "ollama_instances" in inspect(engine).get_table_names()
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")

@@ -49,6 +49,21 @@ LMS_MODELS = {
     }
 }
 LMS_DOWNLOADS: dict[str, dict] = {}
+OLLAMA_TAGS: list[dict] = [
+    {
+        "name": "qwen3:8b",
+        "size": 4_900_000_000,
+        "digest": "sha256:e2e1",
+        "modified_at": "2026-12-06T00:00:00Z",
+        "details": {
+            "family": "qwen3",
+            "parameter_size": "8B",
+            "quantization_level": "Q4_K_M",
+            "format": "gguf",
+        },
+    }
+]
+OLLAMA_RUNNING: dict[str, dict] = {}
 
 
 class LmStudioFixture(BaseHTTPRequestHandler):
@@ -67,6 +82,15 @@ class LmStudioFixture(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/api/v1/models":
             self._send(200, {"models": list(LMS_MODELS.values())})
+            return
+        if self.path == "/api/version":
+            self._send(200, {"version": "0.6.5"})
+            return
+        if self.path == "/api/tags":
+            self._send(200, {"models": OLLAMA_TAGS})
+            return
+        if self.path == "/api/ps":
+            self._send(200, {"models": list(OLLAMA_RUNNING.values())})
             return
         if self.path.startswith("/api/v1/models/download/status/"):
             job_id = self.path.rsplit("/", 1)[-1]
@@ -149,6 +173,36 @@ class LmStudioFixture(BaseHTTPRequestHandler):
                     },
                 },
             )
+            return
+        if self.path == "/api/generate":
+            model = body["model"]
+            if body.get("keep_alive") == 0:
+                OLLAMA_RUNNING.pop(model, None)
+            else:
+                OLLAMA_RUNNING[model] = {
+                    "name": model,
+                    "size": 4_900_000_000,
+                    "size_vram": 4_600_000_000,
+                }
+            self._send(200, {"done": True})
+            return
+        if self.path == "/api/pull":
+            OLLAMA_TAGS.append(
+                {
+                    "name": body["model"],
+                    "size": 1_800_000_000,
+                    "details": {"family": "llama", "parameter_size": "3B"},
+                }
+            )
+            self._send(200, {"status": "success"})
+            return
+        self._send(404, {"error": "not found"})
+
+    def do_DELETE(self) -> None:
+        body = self._body()
+        if self.path == "/api/delete":
+            OLLAMA_TAGS[:] = [m for m in OLLAMA_TAGS if m["name"] != body.get("model")]
+            self._send(200, {})
             return
         self._send(404, {"error": "not found"})
 

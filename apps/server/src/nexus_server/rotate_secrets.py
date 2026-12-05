@@ -13,6 +13,7 @@ from nexus_server.db import (
     ApplicationPassword,
     AuditEvent,
     LmStudioInstance,
+    OllamaInstance,
     build_engine,
 )
 from nexus_server.problem import ApiProblem
@@ -36,6 +37,11 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
     ).all()
     for item in lmstudio_credentials:
         item.credential = vault.rotate(item.credential)
+    ollama_credentials = database.scalars(
+        select(OllamaInstance).where(OllamaInstance.credential.is_not(None))
+    ).all()
+    for item in ollama_credentials:
+        item.credential = vault.rotate(item.credential)
     alert_credentials = database.scalars(
         select(AlertChannel).where(AlertChannel.secret_encrypted.is_not(None))
     ).all()
@@ -47,6 +53,7 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
     count = (
         len(credentials)
         + len(lmstudio_credentials)
+        + len(ollama_credentials)
         + len(alert_credentials)
         + len(passwords)
     )

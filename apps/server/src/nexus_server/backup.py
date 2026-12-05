@@ -214,6 +214,10 @@ def quarantine_restored_work(path: Path) -> None:
                 "lmstudio_downloads",
             ),
             (
+                "UPDATE ollama_pulls SET status='failed',detail='Interrupted by backup restoration.' WHERE status='pulling'",
+                "ollama_pulls",
+            ),
+            (
                 "UPDATE deployment_operations SET state='failed',step='failed',error='Interrupted by backup restoration.' WHERE state IN ('queued','running')",
                 "deployment_operations",
             ),

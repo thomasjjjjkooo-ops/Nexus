@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from nexus_server.adapters.llama_router import LlamaRouter
 from nexus_server.adapters.lmstudio import LmStudioRouter
+from nexus_server.adapters.ollama import OllamaRouter
 from nexus_server.applications import audit_event
 from nexus_server.comfy_worker import ACTIVE as COMFY_ACTIVE
 from nexus_server.compute_policy import (
@@ -90,6 +91,12 @@ class ComputeScheduler:
                     keys[entry.id].get_secret_value() if entry.id in keys else None,
                 )
                 if entry.kind == "lmstudio"
+                else OllamaRouter(
+                    http,
+                    entry.url,
+                    keys[entry.id].get_secret_value() if entry.id in keys else None,
+                )
+                if entry.kind == "ollama"
                 else LlamaRouter(
                     http,
                     entry.url,
@@ -97,7 +104,7 @@ class ComputeScheduler:
                 )
             )
             for entry in self.executors.values()
-            if entry.kind in ("llama", "lmstudio")
+            if entry.kind in ("llama", "lmstudio", "ollama")
         }
         self.tasks = {}
         self.canceled = {}
@@ -202,7 +209,7 @@ class ComputeScheduler:
                 )
             ).all():
                 executor = self.executors.get(row.executor_id)
-                if not executor or executor.kind not in ("llama", "lmstudio"):
+                if not executor or executor.kind not in ("llama", "lmstudio", "ollama"):
                     continue
                 if not any(item.name == row.name for item in executor.models):
                     continue
@@ -766,7 +773,7 @@ class ComputeScheduler:
                 if row.observed_state == "unloaded":
                     continue
                 executor = self.executors.get(row.executor_id)
-                if not executor or executor.kind not in ("llama", "lmstudio"):
+                if not executor or executor.kind not in ("llama", "lmstudio", "ollama"):
                     continue
                 model = next(
                     (item for item in executor.models if item.name == row.name), None

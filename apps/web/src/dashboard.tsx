@@ -28,6 +28,7 @@ import { Compute } from "./compute";
 import { LmStudio } from "./lmstudio";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
+import { OllamaConsole } from "./ollama";
 import { Passwords } from "./passwords";
 import { StatusMonitor } from "./status";
 import { Workflows } from "./workflows";
@@ -42,6 +43,7 @@ type View =
   | "deployments"
   | "aiGateway"
   | "lmstudio"
+  | "ollama"
   | "workflows"
   | "networkRules"
   | "nodes"
@@ -58,6 +60,7 @@ const views: View[] = [
   "deployments",
   "aiGateway",
   "lmstudio",
+  "ollama",
   "workflows",
   "networkRules",
   "nodes",
@@ -75,6 +78,7 @@ const viewPaths: Record<View, string> = {
   deployments: "/deployments",
   aiGateway: "/ai-gateway",
   lmstudio: "/lmstudio",
+  ollama: "/ollama",
   workflows: "/workflows",
   networkRules: "/network",
   nodes: "/nodes",
@@ -449,6 +453,7 @@ export function Dashboard({
         {view === "deployments" && <Deployments />}
         {view === "aiGateway" && <AiGateway />}
         {view === "lmstudio" && <LmStudio />}
+        {view === "ollama" && <OllamaConsole />}
         {view === "workflows" && <Workflows />}
         {view === "networkRules" && <Network />}
         {view === "nodes" && <Nodes administrator={administrator} />}

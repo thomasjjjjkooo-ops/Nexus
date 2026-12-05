@@ -24,6 +24,7 @@ from nexus_server.adapters.lmstudio import LmStudio
 from nexus_server.adapters.network_services import NetworkServices
 from nexus_server.adapters.notifications import NotificationAdapter
 from nexus_server.adapters.oidc import OidcProvider
+from nexus_server.adapters.ollama import Ollama
 from nexus_server.ai_gateway import admin_router as ai_router
 from nexus_server.ai_gateway import gateway_router
 from nexus_server.alerts import AlertManager
@@ -49,6 +50,7 @@ from nexus_server.network_manager import NetworkManager, NetworkSettings
 from nexus_server.nodes_api import router as nodes_router
 from nexus_server.observability import router as observability_router
 from nexus_server.oidc import router as oidc_router
+from nexus_server.ollama_api import router as ollama_router
 from nexus_server.passwords import router as passwords_router
 from nexus_server.problem import ApiProblem, error_response
 from nexus_server.rate_limit import RateLimiter
@@ -139,6 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.ai_event_key = token_bytes(32)
         app.state.comfy = ComfyUI(comfy_http, settings.ai_targets)
         app.state.lmstudio = LmStudio(ai_http, settings.ai_targets)
+        app.state.ollama = Ollama(ai_http, settings.ai_targets)
         comfy_worker = ComfyWorker(app.state.engine, app.state.comfy)
         app.state.comfy_worker = comfy_worker
         compute = ComputeScheduler(
@@ -264,6 +267,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(catalog_router)
     app.include_router(ai_router)
     app.include_router(lmstudio_router)
+    app.include_router(ollama_router)
     app.include_router(comfy_router)
     app.include_router(gateway_router)
     app.include_router(observability_router)
