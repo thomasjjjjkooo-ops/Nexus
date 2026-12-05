@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/thomasjjjjkooo-ops/Nexus/actions/workflows/ci.yml"><img src="https://github.com/thomasjjjjkooo-ops/Nexus/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/thomasjjjjkooo-ops/Nexus/releases/tag/v1.0.0"><img src="https://img.shields.io/github/v/release/thomasjjjjkooo-ops/Nexus" alt="Release" /></a>
+  <a href="https://github.com/thomasjjjjkooo-ops/Nexus/releases/latest"><img src="https://img.shields.io/github/v/release/thomasjjjjkooo-ops/Nexus" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
   <img src="https://img.shields.io/badge/python-3.12%2B-3776ab.svg" alt="Python 3.12+" />
   <img src="https://img.shields.io/badge/go-agent-00add8.svg" alt="Go Agent" />
@@ -53,7 +53,7 @@ flowchart LR
 
 ## Production Deployment
 
-Nexus `v1.0.0` ships with an HTTPS static console, OIDC sign-in, 4 RBAC roles, file-injected secrets, API rate limiting, and authenticated encrypted backups.
+Nexus `v1.1.0` adds an application password manager to the HTTPS console. It uses the deployment's encryption key and includes saved passwords in encrypted backups.
 
 See the complete guide: [Production Deployment, Upgrade & Recovery](docs/deployment/production.md).
 

@@ -173,7 +173,7 @@ class DeploymentEngine:
             binding["PublicPort"]
             for container in containers
             if container["Id"] != previous_id
-            for binding in container.get("Ports", ())
+            for binding in (container.get("Ports") or ())
             if binding.get("Type") == "tcp" and binding.get("PublicPort") in ports
         }
         if self.runtime_scope == "host":
@@ -181,7 +181,7 @@ class DeploymentEngine:
                 binding.get("PublicPort")
                 for container in containers
                 if container["Id"] == previous_id
-                for binding in container.get("Ports", ())
+                for binding in (container.get("Ports") or ())
                 if binding.get("Type") == "tcp"
             }
             for port in ports - occupied - own_ports:

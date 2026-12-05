@@ -1,12 +1,34 @@
 from pathlib import Path
 
 import pytest
+from httpx2 import Client, MockTransport, Response
 from yaml import safe_load
 
+from nexus_server.adapters.deployment_engine import DeploymentEngine
+from nexus_server.adapters.docker import DockerAdapter
+from nexus_server.adapters.external import HttpProbe
 from nexus_server.catalog import DeployInput, load_catalog, make_plan
 from nexus_server.problem import ApiProblem
 
 CATALOG = Path(__file__).resolve().parents[2] / "catalog/templates"
+
+
+def test_port_conflicts_allow_null_docker_ports():
+    def respond(request):
+        assert request.url.path == "/containers/json"
+        return Response(
+            200,
+            json=[
+                {"Id": "internal", "Ports": None},
+                {"Id": "external", "Ports": [{"Type": "tcp", "PublicPort": 8080}]},
+            ],
+        )
+
+    with Client(base_url="http://docker", transport=MockTransport(respond)) as http:
+        docker = DockerAdapter(http, HttpProbe(http, frozenset()))
+        engine = DeploymentEngine(docker, None, "host")
+        assert engine.conflicts({8080}) == {8080}
+        assert engine.conflicts({8080}, previous_id="internal") == {8080}
 
 
 def test_all_templates_render_pinned_loopback_compose_specs():
