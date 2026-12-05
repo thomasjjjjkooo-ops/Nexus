@@ -38,8 +38,13 @@ ProviderKind = Literal[
     "deepseek",
     "openrouter",
     "ollama",
+    "lmstudio",
 ]
-PROVIDER_PREFIX = {"openai_compatible": "openai", "ollama": "ollama_chat"}
+PROVIDER_PREFIX = {
+    "openai_compatible": "openai",
+    "ollama": "ollama_chat",
+    "lmstudio": "openai",
+}
 CHAT_FIELDS = {
     "model",
     "messages",
@@ -177,7 +182,10 @@ def allowed_base(request: Request, value: WebURL) -> str:
 def update_provider_values(
     item: AiProvider, payload: ProviderInput, request: Request
 ) -> None:
-    if payload.kind in ("openai_compatible", "ollama") and not payload.api_base:
+    if (
+        payload.kind in ("openai_compatible", "ollama", "lmstudio")
+        and not payload.api_base
+    ):
         raise ApiProblem(
             422,
             "provider_base_required",
@@ -250,11 +258,17 @@ def build_model_parameters(
                 "ai_target_not_allowed",
                 "The provider base is outside the current AI allowlist.",
             )
-        parameters["api_base"] = api_base
+        parameters["api_base"] = (
+            f"{api_base}/v1"
+            if kind == "lmstudio" and not api_base.endswith("/v1")
+            else api_base
+        )
     if credential:
         parameters["api_key"] = credential
     elif kind == "openai_compatible":
         parameters["api_key"] = "local-provider"
+    elif kind == "lmstudio":
+        parameters["api_key"] = "lm-studio"
     return parameters
 
 

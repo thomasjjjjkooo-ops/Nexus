@@ -5,6 +5,7 @@ const apiURL = "http://127.0.0.1:18000";
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  workers: 1,
   forbidOnly: Boolean(process.env.CI),
   use: { baseURL: webURL, trace: "retain-on-failure" },
   projects: [

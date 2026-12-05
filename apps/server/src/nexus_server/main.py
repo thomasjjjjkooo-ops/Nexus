@@ -20,6 +20,7 @@ from nexus_server.adapters.deployment_engine import DeploymentEngine
 from nexus_server.adapters.docker import DockerAdapter
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
 from nexus_server.adapters.litellm import LiteLLM
+from nexus_server.adapters.lmstudio import LmStudio
 from nexus_server.adapters.network_services import NetworkServices
 from nexus_server.adapters.oidc import OidcProvider
 from nexus_server.ai_gateway import admin_router as ai_router
@@ -36,6 +37,7 @@ from nexus_server.compute_scheduler import ComputeScheduler
 from nexus_server.config import Settings
 from nexus_server.db import build_engine
 from nexus_server.deployment_worker import DeploymentWorker
+from nexus_server.lmstudio_api import router as lmstudio_router
 from nexus_server.monitor import ServiceMonitorWorker
 from nexus_server.monitor import router as monitor_router
 from nexus_server.network_api import router as network_router
@@ -117,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.ai_usage_lock = Lock()
         app.state.ai_event_key = token_bytes(32)
         app.state.comfy = ComfyUI(comfy_http, settings.ai_targets)
+        app.state.lmstudio = LmStudio(ai_http, settings.ai_targets)
         comfy_worker = ComfyWorker(app.state.engine, app.state.comfy)
         app.state.comfy_worker = comfy_worker
         compute = ComputeScheduler(
@@ -238,6 +241,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(passwords_router)
     app.include_router(catalog_router)
     app.include_router(ai_router)
+    app.include_router(lmstudio_router)
     app.include_router(comfy_router)
     app.include_router(gateway_router)
     app.include_router(observability_router)

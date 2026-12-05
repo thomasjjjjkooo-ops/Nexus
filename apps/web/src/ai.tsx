@@ -111,6 +111,7 @@ const zh: Record<keyof typeof en, string> = {
 const a = (key: keyof typeof en) => (language === "zh-CN" ? zh : en)[key];
 const kinds: Schema["ProviderInput"]["kind"][] = [
   "openai_compatible",
+  "lmstudio",
   "openai",
   "anthropic",
   "gemini",
@@ -121,6 +122,7 @@ const kinds: Schema["ProviderInput"]["kind"][] = [
 const kindLabel = (value: Schema["ProviderInput"]["kind"]) =>
   ({
     openai_compatible: "OpenAI-compatible",
+    lmstudio: "LM Studio",
     openai: "OpenAI",
     anthropic: "Anthropic",
     gemini: "Gemini",

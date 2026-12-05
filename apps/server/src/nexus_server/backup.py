@@ -210,6 +210,10 @@ def quarantine_restored_work(path: Path) -> None:
                 "comfy_runs",
             ),
             (
+                "UPDATE lmstudio_downloads SET status='failed' WHERE status IN ('downloading','paused')",
+                "lmstudio_downloads",
+            ),
+            (
                 "UPDATE deployment_operations SET state='failed',step='failed',error='Interrupted by backup restoration.' WHERE state IN ('queued','running')",
                 "deployment_operations",
             ),

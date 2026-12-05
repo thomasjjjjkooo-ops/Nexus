@@ -609,6 +609,145 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/ai/lmstudio/instances": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Instances */
+    get: operations["listLmStudioInstances"];
+    put?: never;
+    /** Add Instance */
+    post: operations["registerLmStudioInstance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/lmstudio/instances/{identity}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Update Instance */
+    put: operations["updateLmStudioInstance"];
+    post?: never;
+    /** Remove Instance */
+    delete: operations["deleteLmStudioInstance"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/lmstudio/instances/{identity}/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Instance Status */
+    get: operations["getLmStudioStatus"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/lmstudio/instances/{identity}/models/load": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Load Model */
+    post: operations["loadLmStudioModel"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/lmstudio/instances/{identity}/models/unload": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Unload Model */
+    post: operations["unloadLmStudioModel"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/lmstudio/instances/{identity}/downloads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Downloads */
+    get: operations["listLmStudioDownloads"];
+    put?: never;
+    /** Start Download */
+    post: operations["startLmStudioDownload"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/lmstudio/instances/{identity}/chat": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Native Chat */
+    post: operations["lmStudioChat"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ai/lmstudio/instances/{identity}/sync-gateway": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sync Model To Gateway */
+    post: operations["syncLmStudioModelToGateway"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/ai/comfy/instances": {
     parameters: {
       query?: never;
@@ -1968,6 +2107,294 @@ export interface components {
       /** Revoked At */
       revoked_at: number | null;
     };
+    /** LmStudioChatInput */
+    LmStudioChatInput: {
+      /** Model */
+      model: string;
+      /** Prompt */
+      prompt: string;
+      /** System Prompt */
+      system_prompt?: string | null;
+      /** Previous Response Id */
+      previous_response_id?: string | null;
+      /** Reasoning */
+      reasoning?: ("off" | "low" | "medium" | "high" | "on") | null;
+      /** Temperature */
+      temperature?: number | null;
+      /** Top P */
+      top_p?: number | null;
+      /** Top K */
+      top_k?: number | null;
+      /** Min P */
+      min_p?: number | null;
+      /** Repeat Penalty */
+      repeat_penalty?: number | null;
+      /** Max Output Tokens */
+      max_output_tokens?: number | null;
+      /** Context Length */
+      context_length?: number | null;
+      /**
+       * Store
+       * @default true
+       */
+      store: boolean;
+      /** Mcp Plugins */
+      mcp_plugins?: string[];
+    };
+    /** LmStudioChatResult */
+    LmStudioChatResult: {
+      /** Api Version */
+      api_version: string;
+      /** Model Instance Id */
+      model_instance_id: string;
+      /** Response Id */
+      response_id?: string | null;
+      /** Content */
+      content: string;
+      /** Reasoning */
+      reasoning?: string | null;
+      /** Tool Calls */
+      tool_calls: components["schemas"]["LmStudioToolCallView"][];
+      /** Duration Ms */
+      duration_ms: number;
+      stats: components["schemas"]["LmStudioChatStats"];
+    };
+    /** LmStudioChatStats */
+    LmStudioChatStats: {
+      /** Input Tokens */
+      input_tokens?: number | null;
+      /** Total Output Tokens */
+      total_output_tokens?: number | null;
+      /** Reasoning Output Tokens */
+      reasoning_output_tokens?: number | null;
+      /** Tokens Per Second */
+      tokens_per_second?: number | null;
+      /** Time To First Token Seconds */
+      time_to_first_token_seconds?: number | null;
+      /** Model Load Time Seconds */
+      model_load_time_seconds?: number | null;
+    };
+    /** LmStudioDownloadInput */
+    LmStudioDownloadInput: {
+      /** Model */
+      model: string;
+      /** Quantization */
+      quantization?: string | null;
+    };
+    /** LmStudioDownloadView */
+    LmStudioDownloadView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Instance Id
+       * Format: uuid
+       */
+      instance_id: string;
+      /** Job Id */
+      job_id: string;
+      /** Model */
+      model: string;
+      /** Quantization */
+      quantization: string | null;
+      /** Status */
+      status: string;
+      /** Total Size Bytes */
+      total_size_bytes: number | null;
+      /** Downloaded Bytes */
+      downloaded_bytes: number | null;
+      /** Bytes Per Second */
+      bytes_per_second: number | null;
+      /** Created At */
+      created_at: number;
+      /** Updated At */
+      updated_at: number;
+    };
+    /** LmStudioInstanceInput */
+    LmStudioInstanceInput: {
+      /** Name */
+      name: string;
+      /**
+       * Base Url
+       * Format: uri
+       */
+      base_url: string;
+      /** Api Key */
+      api_key?: string | null;
+      default_load_config?: components["schemas"]["LmStudioLoadConfig"];
+    };
+    /** LmStudioInstanceView */
+    LmStudioInstanceView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Base Url */
+      base_url: string;
+      /** Has Api Key */
+      has_api_key: boolean;
+      default_load_config: components["schemas"]["LmStudioLoadConfig"];
+      /** Created At */
+      created_at: number;
+      /** Updated At */
+      updated_at: number;
+    };
+    /** LmStudioLoadConfig */
+    LmStudioLoadConfig: {
+      /** Context Length */
+      context_length?: number | null;
+      /** Eval Batch Size */
+      eval_batch_size?: number | null;
+      /** Flash Attention */
+      flash_attention?: boolean | null;
+      /** Offload Kv Cache To Gpu */
+      offload_kv_cache_to_gpu?: boolean | null;
+      /** Num Experts */
+      num_experts?: number | null;
+    };
+    /** LmStudioLoadInput */
+    LmStudioLoadInput: {
+      /** Context Length */
+      context_length?: number | null;
+      /** Eval Batch Size */
+      eval_batch_size?: number | null;
+      /** Flash Attention */
+      flash_attention?: boolean | null;
+      /** Offload Kv Cache To Gpu */
+      offload_kv_cache_to_gpu?: boolean | null;
+      /** Num Experts */
+      num_experts?: number | null;
+      /** Model */
+      model: string;
+      /**
+       * Use Instance Defaults
+       * @default true
+       */
+      use_instance_defaults: boolean;
+    };
+    /** LmStudioLoadResult */
+    LmStudioLoadResult: {
+      /** Model */
+      model: string;
+      /** Instance Id */
+      instance_id: string;
+      /** Status */
+      status: string;
+      /** Load Time Seconds */
+      load_time_seconds?: number | null;
+      load_config: components["schemas"]["LmStudioLoadConfig"];
+    };
+    /** LmStudioLoadedInstanceView */
+    LmStudioLoadedInstanceView: {
+      /** Id */
+      id: string;
+      /** Context Length */
+      context_length?: number | null;
+      /** Eval Batch Size */
+      eval_batch_size?: number | null;
+      /** Flash Attention */
+      flash_attention?: boolean | null;
+      /** Offload Kv Cache To Gpu */
+      offload_kv_cache_to_gpu?: boolean | null;
+      /** Num Experts */
+      num_experts?: number | null;
+    };
+    /** LmStudioModelView */
+    LmStudioModelView: {
+      /** Key */
+      key: string;
+      /** Display Name */
+      display_name: string;
+      /** Model Type */
+      model_type: string;
+      /** Publisher */
+      publisher?: string | null;
+      /** Format */
+      format?: string | null;
+      /** Architecture */
+      architecture?: string | null;
+      /** Params String */
+      params_string?: string | null;
+      /** Quantization */
+      quantization?: string | null;
+      /** Bits Per Weight */
+      bits_per_weight?: number | null;
+      /** Size Bytes */
+      size_bytes?: number | null;
+      /** Max Context Length */
+      max_context_length?: number | null;
+      /**
+       * Vision
+       * @default false
+       */
+      vision: boolean;
+      /**
+       * Tool Use
+       * @default false
+       */
+      tool_use: boolean;
+      /** State */
+      state: string;
+      /** Loaded Instances */
+      loaded_instances: components["schemas"]["LmStudioLoadedInstanceView"][];
+    };
+    /** LmStudioStatusView */
+    LmStudioStatusView: {
+      /**
+       * Instance Id
+       * Format: uuid
+       */
+      instance_id: string;
+      /** Online */
+      online: boolean;
+      /** Latency Ms */
+      latency_ms?: number | null;
+      /** Api Version */
+      api_version?: string | null;
+      /** Capabilities */
+      capabilities: string[];
+      /** Loaded Count */
+      loaded_count: number;
+      /** Total Models */
+      total_models: number;
+      /** Total Size Bytes */
+      total_size_bytes: number;
+      /** Models */
+      models: components["schemas"]["LmStudioModelView"][];
+      /** Error Code */
+      error_code?: string | null;
+      /** Error Message */
+      error_message?: string | null;
+    };
+    /** LmStudioSyncGatewayInput */
+    LmStudioSyncGatewayInput: {
+      /** Model Key */
+      model_key: string;
+      /** Alias */
+      alias: string;
+    };
+    /** LmStudioToolCallView */
+    LmStudioToolCallView: {
+      /** Tool */
+      tool: string;
+      /** Provider */
+      provider?: string | null;
+    };
+    /** LmStudioUnloadInput */
+    LmStudioUnloadInput: {
+      /** Instance Id */
+      instance_id: string;
+    };
+    /** LmStudioUnloadResult */
+    LmStudioUnloadResult: {
+      /** Instance Id */
+      instance_id: string;
+    };
     /** LogOutput */
     LogOutput: {
       /** Text */
@@ -2405,7 +2832,8 @@ export interface components {
         | "gemini"
         | "deepseek"
         | "openrouter"
-        | "ollama";
+        | "ollama"
+        | "lmstudio";
       /** Api Base */
       api_base?: string | null;
       /** Api Key */
@@ -2431,7 +2859,8 @@ export interface components {
         | "gemini"
         | "deepseek"
         | "openrouter"
-        | "ollama";
+        | "ollama"
+        | "lmstudio";
       /** Api Base */
       api_base: string | null;
       /** Has Api Key */
@@ -6051,6 +6480,673 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listLmStudioInstances: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioInstanceView"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  registerLmStudioInstance: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LmStudioInstanceInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioInstanceView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  updateLmStudioInstance: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LmStudioInstanceInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioInstanceView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  deleteLmStudioInstance: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getLmStudioStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioStatusView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  loadLmStudioModel: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LmStudioLoadInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioLoadResult"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  unloadLmStudioModel: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LmStudioUnloadInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioUnloadResult"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listLmStudioDownloads: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioDownloadView"][];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  startLmStudioDownload: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LmStudioDownloadInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioDownloadView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  lmStudioChat: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LmStudioChatInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LmStudioChatResult"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  syncLmStudioModelToGateway: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        identity: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LmStudioSyncGatewayInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
       /** @description Rate limited */

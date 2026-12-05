@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from nexus_server.adapters.llama_router import LlamaRouter
+from nexus_server.adapters.lmstudio import LmStudioRouter
 from nexus_server.applications import audit_event
 from nexus_server.comfy_worker import ACTIVE as COMFY_ACTIVE
 from nexus_server.compute_policy import (
@@ -82,13 +83,21 @@ class ComputeScheduler:
         self.comfy_worker = comfy_worker
         self.executors, keys = read_executors()
         self.routers = {
-            entry.id: LlamaRouter(
-                http,
-                entry.url,
-                keys[entry.id].get_secret_value() if entry.id in keys else None,
+            entry.id: (
+                LmStudioRouter(
+                    http,
+                    entry.url,
+                    keys[entry.id].get_secret_value() if entry.id in keys else None,
+                )
+                if entry.kind == "lmstudio"
+                else LlamaRouter(
+                    http,
+                    entry.url,
+                    keys[entry.id].get_secret_value() if entry.id in keys else None,
+                )
             )
             for entry in self.executors.values()
-            if entry.kind == "llama"
+            if entry.kind in ("llama", "lmstudio")
         }
         self.tasks = {}
         self.canceled = {}
@@ -638,7 +647,7 @@ class ComputeScheduler:
                 if row.observed_state == "unloaded":
                     continue
                 executor = self.executors.get(row.executor_id)
-                if not executor or executor.kind != "llama":
+                if not executor or executor.kind not in ("llama", "lmstudio"):
                     continue
                 model = next(
                     (item for item in executor.models if item.name == row.name), None

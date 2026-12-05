@@ -2,6 +2,11 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **LM Studio 高级管理模块**（`/lmstudio`）：
+  - 新增 `adapters/lmstudio.py` 官方 REST API 适配器与 `LmStudioRouter` 计算路由，自动协商 LM Studio 0.4+ 原生 v1 API（`/api/v1/models`、`load`、`unload`、`download`、`download/status`、`chat`）并向下兼容 v0 / OpenAI 兼容接口与能力声明。
+  - 通过 Alembic `0011` 可逆迁移新增 `lmstudio_instances`（含加密 API 令牌与默认加载预设）与 `lmstudio_downloads`（持久化下载任务与实时进度），并接入主密钥轮换（`rotate_secrets`）与加密备份恢复隔离（`backup`）。
+  - 新增 `/api/v1/ai/lmstudio/*` 控制接口与前端控制台，支持多实例管理、默认加载预设、模型清单筛选与丰富元数据展示（量化/架构/格式/视觉/工具能力）、参数化模型加载（上下文长度、批大小、Flash Attention、KV 缓存卸载到 GPU、MoE 专家数）与按 `instance_id` 卸载、远程模型下载实时进度条、支持有状态会话线程（`previous_response_id`）/ 推理强度（`reasoning`）/ MCP 插件集成与速度遥测（tok/s、TTFT、Token 细分）的原生推理测速工作台，以及一键同步模型到 LiteLLM 统一网关。
+  - 在模型网关中新增一等 `lmstudio` 服务商类型，并在 GPU 调度器（`NEXUS_GPU_EXECUTORS`）中支持 `kind: "lmstudio"` 执行器与闲置/显存压力卸载。
 - 新增原生可视化运行状态监控界面（`/status`）：后端通过 Alembic `0010` 迁移新增 `service_heartbeats` 历史心跳与响应耗时表、后台定时巡检工作线程（可配置 `NEXUS_MONITOR_INTERVAL_SECONDS` / `NEXUS_MONITOR_RETENTION_DAYS`）及 `/api/v1/monitors` 状态聚合与手动巡检接口；前端提供类 Uptime Kuma 的全局状态横幅、48 格交互式心跳条、多时间窗口（1h / 24h / 7d / 30d）可用率与 P95 延迟统计、SVG 响应耗时趋势图及异常中断时间线。
 - 新增管理员密码管理器，支持保存、搜索、查看、复制、更新和删除应用登录密码。数据库加密保存密码，查看操作进入审计日志。已在 macOS arm64 的 Docker Desktop 中升级现有数据库，并用 Chromium 验证上述流程。
 - 目录预检查识别 Docker Desktop 为未发布端口的容器返回的 `Ports: null`。

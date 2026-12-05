@@ -1,3 +1,4 @@
+import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,6 +23,130 @@ class HealthFixture(BaseHTTPRequestHandler):
         pass
 
 
+LMS_MODELS = {
+    "qwen/qwen3-8b": {
+        "key": "qwen/qwen3-8b",
+        "display_name": "Qwen3 8B Instruct",
+        "type": "llm",
+        "publisher": "qwen",
+        "format": "gguf",
+        "architecture": "qwen3",
+        "params_string": "8B",
+        "quantization": {"name": "Q4_K_M", "bits_per_weight": 4.5},
+        "size_bytes": 4_900_000_000,
+        "max_context_length": 32768,
+        "capabilities": {"vision": False, "trained_for_tool_use": True},
+        "loaded_instances": [],
+    }
+}
+LMS_DOWNLOADS: dict[str, dict] = {}
+
+
+class LmStudioFixture(BaseHTTPRequestHandler):
+    def _send(self, code: int, body: dict) -> None:
+        raw = json.dumps(body).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _body(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        return json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+
+    def do_GET(self) -> None:
+        if self.path == "/api/v1/models":
+            self._send(200, {"models": list(LMS_MODELS.values())})
+            return
+        if self.path.startswith("/api/v1/models/download/status/"):
+            job_id = self.path.rsplit("/", 1)[-1]
+            job = LMS_DOWNLOADS.get(job_id)
+            if not job:
+                self._send(404, {"error": "missing"})
+                return
+            job["downloaded_bytes"] = job["total_size_bytes"]
+            job["status"] = "completed"
+            self._send(200, job)
+            return
+        self._send(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        body = self._body()
+        if self.path == "/api/v1/models/load":
+            model_key = body["model"]
+            entry = LMS_MODELS[model_key]
+            instance_id = f"{model_key}#1"
+            config = {
+                k: body[k]
+                for k in (
+                    "context_length",
+                    "eval_batch_size",
+                    "flash_attention",
+                    "offload_kv_cache_to_gpu",
+                    "num_experts",
+                )
+                if k in body
+            }
+            entry["loaded_instances"] = [{"id": instance_id, "config": config}]
+            self._send(
+                200,
+                {
+                    "instance_id": instance_id,
+                    "status": "loaded",
+                    "load_time_seconds": 0.92,
+                    "load_config": config,
+                },
+            )
+            return
+        if self.path == "/api/v1/models/unload":
+            for entry in LMS_MODELS.values():
+                entry["loaded_instances"] = [
+                    row
+                    for row in entry["loaded_instances"]
+                    if row["id"] != body["instance_id"]
+                ]
+            self._send(200, {"instance_id": body["instance_id"]})
+            return
+        if self.path == "/api/v1/models/download":
+            job_id = f"dl-{len(LMS_DOWNLOADS) + 1}"
+            job = {
+                "job_id": job_id,
+                "status": "downloading",
+                "total_size_bytes": 1_500_000_000,
+                "downloaded_bytes": 750_000_000,
+                "bytes_per_second": 50_000_000.0,
+            }
+            LMS_DOWNLOADS[job_id] = job
+            self._send(200, job)
+            return
+        if self.path == "/api/v1/chat":
+            self._send(
+                200,
+                {
+                    "model_instance_id": f"{body['model']}#1",
+                    "response_id": "resp_e2e_thread_1",
+                    "output": [
+                        {"type": "reasoning", "content": "Checked local inference."},
+                        {"type": "message", "content": "Local LM Studio is ready."},
+                    ],
+                    "stats": {
+                        "input_tokens": 16,
+                        "total_output_tokens": 24,
+                        "reasoning_output_tokens": 8,
+                        "tokens_per_second": 72.5,
+                        "time_to_first_token_seconds": 0.11,
+                        "model_load_time_seconds": 0.0,
+                    },
+                },
+            )
+            return
+        self._send(404, {"error": "not found"})
+
+    def log_message(self, _format, *_args) -> None:
+        pass
+
+
 with TemporaryDirectory(prefix="nexus-e2e-") as directory:
     database = (Path(directory) / "e2e.db").as_posix()
     os.environ["NEXUS_DATABASE_URL"] = f"sqlite:///{database}"
@@ -29,15 +154,22 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
     os.environ["NEXUS_HEALTH_TARGETS"] = (
         "http://127.0.0.1:18001/ready,http://127.0.0.1:18001/down"
     )
+    os.environ["NEXUS_AI_ALLOWED_BASES"] = "http://127.0.0.1:18002"
+    os.environ["NEXUS_LOGIN_PER_MINUTE"] = "60"
     command.upgrade(Config("alembic.ini"), "head")
     engine = build_engine(os.environ["NEXUS_DATABASE_URL"])
     try:
         create_admin(engine, "nexus-e2e", "browser-fixture-password")
     finally:
         engine.dispose()
-    with ThreadingHTTPServer(("127.0.0.1", 18001), HealthFixture) as fixture:
+    with (
+        ThreadingHTTPServer(("127.0.0.1", 18001), HealthFixture) as fixture,
+        ThreadingHTTPServer(("127.0.0.1", 18002), LmStudioFixture) as lms_fixture,
+    ):
         thread = Thread(target=fixture.serve_forever, daemon=True)
+        lms_thread = Thread(target=lms_fixture.serve_forever, daemon=True)
         thread.start()
+        lms_thread.start()
         try:
             uvicorn.run(
                 "nexus_server.main:app",
@@ -47,4 +179,6 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
             )
         finally:
             fixture.shutdown()
+            lms_fixture.shutdown()
             thread.join()
+            lms_thread.join()

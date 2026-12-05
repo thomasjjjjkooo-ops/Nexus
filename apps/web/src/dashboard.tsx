@@ -23,6 +23,7 @@ import {
 } from "./copy";
 import type { Language, Theme } from "./copy";
 import { Compute } from "./compute";
+import { LmStudio } from "./lmstudio";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
 import { Passwords } from "./passwords";
@@ -37,6 +38,7 @@ type View =
   | "catalog"
   | "deployments"
   | "aiGateway"
+  | "lmstudio"
   | "workflows"
   | "networkRules"
   | "nodes"
@@ -50,6 +52,7 @@ const views: View[] = [
   "catalog",
   "deployments",
   "aiGateway",
+  "lmstudio",
   "workflows",
   "networkRules",
   "nodes",
@@ -64,6 +67,7 @@ const viewPaths: Record<View, string> = {
   catalog: "/catalog",
   deployments: "/deployments",
   aiGateway: "/ai-gateway",
+  lmstudio: "/lmstudio",
   workflows: "/workflows",
   networkRules: "/network",
   nodes: "/nodes",
@@ -434,6 +438,7 @@ export function Dashboard({
         )}
         {view === "deployments" && <Deployments />}
         {view === "aiGateway" && <AiGateway />}
+        {view === "lmstudio" && <LmStudio />}
         {view === "workflows" && <Workflows />}
         {view === "networkRules" && <Network />}
         {view === "nodes" && <Nodes administrator={administrator} />}

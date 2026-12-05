@@ -2,6 +2,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    Float,
     ForeignKey,
     Index,
     String,
@@ -344,3 +345,36 @@ class ComputeModel(Base):
     owned: Mapped[bool] = mapped_column(Boolean)
     last_used_at: Mapped[int] = mapped_column(BigInteger)
     observed_state: Mapped[str] = mapped_column(String(24))
+
+
+class LmStudioInstance(Base):
+    __tablename__ = "lmstudio_instances"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    base_url: Mapped[str] = mapped_column(String(2048), unique=True)
+    credential: Mapped[str | None] = mapped_column(Text)
+    default_load_config: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class LmStudioDownload(Base):
+    __tablename__ = "lmstudio_downloads"
+    __table_args__ = (
+        Index("ix_lmstudio_downloads_instance_created", "instance_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    instance_id: Mapped[str] = mapped_column(
+        ForeignKey(LmStudioInstance.id, ondelete="CASCADE")
+    )
+    job_id: Mapped[str] = mapped_column(String(128))
+    model: Mapped[str] = mapped_column(String(240))
+    quantization: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32))
+    total_size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    downloaded_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    bytes_per_second: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[int] = mapped_column(BigInteger)

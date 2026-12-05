@@ -127,3 +127,11 @@
   - `tests/integration/smoke_catalog.py`（Phase 2：Caddy 与 OpenList 模板校验、端口冲突预检、更新失败自动回滚、升级、API 重启与数据卷保留/恢复/删除）。
   - `tests/integration/smoke_nodes.py`（Phase 5：Windows 原生 `nexus-agent.exe` 与 Linux 容器 Agent 双节点同时接入独立 HTTPS 网关、Chromium 浏览器读取远程容器日志、作用域内容器启停重启、离线保留指标、删除邀请码后密钥重连及身份撤销）。
 - 尚待按需在 Windows 宿主机复验的其余大型重镜像编排脚本：`smoke_ai.py`、`smoke_network.py`、`smoke_compute.py` 与 `smoke_production.py`（含 Keycloak/LiteLLM/ComfyUI/llama.cpp 等大型上游镜像，已在 GitHub Actions Ubuntu CI 持续验收）。
+
+### LM Studio 高级功能验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端 44 项 pytest（新增 `test_lmstudio.py` 与 `test_lmstudio_api.py` 及 Alembic `0011` 空库/已有库升级与降级回归）全部通过，覆盖原生 v1 与旧版 v0/OpenAI 协议回退、白名单校验、加密令牌与主密钥轮换、备份恢复下载隔离、参数化加载/卸载、下载进度追踪、有状态原生推理/推理强度/MCP 插件、模型网关一键同步及 GPU 调度器 `lmstudio` 执行器。
+- 前端 ESLint、Prettier、TypeScript、Vite 构建、`npm run contracts:generate` 契约同步以及全部 Playwright E2E（含新增 `tests/e2e/lmstudio.spec.ts`）全部通过。
+- 尚待验证：本机未安装运行的 LM Studio 桌面服务实例，上述测试基于核对官方 LM Studio REST API（0.4+ 原生 v1 / 0.3.x v0）后的本地 HTTP 替身完成；接入真实运行中的 LM Studio 实例后可按需实测大型 GGUF/MLX 模型加载耗时、真实下载流与本地 `mcp.json` 插件调用。

@@ -35,6 +35,7 @@ export async function api<T>(
     method?: "GET" | "POST" | "PUT" | "DELETE";
     body?: unknown;
     signal?: AbortSignal;
+    timeoutMs?: number;
   } = {},
 ): Promise<T> {
   const method = options.method ?? "GET";
@@ -42,7 +43,7 @@ export async function api<T>(
   if (method !== "GET") headers.set("X-Nexus-Request", "1");
   if (options.body !== undefined)
     headers.set("Content-Type", "application/json");
-  const timeout = AbortSignal.timeout(15000);
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 15000);
   const response = await fetch("/api/v1" + path, {
     method,
     headers,

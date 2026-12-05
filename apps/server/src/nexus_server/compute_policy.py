@@ -40,7 +40,7 @@ class ModelBinding(WireModel):
 
 class Executor(WireModel):
     id: EngineID
-    kind: Literal["llama", "comfy"]
+    kind: Literal["llama", "lmstudio", "comfy"]
     compute: Mode
     base_url: WebURL
     node_id: NodeID | None = None
@@ -56,9 +56,9 @@ class Executor(WireModel):
                 raise ValueError("CPU executors require a memory budget and no GPU ID.")
         elif not self.node_id or not self.device_id or self.cpu_memory_mib is not None:
             raise ValueError("CUDA and Metal executors require a node ID and a GPU ID.")
-        if self.kind == "llama" and not self.models:
+        if self.kind in ("llama", "lmstudio") and not self.models:
             raise ValueError(
-                "A llama.cpp executor requires an explicit model allowlist."
+                "A model inference executor requires an explicit model allowlist."
             )
         if self.kind == "comfy" and (self.models or self.api_key_file):
             raise ValueError(

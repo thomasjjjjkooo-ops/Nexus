@@ -219,7 +219,9 @@ function Submit({
   const eligible = executors.filter(
     (item) =>
       item.compute === mode &&
-      (workflow ? item.kind === "comfy" : item.kind === "llama"),
+      (workflow
+        ? item.kind === "comfy"
+        : item.kind === "llama" || item.kind === "lmstudio"),
   );
   const selected = eligible.find((item) => item.id === executor);
   const models = [
@@ -436,7 +438,7 @@ function Models({ executors }: { executors: Resources["executors"] }) {
         >
           <option value="">—</option>
           {executors
-            .filter((item) => item.kind === "llama")
+            .filter((item) => item.kind === "llama" || item.kind === "lmstudio")
             .map((item) => (
               <option key={item.id}>{item.id}</option>
             ))}
@@ -533,9 +535,9 @@ export function Compute({ administrator }: { administrator: boolean }) {
           <p className="panel editor">{n("noExecutors")}</p>
         )}
       </div>
-      {fleet.data.executors.some((item) => item.kind === "llama") && (
-        <Models executors={fleet.data.executors} />
-      )}
+      {fleet.data.executors.some(
+        (item) => item.kind === "llama" || item.kind === "lmstudio",
+      ) && <Models executors={fleet.data.executors} />}
       <section className="panel editor">
         <h2>{n("tasks")}</h2>
         {(history.error || detail.error || cancel.error) && (
