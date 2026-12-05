@@ -1,7 +1,14 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    IPvAnyAddress,
+    StringConstraints,
+    field_validator,
+)
 
 OFFLINE_SECONDS = 25
 CLOCK_WINDOW = 60
@@ -85,6 +92,31 @@ class GpuMetrics(WireModel):
     processes: list[GpuProcess] | None = Field(default=None, max_length=24)
 
 
+class NodeModelAsset(WireModel):
+    root_label: str = Field(min_length=1, max_length=100)
+    rel_path: str = Field(min_length=1, max_length=500)
+    name: str = Field(min_length=1, max_length=255)
+    extension: Literal[".gguf", ".safetensors", ".ckpt", ".pt", ".bin", ".onnx"]
+    category: Literal[
+        "llm", "checkpoint", "lora", "vae", "embedding", "controlnet", "onnx", "other"
+    ]
+    size_bytes: Bytes
+    modified_at: int = Field(ge=0)
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @field_validator("rel_path")
+    @classmethod
+    def check_rel_path(cls, value: str) -> str:
+        if (
+            value.startswith("/")
+            or "\\" in value
+            or ".." in value.split("/")
+            or "\x00" in value
+        ):
+            raise ValueError("Model asset relative path must not traverse directories.")
+        return value
+
+
 class AgentReport(WireModel):
     hostname: Name
     os: Literal["linux", "darwin", "windows"]
@@ -96,6 +128,7 @@ class AgentReport(WireModel):
     capabilities: list[Grant] = Field(default_factory=list, max_length=3)
     containers: list[NodeContainer] = Field(default_factory=list, max_length=100)
     gpus: list[GpuMetrics] = Field(default_factory=list, max_length=16)
+    models: list[NodeModelAsset] = Field(default_factory=list, max_length=250)
 
 
 class CommandResult(WireModel):

@@ -192,3 +192,12 @@
 - 后端：Ruff lint 与格式检查通过，81 项 `pytest`（含新增 `tests/unit/test_comfyui.py` 参数校验与安全注入单测、`tests/integration/test_comfy_params_gallery.py` 工作流参数更新/越界拦截/画廊检索测试及 Alembic `0018` 空库/已有库升降级回归）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 16 项 Playwright E2E（含新增 `tests/e2e/comfy_gallery.spec.ts` 覆盖参数自动提取保存、画廊搜索过滤、灯箱预览、一键复现参数回填与中英切换）全部通过。
 - 尚待验证：接入真实 GPU ComfyUI 实例验证多批次多输出节点工作流的参数注入与大图预览加载表现。
+
+### 多机本地模型资产清点验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24、Go 1.26 与 Chromium 验证：
+
+- Go Agent：`gofmt`、`go vet`、6 项 `go test`（含 `models_test.go` 扩展名过滤、分类、指纹摘要、符号链接越界拦截与缓存间隔验证）以及 `windows/amd64`、`linux/amd64` 交叉编译全部通过。
+- 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 110 个文件）、83 项 `pytest`（含新增 `tests/integration/test_model_inventory.py` 路径穿越拦截、本机扫描、节点心跳同步、跨机重复检测与重扫审计，以及 Alembic `0019` 空库/已有库升降级回归）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 17 项 Playwright E2E（含新增 `tests/e2e/models.spec.ts`）全部通过。
+- 尚待验证：在挂载 TB 级共享存储与数千个权重文件的多节点真实集群中观察首次扫描耗时与心跳负载表现。

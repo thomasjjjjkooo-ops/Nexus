@@ -27,6 +27,7 @@ import {
 import type { Language, Theme } from "./copy";
 import { Compute } from "./compute";
 import { LmStudio } from "./lmstudio";
+import { ModelInventory } from "./models";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
 import { OllamaConsole } from "./ollama";
@@ -46,6 +47,7 @@ type View =
   | "lmstudio"
   | "ollama"
   | "workflows"
+  | "modelInventory"
   | "networkRules"
   | "nodes"
   | "compute"
@@ -64,6 +66,7 @@ const views: View[] = [
   "lmstudio",
   "ollama",
   "workflows",
+  "modelInventory",
   "networkRules",
   "nodes",
   "compute",
@@ -83,6 +86,7 @@ const viewPaths: Record<View, string> = {
   lmstudio: "/lmstudio",
   ollama: "/ollama",
   workflows: "/workflows",
+  modelInventory: "/models",
   networkRules: "/network",
   nodes: "/nodes",
   compute: "/gpu",
@@ -309,6 +313,7 @@ export function Dashboard({
           item === "statusMonitor" ||
           item === "alerts" ||
           item === "applications" ||
+          item === "modelInventory" ||
           item === "nodes" ||
           (item === "compute" && account.role === "developer"),
       );
@@ -459,6 +464,9 @@ export function Dashboard({
         {view === "lmstudio" && <LmStudio />}
         {view === "ollama" && <OllamaConsole />}
         {view === "workflows" && <Workflows />}
+        {view === "modelInventory" && (
+          <ModelInventory administrator={administrator} />
+        )}
         {view === "networkRules" && <Network />}
         {view === "nodes" && <Nodes administrator={administrator} />}
         {view === "compute" && <Compute administrator={administrator} />}

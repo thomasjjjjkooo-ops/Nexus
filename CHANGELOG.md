@@ -2,6 +2,10 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **多机本地模型资产清点（`/models`）**：
+  - 扩展 Go Agent（`apps/agent/models.go`）：新增 `--model-dirs` / `NEXUS_AGENT_MODEL_DIRS` 显式只读白名单目录扫描，安全过滤 `.gguf`/`.safetensors`/`.ckpt`/`.pt`/`.bin`/`.onnx` 模型文件、拒绝符号链接越界与路径穿越，自动分类（`llm`/`checkpoint`/`lora`/`vae`/`embedding`/`controlnet`/`onnx`/`other`）并计算前 64 KiB + 文件大小 SHA-256 指纹，经由心跳周期性上报（不泄露宿主机绝对路径）。
+  - 通过 Alembic `0019` 可逆迁移新增 `model_assets` 表，并在控制平面新增 `NEXUS_MODEL_DIRS` 本机只读目录扫描与 `models_api.py`（`GET /api/v1/models/inventory` 跨节点聚合/空间分布/跨机重复组与可回收副本统计、`POST /api/v1/models/rescan` 管理员触发重扫与审计）。
+  - 新增中英双语 `/models` 模型资产控制台页面，支持按节点/分类/关键词/仅重复筛选，展示节点与分类磁盘占用及跨机重复副本标记。
 - 新增 **ComfyUI 参数化工作流表单与作品画廊（`/workflows`）**：
   - 通过 Alembic `0018` 可逆迁移在 `comfy_workflows` 表新增 `parameter_schema`（参数映射定义：键、标签、节点 ID、输入字段、类型 `text`/`textarea`/`int`/`float`/`bool`/`select`、默认值、数值范围与下拉选项），并在 `comfy_runs` 表新增 `parameters`（运行参数快照）。
   - 在 `adapters/comfyui.py` 新增严格的参数校验与安全深拷贝注入逻辑（禁止绑定节点连线 `[node_id, slot]`、拒绝未知参数与越界/非法类型），并在 `comfy_worker.py` 提交至上游 `/prompt` 前自动注入已验证参数。

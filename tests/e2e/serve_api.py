@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,7 @@ from nexus_server.db import (
     ComfyInstance,
     ComfyRun,
     ComfyWorkflow,
+    ModelAsset,
     RemoteNode,
     build_engine,
 )
@@ -253,6 +255,11 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
     os.environ["NEXUS_BACKUP_DIR"] = (Path(directory) / "backups").as_posix()
     os.environ["NEXUS_BACKUP_TARGETS"] = "http://127.0.0.1:18001/dav"
     os.environ["NEXUS_BACKUP_CHECK_INTERVAL_SECONDS"] = "0"
+    local_models_dir = Path(directory) / "local-models"
+    local_models_dir.mkdir(parents=True, exist_ok=True)
+    shared_weight = b"E2E-SHARED-GGUF-WEIGHT"
+    (local_models_dir / "qwen3-8b.gguf").write_bytes(shared_weight)
+    os.environ["NEXUS_MODEL_DIRS"] = local_models_dir.as_posix()
     os.environ["NEXUS_NODES_ENABLED"] = "1"
     os.environ["NEXUS_LOGIN_PER_MINUTE"] = "60"
     command.upgrade(Config("alembic.ini"), "head")
@@ -378,6 +385,26 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
                     parameters={"prompt": "golden sunrise peak", "width": 768},
                     created_at=now,
                     updated_at=now,
+                )
+            )
+            shared_fp = hashlib.sha256(
+                shared_weight + f":{len(shared_weight)}".encode()
+            ).hexdigest()
+            db.add(
+                ModelAsset(
+                    id="44444444-4444-4444-8444-444444444444",
+                    source="node",
+                    node_id="1" * 64,
+                    node_name="GPU Edge Node",
+                    root_label="edge-models",
+                    rel_path="llm/qwen3-8b.gguf",
+                    name="qwen3-8b.gguf",
+                    extension=".gguf",
+                    category="llm",
+                    size_bytes=len(shared_weight),
+                    modified_at=now,
+                    fingerprint=shared_fp,
+                    scanned_at=now,
                 )
             )
             db.commit()

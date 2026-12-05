@@ -138,6 +138,7 @@ class Settings:
     backup_dir: Path | None = None
     backup_targets: frozenset[str] = frozenset()
     backup_check_interval_seconds: int = 60
+    model_dirs: tuple[Path, ...] = ()
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -252,5 +253,10 @@ class Settings:
             backup_targets=backup_targets,
             backup_check_interval_seconds=bounded_setting(
                 "NEXUS_BACKUP_CHECK_INTERVAL_SECONDS", 60, 0, 3600
+            ),
+            model_dirs=tuple(
+                Path(entry.strip())
+                for entry in os.environ.get("NEXUS_MODEL_DIRS", "").split(",")
+                if entry.strip()
             ),
         )

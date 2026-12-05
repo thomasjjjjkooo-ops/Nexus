@@ -27,6 +27,7 @@ func run(ctx context.Context, args []string) error {
 	readOnly := flags.Bool("docker-read-only", false, "allow only Docker inventory and logs")
 	scope := flags.String("scope", "host", "metric scope: host or container")
 	diskPath := flags.String("disk-path", "", "filesystem path to monitor (defaults to state directory)")
+	modelDirsFlag := flags.String("model-dirs", "", "comma-separated allowlisted read-only directories to scan for model files")
 	interval := flags.Duration("heartbeat", 5*time.Second, "interval between heartbeats (2s–10s)")
 	showVersion := flags.Bool("version", false, "print the agent version")
 	if err := flags.Parse(args); err != nil {
@@ -72,6 +73,7 @@ func run(ctx context.Context, args []string) error {
 	log.Printf("node %s started", gateway.nodeID[:12])
 	var previousError string
 	var graphics gpuProbe
+	models := modelProbe{roots: parseModelDirs(*modelDirsFlag, os.Getenv("NEXUS_AGENT_MODEL_DIRS"))}
 	for ctx.Err() == nil {
 		gather, cancel := context.WithTimeout(ctx, 4*time.Second)
 		snapshot := collect(gather, *scope, *diskPath, engine)
@@ -79,6 +81,7 @@ func run(ctx context.Context, args []string) error {
 		gpuContext, finishProbe := context.WithTimeout(ctx, 3*time.Second)
 		snapshot.GPUs = graphics.sample(gpuContext, *scope)
 		finishProbe()
+		snapshot.Models = models.sample(time.Now())
 
 		reply, err := gateway.heartbeat(ctx, snapshot, state.Pending)
 		if errors.Is(err, gatewayStatus(http.StatusUnauthorized)) && !state.Registered && *invitation != "" {

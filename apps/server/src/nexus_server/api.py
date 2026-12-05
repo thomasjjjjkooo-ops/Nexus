@@ -18,6 +18,7 @@ from nexus_server.db import (
     ComputeJob,
     DeploymentOperation,
     GpuDevice,
+    ModelAsset,
     NetworkConfiguration,
     OidcAccount,
     OidcTransaction,
@@ -70,6 +71,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(OllamaInstance.id).limit(1)).close()
             connection.execute(select(BackupSchedule.id).limit(1)).close()
             connection.execute(select(BackupRecord.id).limit(1)).close()
+            connection.execute(select(ModelAsset.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

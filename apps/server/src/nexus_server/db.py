@@ -7,6 +7,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     create_engine,
     event,
 )
@@ -531,3 +532,28 @@ class BackupRecord(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class ModelAsset(Base):
+    __tablename__ = "model_assets"
+    __table_args__ = (
+        UniqueConstraint(
+            "node_id", "root_label", "rel_path", name="uq_model_assets_location"
+        ),
+        Index("ix_model_assets_fingerprint", "fingerprint"),
+        Index("ix_model_assets_node_id", "node_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    source: Mapped[str] = mapped_column(String(16))
+    node_id: Mapped[str] = mapped_column(String(64), default="")
+    node_name: Mapped[str] = mapped_column(String(100))
+    root_label: Mapped[str] = mapped_column(String(100))
+    rel_path: Mapped[str] = mapped_column(String(500))
+    name: Mapped[str] = mapped_column(String(255))
+    extension: Mapped[str] = mapped_column(String(24))
+    category: Mapped[str] = mapped_column(String(32))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    modified_at: Mapped[int] = mapped_column(BigInteger)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    scanned_at: Mapped[int] = mapped_column(BigInteger)

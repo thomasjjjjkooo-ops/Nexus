@@ -46,6 +46,8 @@ from nexus_server.config import Settings
 from nexus_server.db import build_engine
 from nexus_server.deployment_worker import DeploymentWorker
 from nexus_server.lmstudio_api import router as lmstudio_router
+from nexus_server.models_api import router as models_router
+from nexus_server.models_api import sync_local_model_assets
 from nexus_server.monitor import ServiceMonitorWorker
 from nexus_server.monitor import router as monitor_router
 from nexus_server.network_api import router as network_router
@@ -180,6 +182,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         monitor_worker.start()
         backup_manager.start()
+        if settings.model_dirs:
+            try:
+                sync_local_model_assets(app.state.engine, settings.model_dirs)
+            except (OSError, SQLAlchemyError):
+                logger.warning("Initial local model directory scan failed.")
         if settings.docker_socket:
             worker.start()
         if settings.ai_targets:
@@ -289,6 +296,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(lmstudio_router)
     app.include_router(ollama_router)
     app.include_router(comfy_router)
+    app.include_router(models_router)
     app.include_router(gateway_router)
     app.include_router(observability_router)
     app.include_router(network_router)

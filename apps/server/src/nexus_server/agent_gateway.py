@@ -4,6 +4,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from time import time
+from uuid import uuid4
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -19,6 +20,7 @@ from nexus_server.auth import token_digest
 from nexus_server.config import Settings
 from nexus_server.db import (
     GpuDevice,
+    ModelAsset,
     NodeInvitation,
     NodeNonce,
     NodeOperation,
@@ -222,6 +224,50 @@ def record_gpu_samples(db, identity, report, now):
             row.metrics = sample.model_dump(mode="json")
 
 
+def record_model_assets(db, identity: str, node_name: str, report, now: int):
+    existing = {
+        (row.root_label, row.rel_path): row
+        for row in db.scalars(select(ModelAsset).where(ModelAsset.node_id == identity))
+    }
+    seen_keys: set[tuple[str, str]] = set()
+    for item in report.models:
+        key = (item.root_label, item.rel_path)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        row = existing.get(key)
+        if row is None:
+            db.add(
+                ModelAsset(
+                    id=str(uuid4()),
+                    source="node",
+                    node_id=identity,
+                    node_name=node_name,
+                    root_label=item.root_label,
+                    rel_path=item.rel_path,
+                    name=item.name,
+                    extension=item.extension,
+                    category=item.category,
+                    size_bytes=item.size_bytes,
+                    modified_at=item.modified_at,
+                    fingerprint=item.fingerprint,
+                    scanned_at=now,
+                )
+            )
+        else:
+            row.node_name = node_name
+            row.name = item.name
+            row.extension = item.extension
+            row.category = item.category
+            row.size_bytes = item.size_bytes
+            row.modified_at = item.modified_at
+            row.fingerprint = item.fingerprint
+            row.scanned_at = now
+    for key, row in existing.items():
+        if key not in seen_keys:
+            db.delete(row)
+
+
 def heartbeat(engine, headers, content, now):
     identity, nonce = authenticate(engine, headers, content, now)
     payload = Heartbeat.model_validate_json(content)
@@ -230,7 +276,7 @@ def heartbeat(engine, headers, content, now):
             update(RemoteNode)
             .where(RemoteNode.id == identity, RemoteNode.revoked_at.is_(None))
             .values(last_seen=now)
-            .returning(RemoteNode.grants)
+            .returning(RemoteNode.grants, RemoteNode.name)
         ).first()
         if updated is None:
             reject()
@@ -257,6 +303,7 @@ def heartbeat(engine, headers, content, now):
             report.containers = []
             report.capabilities = []
         record_gpu_samples(db, identity, report, now)
+        record_model_assets(db, identity, updated.name, report, now)
         db.execute(
             update(RemoteNode)
             .where(RemoteNode.id == identity)

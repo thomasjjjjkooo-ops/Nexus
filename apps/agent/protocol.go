@@ -45,16 +45,17 @@ type container struct {
 }
 
 type report struct {
-	Hostname     string      `json:"hostname"`
-	OS           string      `json:"os"`
-	Arch         string      `json:"arch"`
-	Version      string      `json:"version"`
-	Scope        string      `json:"scope"`
-	Addresses    []string    `json:"addresses"`
-	Resources    resources   `json:"resources"`
-	Capabilities []string    `json:"capabilities"`
-	Containers   []container `json:"containers"`
-	GPUs         []gpuDevice `json:"gpus"`
+	Hostname     string       `json:"hostname"`
+	OS           string       `json:"os"`
+	Arch         string       `json:"arch"`
+	Version      string       `json:"version"`
+	Scope        string       `json:"scope"`
+	Addresses    []string     `json:"addresses"`
+	Resources    resources    `json:"resources"`
+	Capabilities []string     `json:"capabilities"`
+	Containers   []container  `json:"containers"`
+	GPUs         []gpuDevice  `json:"gpus"`
+	Models       []modelAsset `json:"models,omitempty"`
 }
 
 type command struct {

@@ -9660,6 +9660,220 @@
         }
       }
     },
+    "/api/v1/models/inventory": {
+      "get": {
+        "summary": "Get Inventory",
+        "operationId": "getModelInventory",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node Id"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "extension",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 24
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Extension"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "duplicates_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Duplicates Only"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelInventoryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/rescan": {
+      "post": {
+        "summary": "Rescan Local Models",
+        "operationId": "rescanLocalModels",
+        "parameters": [
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRescanResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/llm/v1/models": {
       "get": {
         "summary": "Gateway Models",
@@ -11584,6 +11798,14 @@
             "type": "array",
             "maxItems": 16,
             "title": "Gpus"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/NodeModelAsset"
+            },
+            "type": "array",
+            "maxItems": 250,
+            "title": "Models"
           }
         },
         "additionalProperties": false,
@@ -12990,6 +13212,25 @@
         "type": "object",
         "required": ["key", "path"],
         "title": "CatalogVolume"
+      },
+      "CategoryStorageSummary": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "file_count": {
+            "type": "integer",
+            "title": "File Count"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          }
+        },
+        "type": "object",
+        "required": ["category", "file_count", "total_bytes"],
+        "title": "CategoryStorageSummary"
       },
       "CommandInput": {
         "properties": {
@@ -15990,6 +16231,86 @@
         "required": ["name"],
         "title": "Metadata"
       },
+      "ModelAssetView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": ["local", "node"],
+            "title": "Source"
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "root_label": {
+            "type": "string",
+            "title": "Root Label"
+          },
+          "rel_path": {
+            "type": "string",
+            "title": "Rel Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "extension": {
+            "type": "string",
+            "title": "Extension"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "modified_at": {
+            "type": "integer",
+            "title": "Modified At"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "scanned_at": {
+            "type": "integer",
+            "title": "Scanned At"
+          },
+          "duplicate_count": {
+            "type": "integer",
+            "title": "Duplicate Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "node_id",
+          "node_name",
+          "root_label",
+          "rel_path",
+          "name",
+          "extension",
+          "category",
+          "size_bytes",
+          "modified_at",
+          "fingerprint",
+          "scanned_at",
+          "duplicate_count"
+        ],
+        "title": "ModelAssetView"
+      },
       "ModelBinding": {
         "properties": {
           "name": {
@@ -16104,6 +16425,85 @@
         "type": "object",
         "required": ["name", "provider_id", "upstream_name"],
         "title": "ModelInput"
+      },
+      "ModelInventoryView": {
+        "properties": {
+          "configured_local_dirs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Configured Local Dirs"
+          },
+          "total_files": {
+            "type": "integer",
+            "title": "Total Files"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          },
+          "duplicate_groups": {
+            "type": "integer",
+            "title": "Duplicate Groups"
+          },
+          "duplicate_reclaimable_bytes": {
+            "type": "integer",
+            "title": "Duplicate Reclaimable Bytes"
+          },
+          "by_node": {
+            "items": {
+              "$ref": "#/components/schemas/NodeStorageSummary"
+            },
+            "type": "array",
+            "title": "By Node"
+          },
+          "by_category": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryStorageSummary"
+            },
+            "type": "array",
+            "title": "By Category"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelAssetView"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured_local_dirs",
+          "total_files",
+          "total_bytes",
+          "duplicate_groups",
+          "duplicate_reclaimable_bytes",
+          "by_node",
+          "by_category",
+          "items"
+        ],
+        "title": "ModelInventoryView"
+      },
+      "ModelRescanResult": {
+        "properties": {
+          "scanned_files": {
+            "type": "integer",
+            "title": "Scanned Files"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          },
+          "scanned_at": {
+            "type": "integer",
+            "title": "Scanned At"
+          }
+        },
+        "type": "object",
+        "required": ["scanned_files", "total_bytes", "scanned_at"],
+        "title": "ModelRescanResult"
       },
       "ModelUpdate": {
         "properties": {
@@ -16591,6 +16991,99 @@
         "type": "object",
         "required": ["id", "name", "image", "state"],
         "title": "NodeContainer"
+      },
+      "NodeModelAsset": {
+        "properties": {
+          "root_label": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Root Label"
+          },
+          "rel_path": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rel Path"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "extension": {
+            "type": "string",
+            "enum": [".gguf", ".safetensors", ".ckpt", ".pt", ".bin", ".onnx"],
+            "title": "Extension"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "checkpoint",
+              "lora",
+              "vae",
+              "embedding",
+              "controlnet",
+              "onnx",
+              "other"
+            ],
+            "title": "Category"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "maximum": 9.223372036854776e18,
+            "minimum": 0.0,
+            "title": "Size Bytes"
+          },
+          "modified_at": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Modified At"
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "root_label",
+          "rel_path",
+          "name",
+          "extension",
+          "category",
+          "size_bytes",
+          "modified_at",
+          "fingerprint"
+        ],
+        "title": "NodeModelAsset"
+      },
+      "NodeStorageSummary": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "file_count": {
+            "type": "integer",
+            "title": "File Count"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          }
+        },
+        "type": "object",
+        "required": ["node_id", "node_name", "file_count", "total_bytes"],
+        "title": "NodeStorageSummary"
       },
       "NodeView": {
         "properties": {

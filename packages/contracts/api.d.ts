@@ -1443,6 +1443,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/models/inventory": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Inventory */
+    get: operations["getModelInventory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/models/rescan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Rescan Local Models */
+    post: operations["rescanLocalModels"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/llm/v1/models": {
     parameters: {
       query?: never;
@@ -1865,6 +1899,8 @@ export interface components {
       containers?: components["schemas"]["NodeContainer"][];
       /** Gpus */
       gpus?: components["schemas"]["GpuMetrics"][];
+      /** Models */
+      models?: components["schemas"]["NodeModelAsset"][];
     };
     /** AlertChannelInput */
     AlertChannelInput: {
@@ -2410,6 +2446,15 @@ export interface components {
       path: string;
       /** Owner */
       owner?: string | null;
+    };
+    /** CategoryStorageSummary */
+    CategoryStorageSummary: {
+      /** Category */
+      category: string;
+      /** File Count */
+      file_count: number;
+      /** Total Bytes */
+      total_bytes: number;
     };
     /** CommandInput */
     CommandInput: {
@@ -3486,6 +3531,43 @@ export interface components {
       /** Tags */
       tags?: string[];
     };
+    /** ModelAssetView */
+    ModelAssetView: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "local" | "node";
+      /** Node Id */
+      node_id: string;
+      /** Node Name */
+      node_name: string;
+      /** Root Label */
+      root_label: string;
+      /** Rel Path */
+      rel_path: string;
+      /** Name */
+      name: string;
+      /** Extension */
+      extension: string;
+      /** Category */
+      category: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Modified At */
+      modified_at: number;
+      /** Fingerprint */
+      fingerprint: string;
+      /** Scanned At */
+      scanned_at: number;
+      /** Duplicate Count */
+      duplicate_count: number;
+    };
     /** ModelBinding */
     ModelBinding: {
       /** Name */
@@ -3532,6 +3614,34 @@ export interface components {
       output_price_per_1m?: number | null;
       /** Fallback Models */
       fallback_models?: string[];
+    };
+    /** ModelInventoryView */
+    ModelInventoryView: {
+      /** Configured Local Dirs */
+      configured_local_dirs: string[];
+      /** Total Files */
+      total_files: number;
+      /** Total Bytes */
+      total_bytes: number;
+      /** Duplicate Groups */
+      duplicate_groups: number;
+      /** Duplicate Reclaimable Bytes */
+      duplicate_reclaimable_bytes: number;
+      /** By Node */
+      by_node: components["schemas"]["NodeStorageSummary"][];
+      /** By Category */
+      by_category: components["schemas"]["CategoryStorageSummary"][];
+      /** Items */
+      items: components["schemas"]["ModelAssetView"][];
+    };
+    /** ModelRescanResult */
+    ModelRescanResult: {
+      /** Scanned Files */
+      scanned_files: number;
+      /** Total Bytes */
+      total_bytes: number;
+      /** Scanned At */
+      scanned_at: number;
     };
     /** ModelUpdate */
     ModelUpdate: {
@@ -3715,6 +3825,50 @@ export interface components {
         | "dead"
         | "removing"
         | "unknown";
+    };
+    /** NodeModelAsset */
+    NodeModelAsset: {
+      /** Root Label */
+      root_label: string;
+      /** Rel Path */
+      rel_path: string;
+      /** Name */
+      name: string;
+      /**
+       * Extension
+       * @enum {string}
+       */
+      extension: ".gguf" | ".safetensors" | ".ckpt" | ".pt" | ".bin" | ".onnx";
+      /**
+       * Category
+       * @enum {string}
+       */
+      category:
+        | "llm"
+        | "checkpoint"
+        | "lora"
+        | "vae"
+        | "embedding"
+        | "controlnet"
+        | "onnx"
+        | "other";
+      /** Size Bytes */
+      size_bytes: number;
+      /** Modified At */
+      modified_at: number;
+      /** Fingerprint */
+      fingerprint: string;
+    };
+    /** NodeStorageSummary */
+    NodeStorageSummary: {
+      /** Node Id */
+      node_id: string;
+      /** Node Name */
+      node_name: string;
+      /** File Count */
+      file_count: number;
+      /** Total Bytes */
+      total_bytes: number;
     };
     /** NodeView */
     NodeView: {
@@ -12071,6 +12225,126 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RunTicket"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getModelInventory: {
+    parameters: {
+      query?: {
+        node_id?: string | null;
+        category?: string | null;
+        extension?: string | null;
+        search?: string | null;
+        duplicates_only?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelInventoryView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  rescanLocalModels: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelRescanResult"];
         };
       };
       /** @description Authentication required */
