@@ -380,3 +380,13 @@ class LmStudioDownload(Base):
     bytes_per_second: Mapped[float | None] = mapped_column(Float)
     created_at: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class UiAppearance(Base):
+    __tablename__ = "ui_appearance"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    custom_css: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[int | None] = mapped_column(BigInteger)
+    updated_by: Mapped[str | None] = mapped_column(String(64))

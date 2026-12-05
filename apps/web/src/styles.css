@@ -1295,3 +1295,216 @@ pre {
   display: grid;
   gap: 0.35rem;
 }
+
+.appearance-stack {
+  display: grid;
+  gap: 1rem;
+}
+.appearance-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.appearance-status-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.appearance-meta {
+  font-size: 0.78rem;
+}
+.appearance-note {
+  margin-top: 0.65rem;
+  font-size: 0.8rem;
+}
+.appearance-notice {
+  margin-top: 0.75rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.45rem;
+  background: var(--good-bg);
+  color: var(--good);
+  font-size: 0.84rem;
+}
+.appearance-warn-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.45rem;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 0.84rem;
+}
+.appearance-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+.appearance-preset-card {
+  display: grid;
+  gap: 0.3rem;
+  align-content: start;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--canvas);
+  text-align: start;
+  font-size: 0.82rem;
+}
+.appearance-preset-card:hover {
+  background: var(--selected);
+}
+.appearance-preset-card.active {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.appearance-preset-card strong {
+  color: var(--text);
+  font-size: 0.86rem;
+}
+.appearance-details > summary {
+  cursor: pointer;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.appearance-details[open] > summary {
+  margin-bottom: 0.9rem;
+}
+.appearance-tokens-grid {
+  align-items: end;
+}
+.appearance-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.35rem;
+}
+.appearance-color-row input[type="color"] {
+  width: 3rem;
+  height: 2.2rem;
+  margin-top: 0;
+  padding: 0.15rem;
+  cursor: pointer;
+}
+.appearance-bg-toggle {
+  display: flex;
+  align-items: center;
+  min-height: 2.4rem;
+}
+.appearance-bg-colors {
+  margin-top: 0.85rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.appearance-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(17rem, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+.appearance-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+.appearance-editor-head h2 {
+  margin-bottom: 0;
+}
+.appearance-counter {
+  font-size: 0.76rem;
+}
+.appearance-file-input {
+  display: none;
+}
+.appearance-textarea-label {
+  display: block;
+}
+.appearance-textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 21rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  resize: vertical;
+  tab-size: 2;
+}
+.appearance-preview-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+.appearance-sample-card {
+  display: grid;
+  gap: 0.75rem;
+  background: var(--canvas);
+}
+.appearance-sample-body {
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.appearance-sample-metric {
+  display: grid;
+  gap: 0.3rem;
+}
+.appearance-sample-metric-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+}
+.appearance-reference-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.appearance-reference-grid h3 {
+  margin-bottom: 0.55rem;
+}
+.appearance-var-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+}
+.appearance-var-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--line);
+}
+.appearance-snippet-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.appearance-safe-hint {
+  font-size: 0.78rem;
+}
+
+@media (max-width: 1040px) {
+  .appearance-workbench,
+  .appearance-reference-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 680px) {
+  .appearance-bg-colors {
+    grid-template-columns: 1fr;
+  }
+}

@@ -144,3 +144,11 @@
 - 后端：Ruff lint 与格式检查（83 个文件）、46 项 `pytest`（覆盖 Alembic `0012` 升级/降级回归、远程容器 `pause`/`unpause` 状态前置校验与心跳闭环、节点维护模式优雅排空、可选强制取消运行中任务与模型卸载，以及 `0012` 加密备份恢复）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、Prettier（受影响文件）、TypeScript/Vite 构建及全部 9 项 Playwright E2E（含新增 `tests/e2e/nodes.spec.ts` 覆盖中英双语维护切换与容器暂停/恢复按钮）全部通过。
 - 尚待验证：`darwin/arm64` 交叉编译（需拉取 macOS 平台依赖）与接入真实远程节点容器执行 `docker pause`/`unpause` 的实机冒烟演练；升级已有远程节点前需重新编译部署新版 `nexus-agent` 以获得 `pause`/`unpause` 支持。
+
+### CSS 自定义界面验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24 与 Chromium 验证：
+
+- 后端：Ruff lint 与格式检查（87 个文件）、69 项 `pytest`（含新增 `tests/unit/test_appearance.py` 20 项安全校验单测、`tests/integration/test_appearance_api.py` 3 项 CRUD/RBAC/审计/加密备份恢复测试，以及 `tests/integration/test_database_and_api.py` 中 Alembic `0013` 空库升级、已有库升级与降级回归）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、Prettier（受影响文件）、TypeScript/Vite 构建及全部 11 项 Playwright E2E（含新增 `tests/e2e/appearance.spec.ts` 覆盖内置主题预设、快捷变量同步、实时预览、`@import` 安全拦截、重载持久化、`?safe-css=1` 安全模式恢复、中英切换、重置与审计日志，以及严格生产 `Content-Security-Policy: default-src 'self'` 探针）全部通过。
+- 尚待验证：经由生产 Caddy 静态容器实机部署后，在真实 HTTPS 入口下复核桌面端与移动端浏览器上的长样式表渲染表现。

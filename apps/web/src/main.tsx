@@ -12,6 +12,7 @@ import { api, ApiError, getAccount } from "./api";
 import type { Account } from "./api";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
 import { t, useLanguage, useTheme } from "./copy";
+import { mountSavedCustomCss } from "./customCss";
 import { Dashboard } from "./dashboard";
 import { fetchHealth } from "./health";
 import "./styles.css";
@@ -177,6 +178,9 @@ function Login({
 function App() {
   useLanguage();
   useTheme();
+  useEffect(() => {
+    mountSavedCustomCss();
+  }, []);
   const account = useQuery({
     queryKey: accountKey,
     queryFn: async ({ signal }) => {

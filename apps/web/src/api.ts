@@ -3,6 +3,8 @@ import type { components } from "@nexus/contracts";
 type Schema = components["schemas"];
 export type Account = Schema["Account"];
 export type Activity = Schema["AuditEntry"];
+export type AppearanceConfig = Schema["AppearanceConfig"];
+export type AppearanceInput = Schema["AppearanceInput"];
 export type AppInput = Schema["ApplicationInput"];
 export type ContainerList = Schema["DockerContainers"];
 export type HeartbeatPoint = Schema["HeartbeatPoint"];

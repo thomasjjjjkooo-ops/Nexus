@@ -57,6 +57,15 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         assert "service_heartbeats" in inspect(engine).get_table_names()
         assert "lmstudio_instances" in inspect(engine).get_table_names()
         assert "lmstudio_downloads" in inspect(engine).get_table_names()
+        assert "ui_appearance" in inspect(engine).get_table_names()
+        with engine.connect() as connection:
+            assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
+        command.downgrade(config, "0012")
+        assert "ui_appearance" not in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "ui_appearance" in inspect(engine).get_table_names()
+        with engine.connect() as connection:
+            assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         node_columns = {
             column["name"] for column in inspect(engine).get_columns("remote_nodes")
         }

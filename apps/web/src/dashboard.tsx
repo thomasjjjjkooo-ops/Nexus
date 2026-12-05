@@ -11,6 +11,7 @@ import type {
 import { ApplicationTable } from "./apps";
 import type { StatusQueries } from "./apps";
 import { AiGateway } from "./ai";
+import { Appearance } from "./appearance";
 import { Catalog, Deployments } from "./catalog";
 import { Badge, Brand, ErrorBanner, Timestamp } from "./common";
 import {
@@ -43,6 +44,7 @@ type View =
   | "networkRules"
   | "nodes"
   | "compute"
+  | "appearance"
   | "audit";
 const views: View[] = [
   "overview",
@@ -57,6 +59,7 @@ const views: View[] = [
   "networkRules",
   "nodes",
   "compute",
+  "appearance",
   "audit",
 ];
 const viewPaths: Record<View, string> = {
@@ -72,6 +75,7 @@ const viewPaths: Record<View, string> = {
   networkRules: "/network",
   nodes: "/nodes",
   compute: "/gpu",
+  appearance: "/appearance",
   audit: "/audit",
 };
 
@@ -443,6 +447,7 @@ export function Dashboard({
         {view === "networkRules" && <Network />}
         {view === "nodes" && <Nodes administrator={administrator} />}
         {view === "compute" && <Compute administrator={administrator} />}
+        {view === "appearance" && <Appearance />}
         {view === "audit" && (
           <>
             {audit.isPending && (

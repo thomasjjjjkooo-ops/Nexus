@@ -2,6 +2,11 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **CSS 自定义界面功能（`/appearance`）**：
+  - 通过 Alembic `0013` 可逆迁移新增 `ui_appearance` 持久化表（随加密备份一并保存与恢复），并接入 `/api/v1/health` 数据库就绪检查。
+  - 新增 `/api/v1/appearance` 管理员配置与重置接口（记录 `appearance.update` / `appearance.reset` 审计日志）及同源样式表输出 `/api/v1/appearance/custom.css`（`text/css; charset=utf-8`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store`）。
+  - 服务端内置安全校验器（支持 CSS 注释剥离与转义解码）：限制 64 KiB 上限，禁止 `@import`、外部 `url()` / `image-set()`、SVG/HTML Data URI、`expression()`、`behavior:`、`-moz-binding`、`javascript:` 及 `</style`。
+  - 前端新增 **界面自定义** 控制台页面（中英双语），提供 5 套内置主题预设（默认翡翠绿、深海钴蓝、琥珀终端、北欧极简、紧凑运维）、快捷视觉变量生成器（强调色、背景/面板/侧栏配色、圆角、侧栏宽度、字体）、带实时诊断与 `.css` 导入/导出的代码编辑器、基于 Constructable Stylesheets 的实时预览与组件效果沙盒、可用变量/片段速查表，以及 `?safe-css=1` 安全恢复模式；完全兼容生产环境严格 `Content-Security-Policy: default-src 'self'`。
 - 更新 Nexus 品牌图标与网页 Favicon：在 Web 控制台登录页与侧边栏品牌区替换官方图标（`apps/web/src/assets/nexus-logo.png`），补充多尺寸 Favicon、Apple Touch Icon 与 Web App Manifest（`apps/web/public/`、`apps/web/index.html`），并同步更新中英文 GitHub README 顶部图标展示（`docs/assets/nexus-logo.png`）。
 - 新增 **节点维护 / 暂停调度模式与远程容器暂停/恢复**：
   - 通过 Alembic `0012` 可逆迁移在 `remote_nodes` 表新增 `maintenance_at` 与 `maintenance_reason` 字段（与 `online`/`offline`/`revoked` 状态正交，维护期间保留心跳与遥测）。

@@ -26,6 +26,7 @@ from nexus_server.adapters.oidc import OidcProvider
 from nexus_server.ai_gateway import admin_router as ai_router
 from nexus_server.ai_gateway import gateway_router
 from nexus_server.api import router
+from nexus_server.appearance import router as appearance_router
 from nexus_server.applications import router as apps_router
 from nexus_server.auth import router as auth_router
 from nexus_server.catalog import load_catalog
@@ -234,6 +235,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return error_response(422, "invalid_request", "Request validation failed.")
 
     app.include_router(router)
+    app.include_router(appearance_router)
     app.include_router(auth_router)
     app.include_router(oidc_router)
     app.include_router(apps_router)

@@ -20,6 +20,7 @@ from nexus_server.db import (
     OidcTransaction,
     RemoteNode,
     ServiceHeartbeat,
+    UiAppearance,
     User,
 )
 from nexus_server.problem import NO_CACHE, ErrorResponse, error_response
@@ -60,6 +61,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(GpuDevice.identity).limit(1)).close()
             connection.execute(select(OidcAccount.user_id).limit(1)).close()
             connection.execute(select(OidcTransaction.state_hash).limit(1)).close()
+            connection.execute(select(UiAppearance.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,
