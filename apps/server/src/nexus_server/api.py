@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from nexus_server.db import (
     AiModel,
     Application,
+    ApplicationPassword,
     ComfyRun,
     ComputeJob,
     DeploymentOperation,
@@ -47,6 +48,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
         with request.app.state.engine.connect() as connection:
             connection.execute(select(User.disabled).limit(1)).close()
             connection.execute(select(Application.id).limit(1)).close()
+            connection.execute(select(ApplicationPassword.id).limit(1)).close()
             connection.execute(select(DeploymentOperation.id).limit(1)).close()
             connection.execute(select(AiModel.id).limit(1)).close()
             connection.execute(select(ComfyRun.id).limit(1)).close()

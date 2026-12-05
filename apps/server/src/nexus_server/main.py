@@ -19,7 +19,7 @@ from nexus_server.adapters.comfyui import ComfyUI
 from nexus_server.adapters.deployment_engine import DeploymentEngine
 from nexus_server.adapters.docker import DockerAdapter
 from nexus_server.adapters.external import ExternalAdapter, HttpProbe
-from nexus_server.adapters.litellm import LiteLLM, Vault
+from nexus_server.adapters.litellm import LiteLLM
 from nexus_server.adapters.network_services import NetworkServices
 from nexus_server.adapters.oidc import OidcProvider
 from nexus_server.ai_gateway import admin_router as ai_router
@@ -41,8 +41,10 @@ from nexus_server.network_manager import NetworkManager, NetworkSettings
 from nexus_server.nodes_api import router as nodes_router
 from nexus_server.observability import router as observability_router
 from nexus_server.oidc import router as oidc_router
+from nexus_server.passwords import router as passwords_router
 from nexus_server.problem import ApiProblem, error_response
 from nexus_server.rate_limit import RateLimiter
+from nexus_server.secrets import Vault
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.litellm_url, settings.litellm_key, ai_http, ai_stream
         )
         app.state.ai_vault = Vault(settings.ai_encryption_key, settings.ai_previous_key)
+        app.state.password_vault = Vault(
+            settings.ai_encryption_key, settings.ai_previous_key, scope="password"
+        )
         app.state.ai_registry_lock = Lock()
         app.state.ai_usage_lock = Lock()
         app.state.ai_event_key = token_bytes(32)
@@ -218,6 +223,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(oidc_router)
     app.include_router(apps_router)
+    app.include_router(passwords_router)
     app.include_router(catalog_router)
     app.include_router(ai_router)
     app.include_router(comfy_router)

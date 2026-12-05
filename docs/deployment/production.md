@@ -72,7 +72,9 @@ dc exec api python -m nexus_server.accounts reset-local
 
 生产 AI 使用 `compose.production-ai.yaml` 叠加文件。其 Compose 变量提供四个绝对路径 `NEXUS_LITELLM_KEY_PATH`、`NEXUS_LITELLM_SALT_PATH`、`NEXUS_LITELLM_DB_PASSWORD_PATH`、`NEXUS_AI_KEY_PATH`。每个服务只挂载自己需要的文件。应用网关密钥签发后保留在使用方的秘密存储中。接入第三方客户端后优先使用该客户端自己的文件或秘密注入方式。Agent 身份私钥仍用 Agent 私有的密钥文件加密，网络代理配置需要限制生成卷的文件访问权限。旧开发用的 `compose.ai.yaml` 可继续用于本地开发。 [AI 服务接入](ai-services.md) · [分布式节点](distributed-nodes.md)
 
-轮换 Nexus 供应商加密密钥时先创建备份。停止 API 写入，使用短期 Compose 叠加挂载上一把密钥，并将 `NEXUS_AI_PREVIOUS_KEY_FILE` 指向容器内旧密钥，将当前 key 路径指向新密钥。执行 `dc run --rm --no-deps api python -m nexus_server.rotate_secrets`。命令在一个事务内重新加密全部供应商凭据。成功后移除上一把密钥的挂载，启动 API 并复查模型连接。单独封存与保留备份对应的历史密钥。接入的供应商密钥可从模型网关原地轮换。数据库密码与 LiteLLM 密钥轮换按各自服务的流程执行，LiteLLM 的持久盐与现有数据库一同保留。
+管理员的密码管理器也使用 `NEXUS_AI_ENCRYPTION_KEY_FILE`。应用密码使用该密钥派生的独立密钥加密。恢复密码记录需要归档、备份解密密钥和创建归档时使用的应用密码加密密钥。迁移到 `0009` 前先备份，降级到 `0008` 会删除密码记录表。
+
+轮换 Nexus 加密密钥时先创建备份。停止 API 写入，使用短期 Compose 叠加挂载上一把密钥，并将 `NEXUS_AI_PREVIOUS_KEY_FILE` 指向容器内旧密钥，将当前 key 路径指向新密钥。执行 `dc run --rm --no-deps api python -m nexus_server.rotate_secrets`。命令在一个事务内重新加密供应商凭据和密码管理器中的应用密码。成功后移除上一把密钥的挂载，启动 API 并复查模型连接与密码管理器。单独封存与保留备份对应的历史密钥。接入的供应商密钥可从模型网关原地轮换。数据库密码与 LiteLLM 密钥轮换按各自服务的流程执行，LiteLLM 的持久盐与现有数据库一同保留。
 
 ## 备份和恢复
 

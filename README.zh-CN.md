@@ -19,6 +19,8 @@
 
 Nexus 是开源、本地优先（Local-first）的个人 AI 基础设施控制平面。通过统一的 Web 控制台与 OpenAPI 控制接口，协同管理本机与远程节点、Docker 容器、固定版本应用目录、统一 AI 模型网关、ComfyUI 工作流、GPU 任务调度以及安全的网络入站与出站策略。
 
+管理员可以在 **密码管理器** 中搜索、查看、复制和更新应用登录密码。本地开发设置持久的 `NEXUS_AI_ENCRYPTION_KEY`，生产环境使用部署的密钥文件。应用改密后，可在 Nexus 更新保存的记录。 [密钥文件、轮换与恢复](docs/deployment/production.md#密钥文件和轮换)
+
 ---
 
 ## 核心能力

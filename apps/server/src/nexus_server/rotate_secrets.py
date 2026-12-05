@@ -1,4 +1,4 @@
-"""Rewrap stored Nexus AI provider credentials using the configured current key."""
+"""Rewrap stored Nexus provider credentials and application passwords."""
 
 import argparse
 from time import time
@@ -6,13 +6,13 @@ from time import time
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from nexus_server.adapters.litellm import Vault
 from nexus_server.config import Settings
-from nexus_server.db import AiProvider, AuditEvent, build_engine
+from nexus_server.db import AiProvider, ApplicationPassword, AuditEvent, build_engine
 from nexus_server.problem import ApiProblem
+from nexus_server.secrets import Vault
 
 
-def rewrap(database: Session, vault: Vault) -> int:
+def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
     # Lock writers before taking the snapshot, so rotation is all-or-nothing.
     database.execute(
         update(AiProvider)
@@ -24,15 +24,19 @@ def rewrap(database: Session, vault: Vault) -> int:
     ).all()
     for item in credentials:
         item.credential = vault.rotate(item.credential)
+    passwords = database.scalars(select(ApplicationPassword)).all()
+    for item in passwords:
+        item.encrypted_password = password_vault.rotate(item.encrypted_password)
+    count = len(credentials) + len(passwords)
     database.add(
         AuditEvent(
             at=int(time()),
             action="secrets.rewrap",
             outcome="success",
-            subject=str(len(credentials)),
+            subject=str(count),
         )
     )
-    return len(credentials)
+    return count
 
 
 def main() -> None:
@@ -44,9 +48,8 @@ def main() -> None:
     engine = build_engine(settings.database_url)
     try:
         with Session(engine) as database:
-            count = rewrap(
-                database, Vault(settings.ai_encryption_key, settings.ai_previous_key)
-            )
+            keys = settings.ai_encryption_key, settings.ai_previous_key
+            count = rewrap(database, Vault(*keys), Vault(*keys, scope="password"))
             database.commit()
     except (ApiProblem, ValueError):
         parser.exit(
@@ -54,7 +57,7 @@ def main() -> None:
         )
     finally:
         engine.dispose()
-    print(f"Rewrapped {count} provider credentials.")
+    print(f"Rewrapped {count} stored credentials.")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ from threading import Thread
 import uvicorn
 from alembic import command
 from alembic.config import Config
+from cryptography.fernet import Fernet
 
 from nexus_server.admin import create_admin
 from nexus_server.db import build_engine
@@ -24,6 +25,7 @@ class HealthFixture(BaseHTTPRequestHandler):
 with TemporaryDirectory(prefix="nexus-e2e-") as directory:
     database = (Path(directory) / "e2e.db").as_posix()
     os.environ["NEXUS_DATABASE_URL"] = f"sqlite:///{database}"
+    os.environ["NEXUS_AI_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
     os.environ["NEXUS_HEALTH_TARGETS"] = (
         "http://127.0.0.1:18001/ready,http://127.0.0.1:18001/down"
     )

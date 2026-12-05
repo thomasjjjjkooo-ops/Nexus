@@ -76,6 +76,8 @@ The bootstrap command prompts interactively for a password of at least 12 charac
 
 Use `docker compose logs api web` to inspect logs and `docker compose down` to stop containers while keeping data. If default host ports are occupied, copy `.env.example` to `.env` and adjust the ports.
 
+Administrators can save, search, reveal, and copy application sign-in passwords in **Password manager**. Configure a persistent `NEXUS_AI_ENCRYPTION_KEY` for local development or use the deployed key file. The existing key also encrypts provider credentials with separate key material. Store updates in Nexus after changing a password in its application. [Key files, rotation, and recovery](docs/deployment/production.md#密钥文件和轮换)
+
 > On macOS, if the Docker Desktop CLI is not on `PATH`, run `export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"` first.
 
 ### Optional Compose Profiles

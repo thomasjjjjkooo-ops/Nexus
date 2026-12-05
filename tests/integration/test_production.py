@@ -20,7 +20,6 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from nexus_server.accounts import change_access, enroll
-from nexus_server.adapters.litellm import Vault
 from nexus_server.adapters.oidc import proof
 from nexus_server.admin import create_admin
 from nexus_server.auth import COOKIE, token_digest
@@ -32,6 +31,7 @@ from nexus_server.db import (
     AiClientKey,
     AiProvider,
     Application,
+    ApplicationPassword,
     ComputeJob,
     LoginSession,
     OidcAccount,
@@ -42,6 +42,7 @@ from nexus_server.main import create_app
 from nexus_server.oidc import COOKIE as OIDC_COOKIE
 from nexus_server.problem import ApiProblem
 from nexus_server.rotate_secrets import rewrap
+from nexus_server.secrets import Vault
 
 SERVER = Path(__file__).resolve().parents[2] / "apps/server"
 HEADERS = {"X-Nexus-Request": "1"}
@@ -304,11 +305,15 @@ def test_encrypted_backup_restore_and_secret_rotation(instance, tmp_path):
     key = backup_key(urlsafe_b64encode(token_bytes(32)).decode())
     old = Vault(old_key)
     rotated = Vault(new_key, old_key)
+    old_passwords = Vault(old_key, scope="password")
+    rotating_passwords = Vault(new_key, old_key, scope="password")
     archive = tmp_path / "nexus.archive"
     replacement = tmp_path / "restored.db"
     engine = build_engine(settings.database_url)
     create_admin(engine, ADMIN["username"], ADMIN["password"])
     marker = token_urlsafe(24)
+    identity = str(uuid4())
+    payload = identity + ":" + marker
     with Session(engine) as db:
         db.add(app_data("Retained storage"))
         enroll(db, ISSUER, "one", "backup-viewer", "viewer")
@@ -329,28 +334,42 @@ def test_encrypted_backup_restore_and_secret_rotation(instance, tmp_path):
             )
         )
         db.add(
+            ApplicationPassword(
+                id=identity,
+                application="Retained storage",
+                username="user",
+                encrypted_password=old_passwords.seal(payload),
+                updated_at=1,
+            )
+        )
+        db.add(
             LoginSession(
                 token_hash=token_digest(marker), user_id=1, expires_at=int(time()) + 600
             )
         )
         db.add(empty_job(JobInput(**WORK)))
         db.commit()
-        assert rewrap(db, rotated) == 1
+        assert rewrap(db, rotated, rotating_passwords) == 2
         db.commit()
         credential = db.scalar(select(AiProvider.credential))
         assert Vault(new_key).open(credential) == marker
         with pytest.raises(ApiProblem):
             old.open(credential)
-    assert create(source, archive, key) == "0008"
+        password = db.scalar(select(ApplicationPassword.encrypted_password))
+        assert Vault(new_key, scope="password").open(password) == payload
+        for incorrect_vault in (old_passwords, Vault(new_key)):
+            with pytest.raises(ApiProblem):
+                incorrect_vault.open(password)
+    assert create(source, archive, key) == "0009"
     assert marker.encode() not in archive.read_bytes()
     if os.name != "nt":
         assert archive.stat().st_mode & 0o777 == 0o600
-    assert restore(archive, replacement, key, config=config, verify_only=True) == "0008"
+    assert restore(archive, replacement, key, config=config, verify_only=True) == "0009"
     assert not replacement.exists()
     with pytest.raises(InvalidTag):
         restore(archive, replacement, token_bytes(32), config=config)
     assert not replacement.exists()
-    assert restore(archive, replacement, key, config=config) == "0008"
+    assert restore(archive, replacement, key, config=config) == "0009"
     with pytest.raises(ValueError, match="already exists"):
         restore(archive, replacement, key, config=config)
     restored = build_engine(f"sqlite:///{replacement.as_posix()}")
@@ -366,8 +385,122 @@ def test_encrypted_backup_restore_and_secret_rotation(instance, tmp_path):
             assert (
                 Vault(new_key).open(db.scalar(select(AiProvider.credential))) == marker
             )
+            assert (
+                Vault(new_key, scope="password").open(
+                    db.scalar(select(ApplicationPassword.encrypted_password))
+                )
+                == payload
+            )
     finally:
         restored.dispose()
+    engine.dispose()
+
+
+def test_application_password_permissions_and_storage(instance):
+    source, settings, config = instance
+    command.upgrade(config, "0008")
+    engine = build_engine(settings.database_url)
+    create_admin(engine, ADMIN["username"], ADMIN["password"])
+    viewer_token = token_urlsafe(32)
+    with Session(engine) as db:
+        db.add(app_data("Existing app"))
+        db.add(User(id=2, username="viewer", role="viewer", password_hash=""))
+        db.flush()
+        db.add(
+            LoginSession(
+                token_hash=token_digest(viewer_token),
+                user_id=2,
+                expires_at=int(time()) + 60,
+            )
+        )
+        db.commit()
+    command.upgrade(config, "head")
+
+    root = "/api/v1/passwords"
+    marker = "  " + token_urlsafe(18) + " 密码  "
+    entry = {
+        "application": " Existing app ",
+        "username": "operator",
+        "password": marker,
+    }
+    app = create_app(
+        replace(settings, ai_encryption_key=Fernet.generate_key().decode())
+    )
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get(root).status_code == 401
+        assert (
+            client.post(AUTH + "/login", json=ADMIN, headers=HEADERS).status_code == 200
+        )
+        assert client.get(root).json() == {"enabled": True, "entries": []}
+        assert client.post(root, json=entry).status_code == 403
+        created = client.post(root, json=entry, headers=HEADERS)
+        assert created.status_code == 201 and marker not in created.text
+        metadata = created.json()
+        assert set(metadata) == {"id", "application", "username", "updated_at"}
+        assert metadata["application"] == "Existing app"
+        path = root + "/" + metadata["id"]
+        reveal = path + "/reveal"
+        assert client.get(root).json()["entries"] == [metadata]
+        assert client.get(reveal).status_code == 405
+        assert client.post(reveal).status_code == 403
+        assert client.post(reveal, headers=HEADERS).json() == {"password": marker}
+        edited = client.put(
+            path,
+            json={"application": "Existing app", "username": "renamed"},
+            headers=HEADERS,
+        )
+        assert edited.json()["username"] == "renamed"
+        assert client.post(reveal, headers=HEADERS).json() == {"password": marker}
+        assert (
+            client.post(
+                root, json={**entry, "application": " "}, headers=HEADERS
+            ).status_code
+            == 422
+        )
+
+        with TestClient(create_app(settings), base_url=ORIGIN) as viewer:
+            viewer.cookies.set(COOKIE, viewer_token)
+            assert viewer.get(root).status_code == 403
+            assert viewer.post(reveal, headers=HEADERS).status_code == 403
+            assert viewer.delete(path, headers=HEADERS).status_code == 403
+
+        assert (
+            client.post(reveal, headers=HEADERS).headers["Cache-Control"] == "no-store"
+        )
+        assert marker.encode() not in source.read_bytes()
+        audit = client.get("/api/v1/audit").json()
+        records = [event for event in audit if event["action"].startswith("password.")]
+        assert {event["action"] for event in records} == {
+            "password.create",
+            "password.reveal",
+            "password.update",
+        }
+        assert {event["subject"] for event in records} == {metadata["id"]}
+        assert (
+            client.put(
+                path, json={**entry, "password": "replacement"}, headers=HEADERS
+            ).status_code
+            == 200
+        )
+        assert client.post(reveal, headers=HEADERS).json() == {
+            "password": "replacement"
+        }
+        assert client.delete(path, headers=HEADERS).status_code == 204
+        assert client.post(reveal, headers=HEADERS).status_code == 404
+
+    with TestClient(create_app(settings), base_url=ORIGIN) as client:
+        assert (
+            client.post(AUTH + "/login", json=ADMIN, headers=HEADERS).status_code == 200
+        )
+        assert client.get(root).json() == {"enabled": False, "entries": []}
+        assert (
+            client.post(root, json=entry, headers=HEADERS).json()["error"]["code"]
+            == "password_vault_disabled"
+        )
+    command.downgrade(config, "0008")
+    assert "application_passwords" not in inspect(engine).get_table_names()
+    with Session(engine) as db:
+        assert db.scalar(select(Application.name)) == "Existing app"
     engine.dispose()
 
 

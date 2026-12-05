@@ -71,6 +71,16 @@ class Application(Base):
     container_id: Mapped[str | None] = mapped_column(String(64), unique=True)
 
 
+class ApplicationPassword(Base):
+    __tablename__ = "application_passwords"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    application: Mapped[str] = mapped_column(String(100))
+    username: Mapped[str] = mapped_column(String(160))
+    encrypted_password: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

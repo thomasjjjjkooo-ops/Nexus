@@ -25,11 +25,13 @@ import type { Language, Theme } from "./copy";
 import { Compute } from "./compute";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
+import { Passwords } from "./passwords";
 import { Workflows } from "./workflows";
 
 type View =
   | "overview"
   | "applications"
+  | "passwords"
   | "catalog"
   | "deployments"
   | "aiGateway"
@@ -41,6 +43,7 @@ type View =
 const views: View[] = [
   "overview",
   "applications",
+  "passwords",
   "catalog",
   "deployments",
   "aiGateway",
@@ -53,6 +56,7 @@ const views: View[] = [
 const viewPaths: Record<View, string> = {
   overview: "/",
   applications: "/applications",
+  passwords: "/passwords",
   catalog: "/catalog",
   deployments: "/deployments",
   aiGateway: "/ai-gateway",
@@ -301,7 +305,7 @@ export function Dashboard({
   const applications = useQuery({
     queryKey: ["apps"],
     queryFn: ({ signal }) => api<RegisteredApp[]>("/apps", { signal }),
-    enabled: showApplications,
+    enabled: showApplications || view === "passwords",
   });
   const apps = applications.data ?? [];
   const statuses = useQueries({
@@ -414,6 +418,7 @@ export function Dashboard({
             )}
           </>
         )}
+        {view === "passwords" && <Passwords apps={apps} />}
         {view === "catalog" && (
           <Catalog onQueued={() => navigate("deployments")} />
         )}
