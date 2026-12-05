@@ -1,4 +1,8 @@
-# Nexus
+<p align="center">
+  <img src="docs/assets/nexus-logo.png" alt="Nexus 图标" width="128" height="128" />
+</p>
+
+<h1 align="center">Nexus</h1>
 
 <p align="center">
   <strong>模块化个人 AI 基础设施控制平面</strong>

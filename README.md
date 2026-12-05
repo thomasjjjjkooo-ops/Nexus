@@ -1,4 +1,8 @@
-# Nexus
+<p align="center">
+  <img src="docs/assets/nexus-logo.png" alt="Nexus logo" width="128" height="128" />
+</p>
+
+<h1 align="center">Nexus</h1>
 
 <p align="center">
   <strong>Modular Personal AI Infrastructure Control Plane</strong>

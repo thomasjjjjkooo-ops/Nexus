@@ -117,14 +117,11 @@ pre {
   letter-spacing: -0.035em;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 2.1rem;
   height: 2.1rem;
-  border-radius: 0.57rem;
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-size: 1rem;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .button,

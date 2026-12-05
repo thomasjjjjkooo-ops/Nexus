@@ -2,6 +2,7 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 更新 Nexus 品牌图标与网页 Favicon：在 Web 控制台登录页与侧边栏品牌区替换官方图标（`apps/web/src/assets/nexus-logo.png`），补充多尺寸 Favicon、Apple Touch Icon 与 Web App Manifest（`apps/web/public/`、`apps/web/index.html`），并同步更新中英文 GitHub README 顶部图标展示（`docs/assets/nexus-logo.png`）。
 - 新增 **节点维护 / 暂停调度模式与远程容器暂停/恢复**：
   - 通过 Alembic `0012` 可逆迁移在 `remote_nodes` 表新增 `maintenance_at` 与 `maintenance_reason` 字段（与 `online`/`offline`/`revoked` 状态正交，维护期间保留心跳与遥测）。
   - 新增 `PUT /api/v1/nodes/{identity}/maintenance` 接口与调度器排空逻辑（`compute_scheduler.py`）：默认**优雅排空**（阻止新任务调度至维护节点、立即将尚未启动的 `reserved` 任务退回队列并标记 `node_maintenance`、放行运行中任务自然完成与 `model_unload` 释放显存）；支持管理员可选**强制排空**（一键取消节点上运行中的计算任务，和/或为 Nexus 托管的已加载模型排入高优先级卸载任务），并写入审计日志（`node.maintenance.enter` / `drain` / `exit`）。

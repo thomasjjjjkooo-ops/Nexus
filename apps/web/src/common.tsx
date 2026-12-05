@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import nexusLogo from "./assets/nexus-logo.png";
 import { errorText, formatDateTime } from "./copy";
 
 export function ErrorBanner({ error }: { error: unknown }) {
@@ -30,9 +31,14 @@ export function Timestamp({ value }: { value: string }) {
 export function Brand() {
   return (
     <div className="brand">
-      <span className="brand-mark" aria-hidden="true">
-        N
-      </span>
+      <img
+        className="brand-mark"
+        src={nexusLogo}
+        alt=""
+        aria-hidden="true"
+        width={34}
+        height={34}
+      />
       Nexus
     </div>
   );
