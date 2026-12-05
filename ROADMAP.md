@@ -226,3 +226,12 @@
 - 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 120 个文件）、95 项 `pytest`（含新增 `tests/integration/test_metrics_history.py` 覆盖主机 30s 节流采样、7 天过期清理、远程节点与 GPU 采样、120 点降采样与 `/api/v1/metrics/scopes|history`，以及 Alembic `0021` 空库/已有库升降级回归）全部通过。
 - 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 19 项 Playwright E2E（含新增 `tests/e2e/metrics_history.spec.ts` 覆盖总览主机曲线、时间窗切换、GPU 遥测曲线与中文切换）全部通过。
 - 尚待验证：多节点持续运行 7 天满载采样下 SQLite 查询与清理任务的长期磁盘占用表现。
+
+### 异构 GPU 遥测（AMD ROCm / Intel Arc）与 Agent 版本管理验收记录
+
+2026-12-06 在 Windows (win32) 上使用 Python 3.12.13（`uv`）、Node.js 24、Go 1.26 与 Chromium 验证：
+
+- Go Agent：`gofmt`、`go vet`、9 项 `go test`（含新增 `TestROCmDevicesParsing` 与 `TestIntelDevicesParsing` 验证 `rocm-smi` 与 `xpu-smi` JSON 解析）及 `windows/amd64`、`linux/amd64` 交叉编译全部通过。
+- 后端：Ruff lint 与格式检查（`apps/server` 及 `tests` 共 121 个文件）、96 项 `pytest`（含新增 `tests/integration/test_heterogeneous_gpu_and_agent_version.py` 覆盖 `rocm`/`intel` GPU 协议与 `/api/v1/gpu` 展示，以及 `/api/v1/nodes` 版本落后检测与缺失能力识别）全部通过。
+- 前端与契约：`npm run contracts:generate`、ESLint、TypeScript/Vite 构建及全部 19 项 Playwright E2E（含更新 `tests/e2e/nodes.spec.ts` 与 `tests/e2e/metrics_history.spec.ts` 验证升级提示与 `AMD ROCm` 显卡渲染）全部通过。
+- 尚待验证：本机未装配真实 AMD ROCm 与 Intel Arc 独立显卡，上述遥测解析基于官方 `rocm-smi`/`xpu-smi` JSON 夹具完成；接入真实硬件后可实测多卡温度、功耗与显存采样。

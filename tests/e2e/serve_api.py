@@ -330,7 +330,7 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
                         "hostname": "gpu-edge-01",
                         "os": "linux",
                         "arch": "amd64",
-                        "version": "1.1.0",
+                        "version": "1.0.0",
                         "scope": "host",
                         "addresses": ["10.0.0.12"],
                         "resources": {
@@ -479,6 +479,26 @@ with TemporaryDirectory(prefix="nexus-e2e-") as directory:
                         "utilization": 64.0,
                         "temperature_c": 59.0,
                         "power_watts": 220.0,
+                        "sampled_at": now,
+                    },
+                )
+            )
+            db.add(
+                GpuDevice(
+                    node_id="1" * 64,
+                    identity="rocm-card0",
+                    sampled_at=now,
+                    metrics={
+                        "id": "rocm-card0",
+                        "name": "Radeon RX 7900 XTX",
+                        "backend": "rocm",
+                        "memory_kind": "dedicated",
+                        "total_mib": 24576.0,
+                        "used_mib": 4096.0,
+                        "free_mib": 20480.0,
+                        "utilization": 33.0,
+                        "temperature_c": 58.0,
+                        "power_watts": 190.0,
                         "sampled_at": now,
                     },
                 )

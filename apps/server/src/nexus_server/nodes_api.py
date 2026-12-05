@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from nexus_server import __version__
 from nexus_server.applications import audit_event
 from nexus_server.auth import (
     AUTH_ERRORS,
@@ -94,6 +95,10 @@ class NodeView(Metadata):
     active_compute_jobs: int = 0
     loaded_compute_models: int = 0
     drain_state: Literal["idle", "draining", "drained"] = "idle"
+    agent_version: str | None = None
+    recommended_version: str = __version__
+    version_outdated: bool = False
+    missing_capabilities: list[Grant] = Field(default_factory=list)
     report: AgentReport | None
     registered_at: int
     last_seen: int | None
@@ -107,6 +112,7 @@ class MaintenanceResult(BaseModel):
 
 class RegistryView(BaseModel):
     enabled: bool
+    recommended_agent_version: str = __version__
     nodes: list[NodeView]
 
 
@@ -137,6 +143,22 @@ def node_status(node, now):
     return "online"
 
 
+def _parse_semver(version_text: str | None) -> tuple[int, int, int] | None:
+    if not version_text:
+        return None
+    core = version_text.split("-", 1)[0].split("+", 1)[0]
+    parts = core.split(".")
+    if len(parts) < 2 or len(parts) > 3:
+        return None
+    try:
+        nums = [int(p) for p in parts]
+    except ValueError:
+        return None
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
 def node_view(node, *, db=None, compute=None):
     active_jobs, loaded_models = (
         compute.node_drain_counts(db, node.id)
@@ -146,6 +168,21 @@ def node_view(node, *, db=None, compute=None):
     maintenance = node.maintenance_at is not None and node.revoked_at is None
     drain_state: Literal["idle", "draining", "drained"] = (
         "idle" if not maintenance else ("draining" if active_jobs > 0 else "drained")
+    )
+    report_dict = node.report if isinstance(node.report, dict) else None
+    agent_version = (
+        str(report_dict.get("version"))
+        if report_dict and report_dict.get("version")
+        else None
+    )
+    cur_ver = _parse_semver(agent_version)
+    rec_ver = _parse_semver(__version__)
+    version_outdated = cur_ver is not None and rec_ver is not None and cur_ver < rec_ver
+    reported_caps = set(report_dict.get("capabilities") or []) if report_dict else set()
+    missing_caps = (
+        [grant for grant in (node.grants or []) if grant not in reported_caps]
+        if report_dict is not None
+        else []
     )
     return NodeView.model_validate(
         {
@@ -158,6 +195,10 @@ def node_view(node, *, db=None, compute=None):
             "registered_at": node.registered_at,
             "last_seen": node.last_seen,
             "status": node_status(node, int(time())),
+            "agent_version": agent_version,
+            "recommended_version": __version__,
+            "version_outdated": version_outdated,
+            "missing_capabilities": missing_caps,
             "maintenance": maintenance,
             "maintenance_at": node.maintenance_at if maintenance else None,
             "maintenance_reason": node.maintenance_reason if maintenance else None,

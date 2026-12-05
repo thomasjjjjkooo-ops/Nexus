@@ -89,7 +89,7 @@ class GpuProcess(WireModel):
 class GpuMetrics(WireModel):
     id: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,100}$")
     name: Name
-    backend: Literal["cuda", "metal"]
+    backend: Literal["cuda", "metal", "rocm", "intel"]
     memory_kind: Literal["dedicated", "unified"]
     total_mib: MiB | None = None
     used_mib: MiB | None = None

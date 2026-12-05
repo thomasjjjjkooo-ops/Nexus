@@ -91,6 +91,14 @@ const labels = {
   lastSeen: ["Last heartbeat", "最近心跳"],
   capabilities: ["Available capabilities", "当前能力"],
   grants: ["Granted permissions", "已授权权限"],
+  agentVersion: ["Agent version", "Agent 版本"],
+  updateAvailable: ["Update available", "可升级"],
+  versionUpToDate: ["Up to date", "已是最新"],
+  upgradeHint: [
+    "Upgrade this node agent to the recommended version to enable the latest telemetry and container stats.",
+    "建议将该节点 Agent 升级至推荐版本，以获取最新异构 GPU 遥测与容器资源监控能力。",
+  ],
+  missingCapabilities: ["Missing granted capabilities", "未生效的已授权能力"],
   group: ["Group", "分组"],
   tags: ["Tags (comma separated)", "标签（逗号分隔）"],
   host: ["Host metrics", "宿主机指标"],
@@ -594,7 +602,34 @@ function NodeDetails({
             <dt>{n("capabilities")}</dt>
             <dd>{report?.capabilities?.map(n).join(", ") || n("none")}</dd>
           </div>
+          <div>
+            <dt>{n("agentVersion")}</dt>
+            <dd>
+              {node.agent_version ? `v${node.agent_version}` : "—"}{" "}
+              {node.version_outdated ? (
+                <Badge tone="warn">
+                  {n("updateAvailable")} (v{node.recommended_version})
+                </Badge>
+              ) : node.agent_version ? (
+                <Badge tone="good">{n("versionUpToDate")}</Badge>
+              ) : null}
+            </dd>
+          </div>
         </dl>
+        {node.version_outdated && (
+          <p className="muted">
+            {n("upgradeHint")}{" "}
+            <code>
+              nexus-agent --version # target v{node.recommended_version}
+            </code>
+          </p>
+        )}
+        {(node.missing_capabilities?.length ?? 0) > 0 && (
+          <p className="muted">
+            {n("missingCapabilities")}:{" "}
+            {node.missing_capabilities?.map(n).join(", ")}
+          </p>
+        )}
         {node.tags?.length ? (
           <p className="muted">{node.tags.join(" · ")}</p>
         ) : null}
@@ -850,6 +885,9 @@ export function Nodes({ administrator }: { administrator: boolean }) {
                         ? n("draining")
                         : n("maintenance")}
                     </Badge>
+                  )}
+                  {node.version_outdated && (
+                    <Badge tone="warn">{n("updateAvailable")}</Badge>
                   )}
                 </div>
                 <button

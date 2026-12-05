@@ -14,6 +14,7 @@ test("toggles node maintenance mode and exposes remote container pause and resum
   await expect(
     page.getByRole("heading", { name: "GPU Edge Node" }),
   ).toBeVisible();
+  await expect(page.getByText(/Update available \(v1\.1\.0\)/)).toBeVisible();
 
   // Enter maintenance mode with a reason.
   await page.getByRole("button", { name: "Enter maintenance" }).click();

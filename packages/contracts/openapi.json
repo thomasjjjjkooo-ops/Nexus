@@ -15167,7 +15167,7 @@
           },
           "backend": {
             "type": "string",
-            "enum": ["cuda", "metal"],
+            "enum": ["cuda", "metal", "rocm", "intel"],
             "title": "Backend"
           },
           "memory_kind": {
@@ -19126,6 +19126,35 @@
             "title": "Drain State",
             "default": "idle"
           },
+          "agent_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Version"
+          },
+          "recommended_version": {
+            "type": "string",
+            "title": "Recommended Version",
+            "default": "1.1.0"
+          },
+          "version_outdated": {
+            "type": "boolean",
+            "title": "Version Outdated",
+            "default": false
+          },
+          "missing_capabilities": {
+            "items": {
+              "type": "string",
+              "enum": ["inventory", "logs", "lifecycle"]
+            },
+            "type": "array",
+            "title": "Missing Capabilities"
+          },
           "report": {
             "anyOf": [
               {
@@ -20270,6 +20299,11 @@
           "enabled": {
             "type": "boolean",
             "title": "Enabled"
+          },
+          "recommended_agent_version": {
+            "type": "string",
+            "title": "Recommended Agent Version",
+            "default": "1.1.0"
           },
           "nodes": {
             "items": {

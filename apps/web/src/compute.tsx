@@ -130,6 +130,14 @@ const units = (value: number | null | undefined, unit: string) =>
       " " +
       unit;
 
+const backendLabel = (backend: string) => {
+  if (backend === "cuda") return "NVIDIA CUDA";
+  if (backend === "metal") return "Apple Metal";
+  if (backend === "rocm") return "AMD ROCm";
+  if (backend === "intel") return "Intel Arc";
+  return backend.toUpperCase();
+};
+
 function Devices({ devices }: { devices: Resources["devices"] }) {
   return (
     <section className="panel editor">
@@ -142,7 +150,7 @@ function Devices({ devices }: { devices: Resources["devices"] }) {
             <li className="compute-device" key={item.node_id + gpu.id}>
               <div>
                 <strong>
-                  {gpu.name} · {gpu.backend.toUpperCase()}
+                  {gpu.name} · {backendLabel(gpu.backend)}
                 </strong>
                 <small>
                   {item.node_name} ·{" "}

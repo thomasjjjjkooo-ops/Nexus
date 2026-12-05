@@ -2,6 +2,10 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **异构 GPU 遥测（AMD ROCm / Intel Arc）与 Agent 版本管理**：
+  - 扩展 Go Agent（`apps/agent/gpu.go`、`apps/agent/gpu_test.go`）：在 NVIDIA NVML 与 Apple Silicon 之外，新增 AMD ROCm（`rocm-smi` JSON 输出，后端 `rocm`）与 Intel Arc（`xpu-smi discovery -j`，后端 `intel`）只读遥测采集与单元测试。
+  - 扩展节点协议（`node_protocol.py`）与节点管理接口（`nodes_api.py`）：支持 `cuda`/`metal`/`rocm`/`intel` 四种异构 GPU 后端；`/api/v1/nodes` 返回控制平面推荐版本 `recommended_agent_version` 以及各节点的 `agent_version`、`version_outdated` 语义化版本落后标识与 `missing_capabilities` 缺失能力列表。
+  - 升级 `/nodes` 与 `/gpu` 控制台界面（中英双语）：节点卡片展示 Agent 版本徽章、版本落后升级提醒与缺失能力告警，GPU 视图按友好标签展示 `NVIDIA CUDA` / `Apple Metal` / `AMD ROCm` / `Intel Arc`。
 - 新增 **主机与 GPU 历史时序曲线（`metric_samples`）**：
   - 通过 Alembic `0021` 可逆迁移新增 `metric_samples` 表（按 `scope` 与 `sampled_at` 建立复合索引，保留 7 天自动清理），并接入 `/api/v1/health` 就绪检查。
   - 在 `monitor.py` 后台巡检、`observability.py`（`/api/v1/system/status`）与 `agent_gateway.py` 心跳中按 30 秒节流自动写入控制平面主机（`host`）、远程节点（`node:<id>`）及 GPU（`gpu:<node_id>:<gpu_id>`）时序采样点。

@@ -24,6 +24,7 @@ test("renders host and GPU historical time-series trend charts across windows", 
   // Navigate to GPU & tasks and check GPU trend chart
   await page.getByRole("button", { name: "GPU & tasks", exact: true }).click();
   await expect(page).toHaveURL(/\/gpu$/);
+  await expect(page.getByText("Radeon RX 7900 XTX · AMD ROCm")).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "GPU telemetry trends" }),
   ).toBeVisible();

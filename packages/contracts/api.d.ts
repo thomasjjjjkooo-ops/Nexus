@@ -2936,7 +2936,7 @@ export interface components {
        * Backend
        * @enum {string}
        */
-      backend: "cuda" | "metal";
+      backend: "cuda" | "metal" | "rocm" | "intel";
       /**
        * Memory Kind
        * @enum {string}
@@ -4337,6 +4337,20 @@ export interface components {
        * @enum {string}
        */
       drain_state: "idle" | "draining" | "drained";
+      /** Agent Version */
+      agent_version?: string | null;
+      /**
+       * Recommended Version
+       * @default 1.1.0
+       */
+      recommended_version: string;
+      /**
+       * Version Outdated
+       * @default false
+       */
+      version_outdated: boolean;
+      /** Missing Capabilities */
+      missing_capabilities?: ("inventory" | "logs" | "lifecycle")[];
       report: components["schemas"]["AgentReport"] | null;
       /** Registered At */
       registered_at: number;
@@ -4801,6 +4815,11 @@ export interface components {
     RegistryView: {
       /** Enabled */
       enabled: boolean;
+      /**
+       * Recommended Agent Version
+       * @default 1.1.0
+       */
+      recommended_agent_version: string;
       /** Nodes */
       nodes: components["schemas"]["NodeView"][];
     };
