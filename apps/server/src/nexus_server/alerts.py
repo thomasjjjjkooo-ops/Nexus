@@ -46,6 +46,8 @@ AlertEventType = Literal[
     "gpu_vram_high",
     "deployment_failed",
     "backup_failed",
+    "storage_unhealthy",
+    "storage_recovered",
 ]
 
 ALERT_EVENT_TYPES: tuple[AlertEventType, ...] = (
@@ -59,6 +61,8 @@ ALERT_EVENT_TYPES: tuple[AlertEventType, ...] = (
     "gpu_vram_high",
     "deployment_failed",
     "backup_failed",
+    "storage_unhealthy",
+    "storage_recovered",
 )
 
 DEFAULT_THRESHOLDS: dict[AlertEventType, float | None] = {
@@ -72,6 +76,8 @@ DEFAULT_THRESHOLDS: dict[AlertEventType, float | None] = {
     "gpu_vram_high": 90.0,
     "deployment_failed": None,
     "backup_failed": None,
+    "storage_unhealthy": None,
+    "storage_recovered": None,
 }
 
 MAX_DELIVERY_HISTORY = 500

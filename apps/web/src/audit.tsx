@@ -24,6 +24,7 @@ const ACTION_PREFIXES = [
   "node.",
   "alert.",
   "backup.",
+  "openlist.",
   "tavern_sync.",
   "appearance.",
   "audit.",

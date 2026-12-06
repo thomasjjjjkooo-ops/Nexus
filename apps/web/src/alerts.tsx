@@ -61,7 +61,8 @@ const CHANNEL_META: Record<ChannelKind, ChannelMeta> = {
     secretLabel: "Signing secret / Bearer token (optional)",
     zhSecretLabel: "签名密钥或 Bearer 令牌（可选）",
     secretPlaceholder: "Leave empty for unsigned requests",
-    secretHint: "Stored encrypted. Leave empty if the receiver requires no auth.",
+    secretHint:
+      "Stored encrypted. Leave empty if the receiver requires no auth.",
     zhSecretHint: "加密保存；如果接收端无需鉴权可留空。",
   },
   telegram: {
@@ -152,7 +153,8 @@ const CHANNEL_META: Record<ChannelKind, ChannelMeta> = {
     secretLabel: "Signing secret (optional, SEC...)",
     zhSecretLabel: "加签密钥（可选，SEC 开头）",
     secretPlaceholder: "SECxxxxxxxxxxxxxxxx",
-    secretHint: "Required only if DingTalk robot Sign (加签) security is enabled.",
+    secretHint:
+      "Required only if DingTalk robot Sign (加签) security is enabled.",
     zhSecretHint: "仅当钉钉机器人启用了「加签」安全验证时填写。",
   },
   bark: {
@@ -199,7 +201,8 @@ const CHANNEL_META: Record<ChannelKind, ChannelMeta> = {
     secretLabel: "SMTP password / app password (optional)",
     zhSecretLabel: "SMTP 密码 / 授权码（可选）",
     secretPlaceholder: "App password or SMTP credential",
-    secretHint: "Used together with SMTP username when authentication is required.",
+    secretHint:
+      "Used together with SMTP username when authentication is required.",
     zhSecretHint: "需要认证时与 SMTP 用户名配合使用，将加密保存。",
   },
 };
@@ -249,6 +252,8 @@ const EVENT_TYPES: {
   },
   { value: "deployment_failed", labelKey: "alertsEventDeploymentFailed" },
   { value: "backup_failed", labelKey: "alertsEventBackupFailed" },
+  { value: "storage_unhealthy", labelKey: "alertsEventStorageUnhealthy" },
+  { value: "storage_recovered", labelKey: "alertsEventStorageRecovered" },
 ];
 
 function eventLabel(eventType: string): string {
@@ -291,18 +296,18 @@ function channelSummary(channel: AlertChannelView, isZh: boolean): string {
   const cfg = (channel.config ?? {}) as Record<string, unknown>;
   const parts: string[] = [];
   if (channel.kind === "webhook") {
-    parts.push(
-      cfg.auth_mode === "bearer" ? "Bearer" : "HMAC-SHA256",
-    );
+    parts.push(cfg.auth_mode === "bearer" ? "Bearer" : "HMAC-SHA256");
   } else if (channel.kind === "telegram" && cfg.chat_id) {
     parts.push(`chat ${String(cfg.chat_id)}`);
-    if (cfg.message_thread_id) parts.push(`topic ${String(cfg.message_thread_id)}`);
+    if (cfg.message_thread_id)
+      parts.push(`topic ${String(cfg.message_thread_id)}`);
   } else if (channel.kind === "discord" && cfg.username) {
     parts.push(String(cfg.username));
   } else if (channel.kind === "dingtalk" && cfg.access_token) {
     parts.push(isZh ? "已填 Token" : "Token set");
   } else if (channel.kind === "bark") {
-    if (cfg.group) parts.push(`${isZh ? "分组" : "Group"}: ${String(cfg.group)}`);
+    if (cfg.group)
+      parts.push(`${isZh ? "分组" : "Group"}: ${String(cfg.group)}`);
     if (cfg.level) parts.push(String(cfg.level));
   } else if (channel.kind === "smtp") {
     const to = Array.isArray(cfg.to_addrs)
@@ -321,7 +326,8 @@ function channelSummary(channel: AlertChannelView, isZh: boolean): string {
 }
 
 function inferSmtpTlsMode(cfg: Record<string, unknown>): SmtpTlsMode {
-  if (cfg.use_ssl === undefined && cfg.use_starttls === undefined) return "auto";
+  if (cfg.use_ssl === undefined && cfg.use_starttls === undefined)
+    return "auto";
   if (cfg.use_ssl === true) return "ssl";
   if (cfg.use_starttls === true) return "starttls";
   return "plain";
@@ -549,7 +555,8 @@ export function Alerts({ administrator }: { administrator: boolean }) {
     if (chKind === "webhook") config.auth_mode = chAuthMode;
     if (chKind === "telegram") {
       if (chChatId.trim()) config.chat_id = chChatId.trim();
-      if (chThreadId.trim()) config.message_thread_id = Number(chThreadId.trim());
+      if (chThreadId.trim())
+        config.message_thread_id = Number(chThreadId.trim());
     }
     if (chKind === "discord" && chDiscordUser.trim()) {
       config.username = chDiscordUser.trim();
@@ -751,7 +758,11 @@ export function Alerts({ administrator }: { administrator: boolean }) {
         </div>
         {data.allowed_targets.length === 0 &&
         data.allowed_smtp_hosts.length === 0 ? (
-          <div className="callout" data-tone="warn" style={{ marginBottom: "0.75rem" }}>
+          <div
+            className="callout"
+            data-tone="warn"
+            style={{ marginBottom: "0.75rem" }}
+          >
             <strong>{t("alertsAllowlistEmpty")}</strong>
             <span className="muted">
               {isZh
@@ -760,7 +771,10 @@ export function Alerts({ administrator }: { administrator: boolean }) {
             </span>
           </div>
         ) : (
-          <p className="muted" style={{ marginBottom: "0.75rem", fontSize: "0.84rem" }}>
+          <p
+            className="muted"
+            style={{ marginBottom: "0.75rem", fontSize: "0.84rem" }}
+          >
             {t("alertsAllowlistHint")}:{" "}
             <code>
               {[...data.allowed_targets, ...data.allowed_smtp_hosts].join(", ")}
@@ -795,16 +809,16 @@ export function Alerts({ administrator }: { administrator: boolean }) {
               >
                 {CHANNEL_KINDS.map((kind) => (
                   <option key={kind} value={kind}>
-                    {isZh ? CHANNEL_META[kind].zhLabel : CHANNEL_META[kind].label}
+                    {isZh
+                      ? CHANNEL_META[kind].zhLabel
+                      : CHANNEL_META[kind].label}
                   </option>
                 ))}
               </select>
             </label>
 
             <div className="callout form-span-full" role="note">
-              <strong>
-                {isZh ? activeMeta.zhLabel : activeMeta.label}
-              </strong>
+              <strong>{isZh ? activeMeta.zhLabel : activeMeta.label}</strong>
               <span className="muted">
                 {isZh ? activeMeta.zhGuide : activeMeta.guide}
               </span>
@@ -897,7 +911,9 @@ export function Alerts({ administrator }: { administrator: boolean }) {
 
             {chKind === "discord" && (
               <label>
-                {isZh ? "机器人显示名称（可选）" : "Bot display name (optional)"}
+                {isZh
+                  ? "机器人显示名称（可选）"
+                  : "Bot display name (optional)"}
                 <input
                   value={chDiscordUser}
                   onChange={(event) => setChDiscordUser(event.target.value)}
@@ -940,7 +956,9 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                   />
                 </label>
                 <label>
-                  {isZh ? "推送提醒级别（可选）" : "Notification level (optional)"}
+                  {isZh
+                    ? "推送提醒级别（可选）"
+                    : "Notification level (optional)"}
                   <select
                     value={chBarkLevel}
                     onChange={(event) => setChBarkLevel(event.target.value)}
@@ -952,7 +970,9 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                       {isZh ? "时效性通知（timeSensitive）" : "Time sensitive"}
                     </option>
                     <option value="critical">
-                      {isZh ? "重要警告（critical）" : "Critical (bypass silent)"}
+                      {isZh
+                        ? "重要警告（critical）"
+                        : "Critical (bypass silent)"}
                     </option>
                     <option value="passive">
                       {isZh ? "静默通知（passive）" : "Passive"}
@@ -980,7 +1000,9 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                     <option value="starttls">STARTTLS (port 587)</option>
                     <option value="ssl">SSL / TLS (port 465)</option>
                     <option value="plain">
-                      {isZh ? "不加密（仅内网中继）" : "Plain (internal relay only)"}
+                      {isZh
+                        ? "不加密（仅内网中继）"
+                        : "Plain (internal relay only)"}
                     </option>
                   </select>
                 </label>

@@ -41,6 +41,8 @@ Nexus is an open-source, local-first control plane for personal AI infrastructur
 
 **SillyTavern sync** lets independent installations share characters, chats, worlds, and presets over a private Syncthing hub. Administrators pair devices and monitor the hub from Nexus. [Deployment and pairing](docs/deployment/sillytavern-sync.md)
 
+**OpenList / AList control plane** adds multi-variant templates (`lite`/`ffmpeg`/`aria2`/`aio`), Password Manager `OPENLIST_ADMIN_PASSWORD` injection & reset, allowlisted host directory bind mounts (`NEXUS_STORAGE_BIND_ROOTS`), Mihomo proxy egress, WebDAV-compatible Caddy auth-bypass/streaming routes, streaming WebDAV backups with remote browse/pull/prune, and a dedicated `/openlist` console for mount health alerts (`storage_unhealthy` / `storage_recovered`), background tasks, WebDAV quick-connect guides, and read-only browsing. [OpenList integration guide](docs/deployment/openlist.md)
+
 ## Architecture
 
 ```mermaid

@@ -25,6 +25,8 @@ Nexus 是开源、本地优先（Local-first）的个人 AI 基础设施控制�
 
 **SillyTavern 同步**可通过私网双向同步各设备的角色卡、聊天、世界书和预设，并在 Nexus 配对及查看中枢同步状态。 [部署与配对](docs/deployment/sillytavern-sync.md)
 
+**OpenList / AList 全链路优化**涵盖多形态锁定镜像模板（`lite`/`ffmpeg`/`aria2`/`aio`）、密码库 `OPENLIST_ADMIN_PASSWORD` 注入与受控改密、白名单宿主机目录挂载（`NEXUS_STORAGE_BIND_ROOTS`）、Mihomo 出站代理分流、Caddy 反代 WebDAV/直链免登录放行与流式透传、流式 WebDAV 加密备份（含自动建目录、连通性测试、远端浏览/拉回校验与同步清理），以及独立 `/openlist` 控制台（网盘挂载异常与恢复告警、离线/复制任务管理、多端 WebDAV 快捷配置、只读文件浏览与脱敏配置导出）。 [OpenList 集成指南](docs/deployment/openlist.md)
+
 管理员可以在 **密码管理器** 中搜索、查看、复制和更新应用登录密码。本地开发设置持久的 `NEXUS_AI_ENCRYPTION_KEY`，生产环境使用部署的密钥文件。应用改密后，可在 Nexus 更新保存的记录。 [密钥文件、轮换与恢复](docs/deployment/production.md#密钥文件和轮换)
 
 ---
