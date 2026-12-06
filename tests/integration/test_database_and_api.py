@@ -1,13 +1,16 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
+from sqlalchemy.orm import Session
 
 from nexus_server.config import Settings
-from nexus_server.db import build_engine
+from nexus_server.db import AuditEvent, build_engine
 from nexus_server.main import create_app
 
 SERVER_DIR = Path(__file__).resolve().parents[2] / "apps" / "server"
@@ -262,3 +265,41 @@ def test_api_error_contract_and_host_boundary(database):
             },
         )
         assert "access-control-allow-origin" not in preflight.headers
+
+
+def test_sqlite_concurrent_read_then_write_avoids_lock_deadlock(database):
+    url, config = database
+    command.upgrade(config, "head")
+    engine = build_engine(url)
+    workers = 6
+    rounds = 5
+    barrier = Barrier(workers)
+
+    def writer(worker_id: int) -> None:
+        barrier.wait()
+        for step in range(rounds):
+            with Session(engine) as db:
+                db.scalars(select(AuditEvent.id).limit(1)).all()
+                db.add(
+                    AuditEvent(
+                        at=worker_id * 100 + step,
+                        actor=f"worker-{worker_id}",
+                        action="test.concurrent_write",
+                        subject=f"{worker_id}:{step}",
+                        outcome="ok",
+                    )
+                )
+                db.commit()
+
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(text("PRAGMA journal_mode")).scalar().lower() == "wal"
+            assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(writer, idx) for idx in range(workers)]
+            for future in futures:
+                future.result()
+        with Session(engine) as db:
+            assert len(db.scalars(select(AuditEvent.id)).all()) == workers * rounds
+    finally:
+        engine.dispose()

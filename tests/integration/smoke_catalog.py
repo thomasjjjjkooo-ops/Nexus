@@ -198,6 +198,12 @@ def run_smoke(directory: Path) -> None:
             "caddy",
             "mihomo",
             "sing-box",
+            "vllm",
+            "n8n",
+            "qdrant",
+            "speaches",
+            "kokoro-tts",
+            "searxng",
         }
         docker(
             "run",

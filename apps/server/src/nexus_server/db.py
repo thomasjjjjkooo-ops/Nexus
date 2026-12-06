@@ -1,3 +1,5 @@
+import sqlite3
+
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -261,20 +263,28 @@ def build_engine(database_url: str) -> Engine:
     url = make_url(database_url)
     connect_args = {}
     if url.get_backend_name() == "sqlite":
-        connect_args = {"autocommit": False, "timeout": 3.0}
+        connect_args = {"timeout": 10.0}
     engine = create_engine(url, connect_args=connect_args, hide_parameters=True)
     if url.get_backend_name() == "sqlite":
         event.listen(engine, "connect", enable_foreign_keys)
+        event.listen(engine, "begin", begin_sqlite_transaction)
     return engine
 
 
 def enable_foreign_keys(connection, _record) -> None:
-    previous = connection.autocommit
-    connection.autocommit = True
-    try:
-        connection.execute("PRAGMA foreign_keys=ON")
-    finally:
-        connection.autocommit = previous
+    connection.isolation_level = None
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("PRAGMA busy_timeout=10000")
+    if connection.execute("PRAGMA database_list").fetchone()[2]:
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA synchronous=NORMAL")
+        except sqlite3.OperationalError:
+            pass
+
+
+def begin_sqlite_transaction(connection) -> None:
+    connection.exec_driver_sql("BEGIN IMMEDIATE")
 
 
 class NetworkConfiguration(Base):

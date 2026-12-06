@@ -122,6 +122,34 @@ def record_host_metric_sample(
     net_tx_bytes: int | None = None,
 ) -> bool:
     stamp = now if now is not None else int(time())
+    if min_gap_seconds > 0:
+        with Session(engine) as db:
+            latest = db.scalar(
+                select(func.max(MetricSample.sampled_at)).where(
+                    MetricSample.scope == "host"
+                )
+            )
+            if latest is not None and stamp - latest < min_gap_seconds:
+                return False
+
+    if cpu_percent is None or memory_percent is None or disk_percent is None:
+        url = make_url(database_url)
+        disk_path = Path.cwd()
+        if url.get_backend_name() == "sqlite" and url.database not in (
+            "",
+            None,
+            ":memory:",
+        ):
+            disk_path = Path(url.database).resolve().parent
+        mem = psutil.virtual_memory()
+        disk = psutil.disk_usage(str(disk_path))
+        if cpu_percent is None:
+            cpu_percent = round(float(psutil.cpu_percent(interval=None)), 2)
+        if memory_percent is None and mem.total > 0:
+            memory_percent = round(((mem.total - mem.available) / mem.total) * 100.0, 2)
+        if disk_percent is None and disk.total > 0:
+            disk_percent = round((disk.used / disk.total) * 100.0, 2)
+
     with Session(engine) as db:
         if min_gap_seconds > 0:
             latest = db.scalar(
@@ -131,27 +159,6 @@ def record_host_metric_sample(
             )
             if latest is not None and stamp - latest < min_gap_seconds:
                 return False
-
-        if cpu_percent is None or memory_percent is None or disk_percent is None:
-            url = make_url(database_url)
-            disk_path = Path.cwd()
-            if url.get_backend_name() == "sqlite" and url.database not in (
-                "",
-                None,
-                ":memory:",
-            ):
-                disk_path = Path(url.database).resolve().parent
-            mem = psutil.virtual_memory()
-            disk = psutil.disk_usage(str(disk_path))
-            if cpu_percent is None:
-                cpu_percent = round(float(psutil.cpu_percent(interval=None)), 2)
-            if memory_percent is None and mem.total > 0:
-                memory_percent = round(
-                    ((mem.total - mem.available) / mem.total) * 100.0, 2
-                )
-            if disk_percent is None and disk.total > 0:
-                disk_percent = round((disk.used / disk.total) * 100.0, 2)
-
         db.add(
             MetricSample(
                 scope="host",
