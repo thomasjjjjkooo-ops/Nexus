@@ -11,11 +11,14 @@ export type IngressPreset = "local" | "private" | "public" | "cloudflare";
 const privateSuffix =
   /(?:\.(?:localhost|local|test|invalid|internal|onion|example)|\.home\.arpa)$/;
 
+export const OPENLIST_WEBDAV_BYPASS = ["/dav/*", "/d/*", "/p/*"];
+
 export function protectedIngress(
   domain: string,
   target: string,
   tls: Rule["tls"] = "internal",
   allow: string[] = [],
+  options?: { webdavBypass?: boolean },
 ): Rule {
   return {
     domain,
@@ -26,6 +29,12 @@ export function protectedIngress(
     access_log: false,
     auth_required: true,
     auth_roles: ["administrator"],
+    stream_proxy: Boolean(options?.webdavBypass),
+    ...(options?.webdavBypass
+      ? {
+          auth_bypass_paths: [...OPENLIST_WEBDAV_BYPASS],
+        }
+      : {}),
   };
 }
 
@@ -35,6 +44,7 @@ export function ingressPresetConfig(
   hostname: string,
   networks: string,
   originPort: string,
+  webdavBypass = false,
 ) {
   const domain = qualifiedDomain(hostname);
   const allow =
@@ -66,6 +76,7 @@ export function ingressPresetConfig(
     target,
     mode === "public" ? "public" : "internal",
     allow,
+    { webdavBypass },
   );
   const cloudflare =
     mode === "cloudflare"
@@ -120,7 +131,10 @@ export function routePresetState(routes: Rule[], rule: Rule) {
     current.auth_roles?.length === 1 &&
     current.auth_roles[0] === "administrator" &&
     JSON.stringify([...(current.allow ?? [])].sort()) ===
-      JSON.stringify([...(rule.allow ?? [])].sort());
+      JSON.stringify([...(rule.allow ?? [])].sort()) &&
+    JSON.stringify([...(current.auth_bypass_paths ?? [])].sort()) ===
+      JSON.stringify([...(rule.auth_bypass_paths ?? [])].sort()) &&
+    Boolean(current.stream_proxy) === Boolean(rule.stream_proxy);
   return sameRoute ? "protected" : "conflict";
 }
 

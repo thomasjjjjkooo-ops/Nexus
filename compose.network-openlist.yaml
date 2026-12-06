@@ -1,0 +1,32 @@
+services:
+  openlist:
+    image: openlistteam/openlist:v4.2.0-lite@sha256:43f8d21522c1db2637eb47a362ac62368268edd89d60c2345fc4da4d848675a9
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [NET_RAW]
+    labels:
+      io.nexus.managed: "true"
+      io.nexus.openlist: "true"
+    ports:
+      - "127.0.0.1:${NEXUS_OPENLIST_PORT:-5244}:5244"
+    environment:
+      UMASK: ${NEXUS_OPENLIST_UMASK:-022}
+      TZ: ${NEXUS_OPENLIST_TZ:-UTC}
+      HTTP_PROXY: http://nexus-mihomo:17893
+      HTTPS_PROXY: http://nexus-mihomo:17893
+      http_proxy: http://nexus-mihomo:17893
+      https_proxy: http://nexus-mihomo:17893
+      NO_PROXY: localhost,127.0.0.1,::1,api,litellm,comfyui,code-server,openlist
+      no_proxy: localhost,127.0.0.1,::1,api,litellm,comfyui,code-server,openlist
+    volumes:
+      - openlist-data:/opt/openlist/data
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:5244/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      nexus-mihomo: { condition: service_started }
+
+volumes:
+  openlist-data:

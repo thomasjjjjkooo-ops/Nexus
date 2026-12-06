@@ -16,7 +16,11 @@ SERVICES = {
     "mihomo": "nexus-mihomo",
     "singbox": "nexus-singbox",
 }
-APPS = {"comfyui": ("mihomo", 17891), "code-server": ("singbox", 17892)}
+APPS = {
+    "comfyui": ("mihomo", 17891),
+    "code-server": ("singbox", 17892),
+    "openlist": ("mihomo", 17893),
+}
 Label = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")]
 Host = Annotated[str, Field(min_length=1, max_length=253)]
 CIDR = Annotated[str, Field(max_length=64)]
@@ -65,6 +69,9 @@ class ProxyEndpoint(StrictModel):
         return hostname(value)
 
 
+BYPASS_PATH_RE = re.compile(r"^/[A-Za-z0-9_.*-]{1,180}(?:/[A-Za-z0-9_.*-]{1,180})*$")
+
+
 class IngressRule(StrictModel):
     domain: Host
     target: Label
@@ -74,6 +81,8 @@ class IngressRule(StrictModel):
     access_log: bool = False
     auth_required: bool = False
     auth_roles: list[RoleName] = Field(default_factory=list, max_length=4)
+    auth_bypass_paths: list[str] = Field(default_factory=list, max_length=12)
+    stream_proxy: bool = False
 
     @field_validator("domain")
     @classmethod
@@ -97,6 +106,34 @@ class IngressRule(StrictModel):
     def normalize_auth_roles(cls, value: list[RoleName]) -> list[RoleName]:
         return list(dict.fromkeys(value))
 
+    @field_validator("auth_bypass_paths")
+    @classmethod
+    def normalize_auth_bypass_paths(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for raw in value:
+            item = raw.strip()
+            if not item:
+                continue
+            if (
+                ".." in item
+                or "//" in item
+                or item == "/*"
+                or item == "/__nexus_auth"
+                or item.startswith("/__nexus_auth/")
+                or not BYPASS_PATH_RE.fullmatch(item)
+            ):
+                raise ValueError(
+                    "Bypass paths must be valid path prefixes or wildcard patterns (e.g. /dav/*, /d/*)."
+                )
+            normalized = item.rstrip("/") or "/"
+            if normalized == "/":
+                raise ValueError(
+                    "Cannot bypass authentication for the root path '/'. Disable auth_required instead."
+                )
+            if normalized not in cleaned:
+                cleaned.append(normalized)
+        return cleaned
+
 
 class ProxyNode(ProxyEndpoint):
     name: Label
@@ -114,7 +151,7 @@ class Policy(StrictModel):
     routes: list[IngressRule] = Field(default_factory=list, max_length=48)
     nodes: list[ProxyNode] = Field(default_factory=list, max_length=48)
     groups: list[ProxyGroup] = Field(default_factory=list, max_length=24)
-    assignments: dict[Literal["comfyui", "code-server"], Label] = Field(
+    assignments: dict[Literal["comfyui", "code-server", "openlist"], Label] = Field(
         default_factory=dict
     )
 
@@ -165,6 +202,34 @@ def validate(
         invalid("Application assignments must refer to a group or direct.")
 
 
+def _caddy_bypass_patterns(paths: list[str]) -> list[str]:
+    patterns: list[str] = []
+    for path in paths:
+        if path.endswith("/*"):
+            base = path[:-2]
+            if base and base not in patterns:
+                patterns.append(base)
+            if path not in patterns:
+                patterns.append(path)
+        else:
+            if path not in patterns:
+                patterns.append(path)
+            wildcard = f"{path}/*"
+            if wildcard not in patterns:
+                patterns.append(wildcard)
+    return patterns
+
+
+def _caddy_proxy_lines(upstream: str, stream_proxy: bool, indent: str) -> list[str]:
+    if not stream_proxy:
+        return [f"{indent}reverse_proxy {upstream}"]
+    return [
+        f"{indent}reverse_proxy {upstream} {{",
+        f"{indent}\tflush_interval -1",
+        f"{indent}}}",
+    ]
+
+
 def caddy_config(
     policy: Policy, targets: dict, *, auth_upstream: str = "http://api:8000"
 ) -> str:
@@ -196,6 +261,9 @@ def caddy_config(
                 parts.append(f"\t@route{index} path {rule.path} {rule.path}/*")
             if rule.allow:
                 parts.append(f"\t@permitted{index} remote_ip " + " ".join(rule.allow))
+            if rule.auth_required and rule.auth_bypass_paths:
+                bypass_patterns = _caddy_bypass_patterns(rule.auth_bypass_paths)
+                parts.append(f"\t@bypass{index} path " + " ".join(bypass_patterns))
         parts.append("\troute {")
         if any(rule.auth_required for rule in ordered):
             parts.extend(
@@ -218,19 +286,33 @@ def caddy_config(
                     f"&roles={','.join(rule.auth_roles)}" if rule.auth_roles else ""
                 )
                 verify_uri = f"/__nexus_auth/verify?app={rule.target}{roles_q}"
-                indent = "\t\t\t\t\t" if rule.allow else "\t\t\t"
-                auth_block = [
-                    f"{indent}request_header -X-Nexus-User",
-                    f"{indent}request_header -X-Nexus-Role",
-                    f"{indent}forward_auth {auth_base} {{",
-                    f"{indent}\turi {verify_uri}",
-                    f"{indent}\theader_up Host api",
-                    f"{indent}\theader_up -Connection",
-                    f"{indent}\theader_up -Upgrade",
-                    f"{indent}\tcopy_headers X-Nexus-User X-Nexus-Role",
-                    f"{indent}}}",
-                    f"{indent}reverse_proxy {upstream}",
+                base_indent = "\t\t\t\t\t" if rule.allow else "\t\t\t"
+                inner_indent = (
+                    base_indent + "\t" if rule.auth_bypass_paths else base_indent
+                )
+                protected_lines = [
+                    f"{inner_indent}request_header -X-Nexus-User",
+                    f"{inner_indent}request_header -X-Nexus-Role",
+                    f"{inner_indent}forward_auth {auth_base} {{",
+                    f"{inner_indent}\turi {verify_uri}",
+                    f"{inner_indent}\theader_up Host api",
+                    f"{inner_indent}\theader_up -Connection",
+                    f"{inner_indent}\theader_up -Upgrade",
+                    f"{inner_indent}\tcopy_headers X-Nexus-User X-Nexus-Role",
+                    f"{inner_indent}}}",
+                    *_caddy_proxy_lines(upstream, rule.stream_proxy, inner_indent),
                 ]
+                if rule.auth_bypass_paths:
+                    auth_block = [
+                        f"{base_indent}handle @bypass{index} {{",
+                        *_caddy_proxy_lines(upstream, rule.stream_proxy, inner_indent),
+                        f"{base_indent}}}",
+                        f"{base_indent}handle {{",
+                        *protected_lines,
+                        f"{base_indent}}}",
+                    ]
+                else:
+                    auth_block = protected_lines
                 if rule.allow:
                     parts.extend(
                         [
@@ -245,16 +327,26 @@ def caddy_config(
                 else:
                     parts.extend(auth_block)
             elif rule.allow:
+                if rule.stream_proxy:
+                    proxy_allowed = [
+                        f"\t\t\t\treverse_proxy @permitted{index} {upstream} {{",
+                        "\t\t\t\t\tflush_interval -1",
+                        "\t\t\t\t}",
+                    ]
+                else:
+                    proxy_allowed = [
+                        f"\t\t\t\treverse_proxy @permitted{index} {upstream}"
+                    ]
                 parts.extend(
                     [
                         "\t\t\troute {",
-                        f"\t\t\t\treverse_proxy @permitted{index} {upstream}",
+                        *proxy_allowed,
                         "\t\t\t\trespond 403",
                         "\t\t\t}",
                     ]
                 )
             else:
-                parts.append(f"\t\t\treverse_proxy {upstream}")
+                parts.extend(_caddy_proxy_lines(upstream, rule.stream_proxy, "\t\t\t"))
             parts.append("\t\t}")
         parts.append("\t}")
         parts.append("}\n")
