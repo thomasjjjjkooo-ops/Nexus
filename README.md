@@ -39,6 +39,8 @@ Nexus is an open-source, local-first control plane for personal AI infrastructur
 
 ---
 
+**SillyTavern sync** lets independent installations share characters, chats, worlds, and presets over a private Syncthing hub. Administrators pair devices and monitor the hub from Nexus. [Deployment and pairing](docs/deployment/sillytavern-sync.md)
+
 ## Architecture
 
 ```mermaid

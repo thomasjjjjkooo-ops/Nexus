@@ -1,6 +1,6 @@
 import os
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter, ValidationError
@@ -140,6 +140,9 @@ class Settings:
     backup_check_interval_seconds: int = 60
     model_dirs: tuple[Path, ...] = ()
     mcp_targets: frozenset[str] = frozenset()
+    tavern_sync_socket: str | None = None
+    tavern_sync_key: str | None = field(default=None, repr=False)
+    tavern_sync_root: str = "/var/syncthing/Sync"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -220,9 +223,27 @@ class Settings:
                 "NEXUS_AI_PREVIOUS_KEY",
                 "NEXUS_OIDC_CLIENT_SECRET",
                 "NEXUS_BACKUP_KEY",
+                "NEXUS_TAVERN_SYNC_KEY",
             ):
                 if os.environ.get(name):
                     raise ValueError(f"Configure {name} using its secret file only.")
+        tavern_sync_socket = os.environ.get("NEXUS_TAVERN_SYNC_SOCKET") or None
+        tavern_sync_key = secret("NEXUS_TAVERN_SYNC_KEY")
+        tavern_sync_root = os.environ.get(
+            "NEXUS_TAVERN_SYNC_ROOT", cls.tavern_sync_root
+        )
+        root = PurePosixPath(tavern_sync_root)
+        if tavern_sync_socket and (
+            not Path(tavern_sync_socket).is_absolute()
+            or not tavern_sync_key
+            or not root.is_absolute()
+            or len(root.parts) < 2
+            or ".." in root.parts
+            or root.as_posix() != tavern_sync_root
+        ):
+            raise ValueError(
+                "SillyTavern sync requires an absolute socket path, an API key and an absolute hub directory."
+            )
         return cls(
             database_url=os.environ.get("NEXUS_DATABASE_URL", cls.database_url),
             docker_socket=os.environ.get("NEXUS_DOCKER_SOCKET") or None,
@@ -266,4 +287,7 @@ class Settings:
                 if entry.strip()
             ),
             mcp_targets=mcp_targets,
+            tavern_sync_socket=tavern_sync_socket,
+            tavern_sync_key=tavern_sync_key,
+            tavern_sync_root=tavern_sync_root,
         )

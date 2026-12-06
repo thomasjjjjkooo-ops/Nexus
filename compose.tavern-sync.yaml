@@ -1,0 +1,57 @@
+services:
+  api:
+    environment:
+      NEXUS_TAVERN_SYNC_SOCKET: /run/tavern-sync/api.sock
+      NEXUS_TAVERN_SYNC_KEY_FILE: /run/secrets/tavern-sync-key
+    group_add: ["1000"]
+    volumes:
+      - tavern-sync-api:/run/tavern-sync:ro
+    secrets:
+      - tavern-sync-key
+
+  tavern-sync:
+    image: ghcr.io/syncthing/syncthing:2.1.7@sha256:2b71da7c0d0a91a6ae5285ad079226fecc0a365d08b27720e1f7037b018f7546
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        chown 1000:1000 /run/tavern-sync
+        chmod 0770 /run/tavern-sync
+        export STGUIAPIKEY="$$(cat /run/secrets/tavern-sync-key)"
+        test -n "$$STGUIAPIKEY"
+        exec /bin/entrypoint.sh /bin/syncthing serve --no-browser --no-restart
+    environment:
+      STGUIADDRESS: unix:///run/tavern-sync/api.sock
+      STNODEFAULTFOLDER: "1"
+      STNOPORTPROBING: "1"
+      UMASK: "007"
+    ports:
+      - "${NEXUS_TAVERN_SYNC_BIND:-127.0.0.1}:${NEXUS_TAVERN_SYNC_PORT:-22000}:22000/tcp"
+    volumes:
+      - tavern-sync-data:/var/syncthing
+      - tavern-sync-api:/run/tavern-sync
+    secrets:
+      - tavern-sync-key
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --unix-socket
+        - /run/tavern-sync/api.sock
+        - http://localhost/rest/noauth/health
+      interval: 10s
+      timeout: 4s
+      retries: 12
+
+secrets:
+  tavern-sync-key:
+    file: ${NEXUS_TAVERN_SYNC_KEY_PATH:?Set the Syncthing API key file path}
+
+volumes:
+  tavern-sync-data:
+  tavern-sync-api:

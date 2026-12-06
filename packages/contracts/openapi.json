@@ -5814,6 +5814,492 @@
         }
       }
     },
+    "/api/v1/tavern-sync": {
+      "get": {
+        "summary": "Sync Status",
+        "operationId": "getTavernSync",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TavernSyncView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Syncthing configuration conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Syncthing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tavern-sync/devices": {
+      "post": {
+        "summary": "Sync Pair",
+        "operationId": "pairTavernSyncDevice",
+        "parameters": [
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairSyncDevice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Syncthing configuration conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Syncthing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tavern-sync/devices/{device_id}": {
+      "put": {
+        "summary": "Sync Pause",
+        "operationId": "pauseTavernSyncDevice",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Z2-7]{7}-){7}[A-Z2-7]{7}$",
+              "title": "Device Id"
+            }
+          },
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncDeviceState"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Syncthing configuration conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Syncthing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Sync Remove",
+        "operationId": "removeTavernSyncDevice",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Z2-7]{7}-){7}[A-Z2-7]{7}$",
+              "title": "Device Id"
+            }
+          },
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Syncthing configuration conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Syncthing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tavern-sync/datasets/{dataset}/scan": {
+      "post": {
+        "summary": "Sync Scan",
+        "operationId": "scanTavernSyncDataset",
+        "parameters": [
+          {
+            "name": "dataset",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "st-characters",
+                "st-chats",
+                "st-worlds",
+                "st-groups",
+                "st-group-chats",
+                "st-avatars",
+                "st-openai-presets",
+                "st-novelai-presets",
+                "st-kobold-presets",
+                "st-textgen-presets",
+                "st-instruct",
+                "st-context",
+                "st-sysprompt"
+              ],
+              "type": "string",
+              "title": "Dataset"
+            }
+          },
+          {
+            "name": "X-Nexus-Request",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Nexus-Request"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Syncthing configuration conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Syncthing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/passwords": {
       "get": {
         "summary": "List Passwords",
@@ -22856,6 +23342,49 @@
         ],
         "title": "OperationView"
       },
+      "PairSyncDevice": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "pattern": "^(?:[A-Z2-7]{7}-){7}[A-Z2-7]{7}$",
+            "title": "Device Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "datasets": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "st-characters",
+                "st-chats",
+                "st-worlds",
+                "st-groups",
+                "st-group-chats",
+                "st-avatars",
+                "st-openai-presets",
+                "st-novelai-presets",
+                "st-kobold-presets",
+                "st-textgen-presets",
+                "st-instruct",
+                "st-context",
+                "st-sysprompt"
+              ]
+            },
+            "type": "array",
+            "maxItems": 13,
+            "minItems": 1,
+            "title": "Datasets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["device_id", "name", "datasets"],
+        "title": "PairSyncDevice"
+      },
       "PasswordEntry": {
         "properties": {
           "id": {
@@ -24105,6 +24634,126 @@
         "required": ["instance_id", "workflow_id"],
         "title": "StartRun"
       },
+      "SyncDatasetView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "st-characters",
+              "st-chats",
+              "st-worlds",
+              "st-groups",
+              "st-group-chats",
+              "st-avatars",
+              "st-openai-presets",
+              "st-novelai-presets",
+              "st-kobold-presets",
+              "st-textgen-presets",
+              "st-instruct",
+              "st-context",
+              "st-sysprompt"
+            ],
+            "title": "Id"
+          },
+          "directory": {
+            "type": "string",
+            "title": "Directory"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "pending_items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Items"
+          },
+          "pull_errors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pull Errors"
+          }
+        },
+        "type": "object",
+        "required": ["id", "directory"],
+        "title": "SyncDatasetView"
+      },
+      "SyncDeviceState": {
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          }
+        },
+        "type": "object",
+        "required": ["paused"],
+        "title": "SyncDeviceState"
+      },
+      "SyncDeviceView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(?:[A-Z2-7]{7}-){7}[A-Z2-7]{7}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          },
+          "datasets": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "st-characters",
+                "st-chats",
+                "st-worlds",
+                "st-groups",
+                "st-group-chats",
+                "st-avatars",
+                "st-openai-presets",
+                "st-novelai-presets",
+                "st-kobold-presets",
+                "st-textgen-presets",
+                "st-instruct",
+                "st-context",
+                "st-sysprompt"
+              ]
+            },
+            "type": "array",
+            "title": "Datasets"
+          }
+        },
+        "type": "object",
+        "required": ["id", "name", "connected", "paused", "datasets"],
+        "title": "SyncDeviceView"
+      },
       "SystemMetrics": {
         "properties": {
           "sampled_at": {
@@ -24174,6 +24823,43 @@
         "type": "object",
         "required": ["id", "name"],
         "title": "TargetOption"
+      },
+      "TavernSyncView": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "hub_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[A-Z2-7]{7}-){7}[A-Z2-7]{7}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Id"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/SyncDeviceView"
+            },
+            "type": "array",
+            "title": "Devices"
+          },
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/SyncDatasetView"
+            },
+            "type": "array",
+            "title": "Datasets"
+          }
+        },
+        "type": "object",
+        "required": ["configured", "devices", "datasets"],
+        "title": "TavernSyncView"
       },
       "TestResult": {
         "properties": {
