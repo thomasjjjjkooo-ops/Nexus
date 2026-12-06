@@ -1,0 +1,13 @@
+# Optional overlay for an existing Docker SillyTavern data volume.
+services:
+  api:
+    environment:
+      NEXUS_TAVERN_SYNC_ROOT: /var/syncthing/tavern-data/${NEXUS_TAVERN_SYNC_USER:-default-user}
+  tavern-sync:
+    volumes:
+      - tavern-sync-local-data:/var/syncthing/tavern-data
+
+volumes:
+  tavern-sync-local-data:
+    external: true
+    name: ${NEXUS_TAVERN_SYNC_VOLUME:?Set the name of the existing SillyTavern data volume}

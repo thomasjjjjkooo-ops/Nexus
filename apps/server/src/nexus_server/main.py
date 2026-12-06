@@ -27,6 +27,7 @@ from nexus_server.adapters.network_services import NetworkServices
 from nexus_server.adapters.notifications import NotificationAdapter
 from nexus_server.adapters.oidc import OidcProvider
 from nexus_server.adapters.ollama import Ollama
+from nexus_server.adapters.syncthing import Syncthing
 from nexus_server.ai_gateway import admin_router as ai_router
 from nexus_server.ai_gateway import gateway_router
 from nexus_server.alerts import AlertManager
@@ -67,6 +68,8 @@ from nexus_server.problem import ApiProblem, error_response
 from nexus_server.rate_limit import RateLimiter
 from nexus_server.secrets import Vault
 from nexus_server.security_api import router as security_router
+from nexus_server.tavern_sync import TavernSync
+from nexus_server.tavern_sync import router as tavern_sync_router
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +165,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.alerts,
         )
         app.state.backups = backup_manager
+        tavern_sync_http = None
+        if settings.tavern_sync_socket and settings.tavern_sync_key:
+            tavern_sync_http = Client(
+                base_url="http://localhost",
+                transport=HTTPTransport(uds=settings.tavern_sync_socket),
+                headers={"X-API-Key": settings.tavern_sync_key},
+                timeout=Timeout(8, connect=2),
+                trust_env=False,
+            )
+        app.state.tavern_sync = TavernSync(
+            Syncthing(tavern_sync_http), settings.tavern_sync_root
+        )
         app.state.ai_registry_lock = Lock()
         app.state.ai_usage_lock = Lock()
         app.state.ai_event_key = token_bytes(32)
@@ -221,6 +236,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 docker_client.close()
             probe_client.close()
             backup_http.close()
+            if tavern_sync_http is not None:
+                tavern_sync_http.close()
             alert_http.close()
             comfy_http.close()
             ai_http.close()
@@ -306,6 +323,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(monitor_router)
     app.include_router(alerts_router)
     app.include_router(backups_router)
+    app.include_router(tavern_sync_router)
     app.include_router(passwords_router)
     app.include_router(catalog_router)
     app.include_router(ai_router)

@@ -901,6 +901,75 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/tavern-sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Sync Status */
+    get: operations["getTavernSync"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/tavern-sync/devices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sync Pair */
+    post: operations["pairTavernSyncDevice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/tavern-sync/devices/{device_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Sync Pause */
+    put: operations["pauseTavernSyncDevice"];
+    post?: never;
+    /** Sync Remove */
+    delete: operations["removeTavernSyncDevice"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/tavern-sync/datasets/{dataset}/scan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sync Scan */
+    post: operations["scanTavernSyncDataset"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/passwords": {
     parameters: {
       query?: never;
@@ -5172,6 +5241,29 @@ export interface components {
           )
         | null;
     };
+    /** PairSyncDevice */
+    PairSyncDevice: {
+      /** Device Id */
+      device_id: string;
+      /** Name */
+      name: string;
+      /** Datasets */
+      datasets: (
+        | "st-characters"
+        | "st-chats"
+        | "st-worlds"
+        | "st-groups"
+        | "st-group-chats"
+        | "st-avatars"
+        | "st-openai-presets"
+        | "st-novelai-presets"
+        | "st-kobold-presets"
+        | "st-textgen-presets"
+        | "st-instruct"
+        | "st-context"
+        | "st-sysprompt"
+      )[];
+    };
     /** PasswordEntry */
     PasswordEntry: {
       /**
@@ -5655,6 +5747,67 @@ export interface components {
         [key: string]: string | number | boolean;
       };
     };
+    /** SyncDatasetView */
+    SyncDatasetView: {
+      /**
+       * Id
+       * @enum {string}
+       */
+      id:
+        | "st-characters"
+        | "st-chats"
+        | "st-worlds"
+        | "st-groups"
+        | "st-group-chats"
+        | "st-avatars"
+        | "st-openai-presets"
+        | "st-novelai-presets"
+        | "st-kobold-presets"
+        | "st-textgen-presets"
+        | "st-instruct"
+        | "st-context"
+        | "st-sysprompt";
+      /** Directory */
+      directory: string;
+      /** State */
+      state?: string | null;
+      /** Pending Items */
+      pending_items?: number | null;
+      /** Pull Errors */
+      pull_errors?: number | null;
+    };
+    /** SyncDeviceState */
+    SyncDeviceState: {
+      /** Paused */
+      paused: boolean;
+    };
+    /** SyncDeviceView */
+    SyncDeviceView: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Connected */
+      connected: boolean;
+      /** Paused */
+      paused: boolean;
+      /** Datasets */
+      datasets: (
+        | "st-characters"
+        | "st-chats"
+        | "st-worlds"
+        | "st-groups"
+        | "st-group-chats"
+        | "st-avatars"
+        | "st-openai-presets"
+        | "st-novelai-presets"
+        | "st-kobold-presets"
+        | "st-textgen-presets"
+        | "st-instruct"
+        | "st-context"
+        | "st-sysprompt"
+      )[];
+    };
     /** SystemMetrics */
     SystemMetrics: {
       /**
@@ -5678,6 +5831,17 @@ export interface components {
       id: string;
       /** Name */
       name: string;
+    };
+    /** TavernSyncView */
+    TavernSyncView: {
+      /** Configured */
+      configured: boolean;
+      /** Hub Id */
+      hub_id?: string | null;
+      /** Devices */
+      devices: components["schemas"]["SyncDeviceView"][];
+      /** Datasets */
+      datasets: components["schemas"]["SyncDatasetView"][];
     };
     /** TestResult */
     TestResult: {
@@ -10514,6 +10678,394 @@ export interface operations {
       };
       /** @description Rate limited */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getTavernSync: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TavernSyncView"];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing configuration conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  pairTavernSyncDevice: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PairSyncDevice"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing configuration conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  pauseTavernSyncDevice: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SyncDeviceState"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing configuration conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  removeTavernSyncDevice: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing configuration conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  scanTavernSyncDataset: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Nexus-Request"?: string | null;
+      };
+      path: {
+        dataset:
+          | "st-characters"
+          | "st-chats"
+          | "st-worlds"
+          | "st-groups"
+          | "st-group-chats"
+          | "st-avatars"
+          | "st-openai-presets"
+          | "st-novelai-presets"
+          | "st-kobold-presets"
+          | "st-textgen-presets"
+          | "st-instruct"
+          | "st-context"
+          | "st-sysprompt";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing configuration conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Syncthing unavailable */
+      503: {
         headers: {
           [name: string]: unknown;
         };

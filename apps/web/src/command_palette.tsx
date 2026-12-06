@@ -93,6 +93,13 @@ const VIEW_META: Record<
     zh: "工作流",
     keywords: "comfyui gallery image prompt parameters gongzuoliu huaku",
   },
+  tavernSync: {
+    path: "/tavern-sync",
+    en: "SillyTavern sync",
+    zh: "SillyTavern 同步",
+    keywords:
+      "syncthing device chats characters worlds 酒馆 多设备 聊天记录 tongbu jiuguan",
+  },
   modelInventory: {
     path: "/models",
     en: "Model assets",
