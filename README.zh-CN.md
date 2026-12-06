@@ -159,7 +159,6 @@ npm run contracts:generate
 - [安全模型与边界](docs/security/foundation.md)
 - [第三方集成入口](docs/architecture/integration-survey.md)
 - [生产上线、升级与恢复](docs/deployment/production.md)
-- [开发路线图与验收记录](ROADMAP.md)
 - [变更日志](CHANGELOG.md)
 
 ## 许可证

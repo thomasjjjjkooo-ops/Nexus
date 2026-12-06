@@ -163,7 +163,6 @@ Docker Compose end-to-end acceptance scripts (`tests/integration/smoke_*.py`) cr
 - [Security Model & Boundaries](docs/security/foundation.md)
 - [Third-Party Integration Survey](docs/architecture/integration-survey.md)
 - [Production Deployment & Recovery](docs/deployment/production.md)
-- [Roadmap & Acceptance Records](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
 
 ## License

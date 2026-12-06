@@ -21,3 +21,5 @@ test-results/
 /models/
 .nexus-secrets/
 *.backup
+AGENTS.md
+ROADMAP.md
