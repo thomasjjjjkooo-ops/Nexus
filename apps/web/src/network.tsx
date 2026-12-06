@@ -5,6 +5,8 @@ import type { components } from "@nexus/contracts";
 import { api } from "./api";
 import { Badge, ErrorBanner } from "./common";
 import { language, t } from "./copy";
+import { QuickEgress, QuickIngress } from "./network_presets";
+import { ComfyFrpSetup, PeerRelaySetup } from "./network_relay";
 
 type State = components["schemas"]["NetworkState"];
 type Policy = Required<State["policy"]>;
@@ -593,8 +595,14 @@ function Draft({ state }: { state: State }) {
     groups: state.policy.groups ?? [],
     assignments: state.policy.assignments ?? {},
   };
-  const [policy, setPolicy] = useState(initial);
-  const [diff, setDiff] = useState<Change[] | null>(null);
+  const [edits, setEdits] = useState<{
+    revision: number;
+    policy: Policy;
+    diff: Change[] | null;
+  } | null>(null);
+  const draft = edits?.revision === state.revision ? edits : null;
+  const policy = draft?.policy ?? initial;
+  const diff = draft?.diff ?? null;
   const changed = JSON.stringify(initial) !== JSON.stringify(policy);
   const cache = useQueryClient();
   const apply = useMutation({
@@ -612,7 +620,8 @@ function Draft({ state }: { state: State }) {
         method: "POST",
         body: { revision: state.revision, policy },
       }),
-    onSuccess: setDiff,
+    onSuccess: (changes) =>
+      setEdits({ revision: state.revision, policy, diff: changes }),
   });
   const recover = useMutation({
     mutationFn: () => api<State>(root + "/recover", { method: "POST" }),
@@ -620,8 +629,7 @@ function Draft({ state }: { state: State }) {
   });
   const busy = preview.isPending || apply.isPending || recover.isPending;
   function update(value: Policy) {
-    setPolicy(value);
-    setDiff(null);
+    setEdits({ revision: state.revision, policy: value, diff: null });
     preview.reset();
     apply.reset();
   }
@@ -647,7 +655,36 @@ function Draft({ state }: { state: State }) {
         )}
         {recover.isError && <ErrorBanner error={recover.error} />}
       </section>
-      <fieldset className="network-editor" disabled={busy || state.pending}>
+      <div className="ai-grid">
+        <QuickIngress
+          state={state}
+          policy={policy}
+          stage={update}
+          disabled={busy || state.pending}
+        />
+        <QuickEgress
+          state={state}
+          policy={policy}
+          stage={update}
+          disabled={busy || state.pending}
+        />
+      </div>
+      <div className="ai-grid">
+        <PeerRelaySetup />
+        <ComfyFrpSetup
+          routes={policy.routes}
+          targetAvailable={state.targets.some(({ id }) => id === "comfyui")}
+          disabled={busy || state.pending}
+          stage={(route) =>
+            update({ ...policy, routes: [...policy.routes, route] })
+          }
+        />
+      </div>
+      <fieldset
+        key={state.revision}
+        className="network-editor"
+        disabled={busy || state.pending}
+      >
         <div className="ai-grid">
           <Routes
             state={state}
@@ -722,7 +759,13 @@ export function Network() {
   });
   if (request.isError) return <ErrorBanner error={request.error} />;
   if (!request.data) return <p role="status">{t("loading")}</p>;
-  if (!request.data.enabled)
-    return <p className="panel editor">{n("disabled")}</p>;
-  return <Draft key={request.data.revision} state={request.data} />;
+  if (!request.data.enabled) {
+    return (
+      <>
+        <p className="panel editor">{n("disabled")}</p>
+        <PeerRelaySetup />
+      </>
+    );
+  }
+  return <Draft state={request.data} />;
 }

@@ -13,9 +13,14 @@ try {
     .getByRole("button", { name: "Network rules", exact: true })
     .click();
   if (config.egress) {
-    await page
-      .getByRole("combobox", { name: /code-server/ })
-      .selectOption("direct");
+    const egress = page.locator("section", {
+      has: page.getByRole("heading", { name: "Quick application egress" }),
+    });
+    await egress.getByLabel("App to configure").selectOption("code-server");
+    await egress.getByLabel("Egress preset").selectOption("direct");
+    await egress
+      .getByRole("button", { name: "Stage application egress" })
+      .click();
     await page.getByRole("button", { name: "Review changes" }).click();
     await page
       .locator("pre")
@@ -31,6 +36,13 @@ try {
     await ingress.getByLabel("Target service").selectOption("origin");
     await ingress.getByLabel("TLS mode").selectOption("http");
     await ingress.getByRole("button", { name: "Save to draft" }).click();
+    const appAccess = page.locator("section", {
+      has: page.getByRole("heading", { name: "Quick app access" }),
+    });
+    await appAccess.getByLabel("App to publish").selectOption("comfy");
+    await appAccess
+      .getByRole("button", { name: "Stage app access rule" })
+      .click();
     await page.getByRole("button", { name: "Review changes" }).click();
     await page
       .locator("pre")

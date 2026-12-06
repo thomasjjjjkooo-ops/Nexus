@@ -19,6 +19,7 @@ DOMAIN = "nexus-ingress.test"
 TLS_DOMAIN = "nexus-tls.test"
 PRIVATE_DOMAIN = "nexus-private.test"
 COMFY_DOMAIN = "nexus-comfy.test"
+COMFY_PRESET_DOMAIN = "comfy.nexus.localhost"
 
 
 def fixture(directory, credential):
@@ -227,6 +228,12 @@ def run(directory):
             initial["revision"] == 1
             and initial["policy"]["routes"][0]["domain"] == DOMAIN
         ), initial
+        preset = next(
+            route
+            for route in initial["policy"]["routes"]
+            if route["domain"] == COMFY_PRESET_DOMAIN
+        )
+        assert preset["auth_required"] and preset["auth_roles"] == ["administrator"]
         assert request(ingress + "/probe", host=DOMAIN, raw=True)
         print("Caddy route was validated and applied from the Nexus GUI", flush=True)
 
@@ -329,6 +336,33 @@ def run(directory):
             timeout=15,
         )
         assert tls.returncode == 0 and tls.stdout, tls.stderr
+        preset_https = subprocess.run(  # noqa: S603 - fixed curl request to the fixture
+            [
+                curl,
+                "--noproxy",
+                "*",
+                "--silent",
+                "--show-error",
+                "--cacert",
+                str(authority),
+                "--resolve",
+                f"{COMFY_PRESET_DOMAIN}:{port}:127.0.0.1",
+                "--header",
+                "Accept: text/html",
+                "--output",
+                os.devnull,
+                "--write-out",
+                "%{http_code} %{redirect_url}",
+                f"https://{COMFY_PRESET_DOMAIN}:{port}/system_stats",
+            ],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert preset_https.returncode == 0, preset_https.stderr
+        assert preset_https.stdout.startswith("302 "), preset_https.stdout
+        assert "/__nexus_auth/login?app=comfy&" in preset_https.stdout
         connection = HTTPConnection(ingress.removeprefix("http://"), timeout=8)
         try:
             connection.request(
