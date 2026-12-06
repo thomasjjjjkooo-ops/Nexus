@@ -259,12 +259,12 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
   }
 
   return (
-    <div style={{ display: "grid", gap: "1rem" }}>
-      <section className="panel" aria-labelledby="mfa-section-title">
-        <div className="section-header">
+    <div className="stack">
+      <section className="panel editor" aria-labelledby="mfa-section-title">
+        <div className="panel-head">
           <div>
             <h2 id="mfa-section-title">{s("mfaTitle")}</h2>
-            <p className="muted">{s("mfaHint")}</p>
+            <p className="muted panel-subtitle">{s("mfaHint")}</p>
           </div>
           {mfa.data && (
             <Badge
@@ -324,13 +324,15 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
                 </label>
               </div>
               {disableMfa.isError && <ErrorBanner error={disableMfa.error} />}
-              <button
-                type="submit"
-                className="button"
-                disabled={disableMfa.isPending}
-              >
-                {s("mfaDisableBtn")}
-              </button>
+              <div className="button-row">
+                <button
+                  type="submit"
+                  className="button"
+                  disabled={disableMfa.isPending}
+                >
+                  {s("mfaDisableBtn")}
+                </button>
+              </div>
             </form>
           </div>
         )}
@@ -349,7 +351,7 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
             </div>
             {setupData && (
               <div
-                className="panel"
+                className="panel editor"
                 style={{ display: "grid", gap: "0.75rem" }}
               >
                 <div>
@@ -410,10 +412,10 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
         )}
       </section>
 
-      <section className="panel" aria-labelledby="pw-section-title">
+      <section className="panel editor" aria-labelledby="pw-section-title">
         <h2 id="pw-section-title">{s("passwordTitle")}</h2>
-        <p className="muted">{s("passwordHint")}</p>
-        <form onSubmit={submitPassword}>
+        <p className="muted panel-subtitle">{s("passwordHint")}</p>
+        <form className="panel-form" onSubmit={submitPassword}>
           <div className="fields">
             <label>
               {s("currentPassword")}
@@ -438,27 +440,36 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
           {changePassword.isError && (
             <ErrorBanner error={changePassword.error} />
           )}
-          {pwSaved && <p role="status">{s("passwordUpdated")}</p>}
-          <button
-            type="submit"
-            className="button"
-            disabled={changePassword.isPending}
-          >
-            {s("changePasswordBtn")}
-          </button>
+          {pwSaved && (
+            <p role="status" className="appearance-notice">
+              {s("passwordUpdated")}
+            </p>
+          )}
+          <div className="button-row">
+            <button
+              type="submit"
+              className="button"
+              disabled={changePassword.isPending}
+            >
+              {s("changePasswordBtn")}
+            </button>
+          </div>
         </form>
       </section>
 
-      <section className="panel" aria-labelledby="sessions-section-title">
+      <section
+        className="panel editor"
+        aria-labelledby="sessions-section-title"
+      >
         <h2 id="sessions-section-title">{s("sessionsTitle")}</h2>
-        <p className="muted">{s("sessionsHint")}</p>
+        <p className="muted panel-subtitle">{s("sessionsHint")}</p>
         {sessions.isError && <ErrorBanner error={sessions.error} />}
         {revokeSession.isError && <ErrorBanner error={revokeSession.error} />}
         {sessions.data && sessions.data.length === 0 && (
           <p className="empty">{s("noSessions")}</p>
         )}
         {sessions.data && sessions.data.length > 0 && (
-          <div className="table-scroll">
+          <div className="table-scroll" style={{ marginTop: "0.85rem" }}>
             <table>
               <thead>
                 <tr>
@@ -480,7 +491,10 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
                       )}
                     </td>
                     <td>{t(item.role)}</td>
-                    <td className="mono">
+                    <td
+                      className="mono"
+                      style={{ maxWidth: "28rem", overflowWrap: "anywhere" }}
+                    >
                       {[item.client_ip, item.user_agent]
                         .filter(Boolean)
                         .join(" · ") || "—"}
@@ -514,10 +528,14 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
       </section>
 
       {administrator && (
-        <section className="panel" aria-labelledby="users-section-title">
+        <section className="panel editor" aria-labelledby="users-section-title">
           <h2 id="users-section-title">{s("usersTitle")}</h2>
-          <p className="muted">{s("usersHint")}</p>
-          <form onSubmit={submitNewUser} style={{ marginBottom: "1rem" }}>
+          <p className="muted panel-subtitle">{s("usersHint")}</p>
+          <form
+            className="panel-form"
+            onSubmit={submitNewUser}
+            style={{ marginBottom: "1rem" }}
+          >
             <div className="fields">
               <label>
                 {s("username")}
@@ -555,13 +573,15 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
               </label>
             </div>
             {createUser.isError && <ErrorBanner error={createUser.error} />}
-            <button
-              type="submit"
-              className="button primary"
-              disabled={createUser.isPending}
-            >
-              {s("addUser")}
-            </button>
+            <div className="button-row">
+              <button
+                type="submit"
+                className="button primary"
+                disabled={createUser.isPending}
+              >
+                {s("addUser")}
+              </button>
+            </div>
           </form>
           {users.isError && <ErrorBanner error={users.error} />}
           {updateUser.isError && <ErrorBanner error={updateUser.error} />}
@@ -618,7 +638,7 @@ export function SecurityConsole({ administrator }: { administrator: boolean }) {
                       </td>
                       <td>{u.active_sessions}</td>
                       <td>
-                        <div className="button-row">
+                        <div className="actions-cell">
                           <button
                             type="button"
                             className="button compact"

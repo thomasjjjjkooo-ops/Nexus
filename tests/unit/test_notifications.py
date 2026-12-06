@@ -151,3 +151,68 @@ def test_webhook_hmac_bearer_telegram_and_redirect_blocked():
                 payload=payload,
             )
         assert denied.value.code == "alert_target_not_allowed"
+
+
+def test_channel_specific_options_dingtalk_telegram_discord_bark():
+    seen: list[tuple[str, bytes]] = []
+
+    def handler(request):
+        seen.append((str(request.url), request.content))
+        return Response(200)
+
+    base = "http://hooks.local"
+    with Client(transport=MockTransport(handler)) as client:
+        adapter = NotificationAdapter(client, frozenset({base}))
+        payload = NotificationPayload(
+            event_type="node_offline",
+            severity="warning",
+            subject="Node offline",
+            summary="GPU node unreachable.",
+        )
+
+        adapter.send(
+            kind="dingtalk",
+            target=f"{base}/robot/send",
+            config={"access_token": "dt-token-123"},
+            secret_value="SEC-test",
+            payload=payload,
+        )
+        dt_url, _ = seen[-1]
+        assert "access_token=dt-token-123" in dt_url
+        assert "timestamp=" in dt_url
+        assert "sign=" in dt_url
+
+        adapter.send(
+            kind="telegram",
+            target=base,
+            config={"chat_id": "-100123", "message_thread_id": "42"},
+            secret_value="123:ABC",
+            payload=payload,
+        )
+        _, tg_raw = seen[-1]
+        tg_body = json.loads(tg_raw.decode())
+        assert tg_body["chat_id"] == "-100123"
+        assert tg_body["message_thread_id"] == 42
+
+        adapter.send(
+            kind="discord",
+            target=f"{base}/discord",
+            config={"username": "Nexus Bot"},
+            secret_value=None,
+            payload=payload,
+        )
+        _, dc_raw = seen[-1]
+        assert json.loads(dc_raw.decode())["username"] == "Nexus Bot"
+
+        adapter.send(
+            kind="bark",
+            target=f"{base}/push",
+            config={"group": "Homelab", "level": "timeSensitive"},
+            secret_value="bark-dev-key",
+            payload=payload,
+        )
+        _, bark_raw = seen[-1]
+        bark_body = json.loads(bark_raw.decode())
+        assert bark_body["group"] == "Homelab"
+        assert bark_body["level"] == "timeSensitive"
+        assert bark_body["device_key"] == "bark-dev-key"

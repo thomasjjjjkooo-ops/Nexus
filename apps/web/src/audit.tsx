@@ -136,11 +136,8 @@ export function AuditConsole() {
   }
 
   return (
-    <section className="panel" aria-label={t("audit")}>
-      <div
-        className="fields"
-        style={{ marginBottom: "0.75rem", alignItems: "end" }}
-      >
+    <section className="panel editor" aria-label={t("audit")}>
+      <div className="fields" style={{ alignItems: "end" }}>
         <label>
           {copy.searchLabel}
           <input
@@ -223,15 +220,8 @@ export function AuditConsole() {
         </label>
       </div>
 
-      <div
-        className="button-row"
-        style={{
-          justifyContent: "space-between",
-          marginBottom: "0.75rem",
-          flexWrap: "wrap",
-        }}
-      >
-        <div className="button-row">
+      <div className="toolbar-row">
+        <div className="actions-row">
           <button type="button" className="button compact" onClick={resetAll}>
             {copy.resetFilters}
           </button>
@@ -250,7 +240,7 @@ export function AuditConsole() {
             {copy.exportJson}
           </a>
         </div>
-        <div className="button-row">
+        <div className="actions-row">
           <span className="muted" role="status">
             {total === 0 ? copy.emptySummary : copy.summary(start, end, total)}
           </span>

@@ -172,46 +172,51 @@ export function TavernSyncConsole() {
   }
 
   return (
-    <section aria-label={t("tavernSync")}>
-      <div className="section-header">
-        <div className="actions-row">
-          <a
-            className="button compact"
-            href={guide}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {text.guide}
-          </a>
-          <button
-            type="button"
-            className="button compact"
-            disabled={overview.isFetching}
-            onClick={() => void overview.refetch()}
-          >
-            {t("refresh")}
-          </button>
-        </div>
+    <section className="stack" aria-label={t("tavernSync")}>
+      <div className="actions-row">
+        <a
+          className="button compact"
+          href={guide}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {text.guide}
+        </a>
+        <button
+          type="button"
+          className="button compact"
+          disabled={overview.isFetching}
+          onClick={() => void overview.refetch()}
+        >
+          {t("refresh")}
+        </button>
       </div>
       {overview.isPending && <p role="status">{t("fetching")}</p>}
       {overview.isError && <ErrorBanner error={overview.error} />}
       {change.isError && <ErrorBanner error={change.error} />}
-      {info && !info.configured && <p>{text.enable}</p>}
+      {info && !info.configured && (
+        <section className="panel editor">
+          <p className="muted">{text.enable}</p>
+        </section>
+      )}
       {info?.configured && (
         <>
-          <p>
-            {text.hub} <code className="sync-device-id">{info.hub_id}</code>
-          </p>
-          <details>
-            <summary>{text.setup}</summary>
-            <ol>
-              {text.steps.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-          </details>
+          <section className="panel editor">
+            <p>
+              <strong>{text.hub}:</strong>{" "}
+              <code className="sync-device-id">{info.hub_id}</code>
+            </p>
+            <details className="lms-preset-details">
+              <summary>{text.setup}</summary>
+              <ol style={{ paddingLeft: "1.25rem", display: "grid", gap: "0.35rem", fontSize: "0.84rem" }}>
+                {text.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </details>
+          </section>
 
-          <form className="form-grid" onSubmit={pair}>
+          <form className="form-grid" style={{ margin: 0 }} onSubmit={pair}>
             <h3>{text.pair}</h3>
             <label>
               {text.name}
@@ -257,112 +262,122 @@ export function TavernSyncConsole() {
             </div>
           </form>
 
-          <h3>{text.devices}</h3>
-          {info.devices.length === 0 && (
-            <p className="muted">{text.noDevices}</p>
-          )}
-          {info.devices.length > 0 && (
-            <ul className="sync-devices">
-              {info.devices.map((device) => (
-                <li key={device.id}>
-                  <div>
-                    <strong>{device.name}</strong>{" "}
-                    <Badge
-                      tone={
-                        device.connected && !device.paused ? "good" : "muted"
-                      }
-                    >
-                      {t(
-                        device.paused
-                          ? "paused"
-                          : device.connected
-                            ? "online"
-                            : "offline",
-                      )}
-                    </Badge>
-                  </div>
-                  <code className="sync-device-id">{device.id}</code>
-                  <small>
-                    {info.datasets
-                      .filter((dataset) => device.datasets.includes(dataset.id))
-                      .map((dataset) => dataset.directory)
-                      .join(", ")}
-                  </small>
-                  <div className="actions-row">
-                    <button
-                      type="button"
-                      className="button compact"
-                      disabled={change.isPending || overview.isError}
-                      onClick={() => change.mutate({ type: "pause", device })}
-                    >
-                      {device.paused ? text.resume : text.pause}
-                    </button>
-                    <button
-                      type="button"
-                      className="button compact"
-                      disabled={change.isPending || overview.isError}
-                      onClick={() => {
-                        if (window.confirm(text.confirm(device.name)))
-                          change.mutate({ type: "unpair", device });
-                      }}
-                    >
-                      {text.unpair}
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <h3>{text.datasets}</h3>
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>{text.directory}</th>
-                  <th>{text.folderId}</th>
-                  <th>{t("status")}</th>
-                  <th>{text.pending}</th>
-                  <th>{text.errors}</th>
-                  <th>{t("actions")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {info.datasets.map((dataset) => {
-                  const state = dataset.state ?? "unshared";
-                  const label = Object.hasOwn(text.state, state)
-                    ? text.state[state as keyof typeof text.state]
-                    : text.state.unknown;
-                  return (
-                    <tr key={dataset.id}>
-                      <td>{dataset.directory}</td>
-                      <td>
-                        <code>{dataset.id}</code>
-                      </td>
-                      <td>{label}</td>
-                      <td>{dataset.pending_items ?? "—"}</td>
-                      <td>{dataset.pull_errors ?? "—"}</td>
-                      <td>
-                        {dataset.state && state !== "paused" && (
-                          <button
-                            type="button"
-                            className="button compact"
-                            disabled={change.isPending || overview.isError}
-                            aria-label={`${text.rescan} ${dataset.directory}`}
-                            onClick={() =>
-                              change.mutate({ type: "scan", dataset })
-                            }
-                          >
-                            {text.rescan}
-                          </button>
+          <section className="panel editor">
+            <div className="panel-head">
+              <h2>{text.devices}</h2>
+            </div>
+            {info.devices.length === 0 && (
+              <p className="muted">{text.noDevices}</p>
+            )}
+            {info.devices.length > 0 && (
+              <ul className="sync-devices">
+                {info.devices.map((device) => (
+                  <li key={device.id}>
+                    <div>
+                      <strong>{device.name}</strong>{" "}
+                      <Badge
+                        tone={
+                          device.connected && !device.paused ? "good" : "muted"
+                        }
+                      >
+                        {t(
+                          device.paused
+                            ? "paused"
+                            : device.connected
+                              ? "online"
+                              : "offline",
                         )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </Badge>
+                    </div>
+                    <code className="sync-device-id">{device.id}</code>
+                    <small className="muted">
+                      {info.datasets
+                        .filter((dataset) =>
+                          device.datasets.includes(dataset.id),
+                        )
+                        .map((dataset) => dataset.directory)
+                        .join(", ")}
+                    </small>
+                    <div className="actions-row">
+                      <button
+                        type="button"
+                        className="button compact"
+                        disabled={change.isPending || overview.isError}
+                        onClick={() => change.mutate({ type: "pause", device })}
+                      >
+                        {device.paused ? text.resume : text.pause}
+                      </button>
+                      <button
+                        type="button"
+                        className="button compact"
+                        disabled={change.isPending || overview.isError}
+                        onClick={() => {
+                          if (window.confirm(text.confirm(device.name)))
+                            change.mutate({ type: "unpair", device });
+                        }}
+                      >
+                        {text.unpair}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="panel editor">
+            <div className="panel-head">
+              <h2>{text.datasets}</h2>
+            </div>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{text.directory}</th>
+                    <th>{text.folderId}</th>
+                    <th>{t("status")}</th>
+                    <th>{text.pending}</th>
+                    <th>{text.errors}</th>
+                    <th>{t("actions")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {info.datasets.map((dataset) => {
+                    const state = dataset.state ?? "unshared";
+                    const label = Object.hasOwn(text.state, state)
+                      ? text.state[state as keyof typeof text.state]
+                      : text.state.unknown;
+                    return (
+                      <tr key={dataset.id}>
+                        <td>{dataset.directory}</td>
+                        <td>
+                          <code>{dataset.id}</code>
+                        </td>
+                        <td>{label}</td>
+                        <td>{dataset.pending_items ?? "—"}</td>
+                        <td>{dataset.pull_errors ?? "—"}</td>
+                        <td>
+                          {dataset.state && state !== "paused" && (
+                            <button
+                              type="button"
+                              className="button compact"
+                              disabled={change.isPending || overview.isError}
+                              aria-label={`${text.rescan} ${dataset.directory}`}
+                              onClick={() =>
+                                change.mutate({ type: "scan", dataset })
+                              }
+                            >
+                              {text.rescan}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </>
       )}
     </section>

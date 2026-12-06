@@ -173,7 +173,8 @@ export function OllamaConsole() {
     onSuccess: () => {
       setSyncTarget(null);
       setNotice(t("ollamaSyncedBanner"));
-      void queryClient.invalidateQueries({ queryKey: ["ai-models"] });
+      void queryClient.invalidateQueries({ queryKey: ["ai", "/models"] });
+      void queryClient.invalidateQueries({ queryKey: ["ai", "/providers"] });
     },
   });
 
@@ -322,7 +323,7 @@ export function OllamaConsole() {
         </form>
       )}
 
-      <section className="panel">
+      <section className="panel editor">
         <div className="panel-head">
           <h2>{t("ollamaInstances")}</h2>
         </div>
@@ -406,11 +407,11 @@ export function OllamaConsole() {
                 </article>
               </section>
 
-              <section className="panel">
+              <section className="panel editor">
                 <div className="panel-head">
                   <h2>{t("ollamaModels")}</h2>
                 </div>
-                <form className="actions-row" onSubmit={submitPull}>
+                <form className="inline-form-row" onSubmit={submitPull}>
                   <input
                     aria-label={t("ollamaPullModel")}
                     value={pullName}
@@ -552,7 +553,7 @@ export function OllamaConsole() {
             </>
           )}
 
-          <section className="panel">
+          <section className="panel editor">
             <div className="panel-head">
               <h2>{t("ollamaPullHistory")}</h2>
             </div>

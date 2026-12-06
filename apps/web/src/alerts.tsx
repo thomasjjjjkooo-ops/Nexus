@@ -12,19 +12,206 @@ import type {
   AlertsOverview,
 } from "./api";
 import { Badge, ErrorBanner, Timestamp } from "./common";
-import { t } from "./copy";
+import { t, useLanguage } from "./copy";
 
 type ChannelKind = AlertChannelInput["kind"];
 type EventType = AlertRuleInput["event_type"];
+type SmtpTlsMode = "auto" | "starttls" | "ssl" | "plain";
 
-const CHANNEL_KINDS: { value: ChannelKind; label: string }[] = [
-  { value: "webhook", label: "Webhook" },
-  { value: "telegram", label: "Telegram" },
-  { value: "discord", label: "Discord" },
-  { value: "feishu", label: "Feishu / Lark" },
-  { value: "dingtalk", label: "DingTalk" },
-  { value: "bark", label: "Bark" },
-  { value: "smtp", label: "SMTP" },
+interface ChannelMeta {
+  label: string;
+  zhLabel: string;
+  targetLabel: string;
+  zhTargetLabel: string;
+  targetPlaceholder: string;
+  targetHint: string;
+  zhTargetHint: string;
+  guide: string;
+  zhGuide: string;
+  allowlistEnv: "NEXUS_ALERT_TARGETS" | "NEXUS_ALERT_SMTP_HOSTS";
+  allowlistExample: string;
+  defaultTarget?: string;
+  usesSecret: boolean;
+  secretRequiredOnCreate?: boolean;
+  secretLabel?: string;
+  zhSecretLabel?: string;
+  secretPlaceholder?: string;
+  secretHint?: string;
+  zhSecretHint?: string;
+}
+
+const CHANNEL_META: Record<ChannelKind, ChannelMeta> = {
+  webhook: {
+    label: "Webhook",
+    zhLabel: "通用 Webhook",
+    targetLabel: "Webhook URL",
+    zhTargetLabel: "Webhook 地址",
+    targetPlaceholder: "https://hooks.example.com/nexus",
+    targetHint:
+      "HTTP(S) endpoint without query parameters. Receives JSON alert payloads via POST.",
+    zhTargetHint:
+      "填写不带查询参数的 HTTP(S) 地址，Nexus 将以 JSON POST 推送告警。",
+    guide:
+      "Sends a structured JSON payload (event_type, severity, subject, summary, occurred_at, metadata). Optionally sign requests with HMAC-SHA256 (X-Nexus-Signature) or Authorization: Bearer.",
+    zhGuide:
+      "发送标准 JSON 告警体（event_type、severity、subject、summary、occurred_at、metadata）。可选配置 HMAC-SHA256（X-Nexus-Signature）或 Bearer Token 鉴权。",
+    allowlistEnv: "NEXUS_ALERT_TARGETS",
+    allowlistExample: "https://hooks.example.com",
+    usesSecret: true,
+    secretLabel: "Signing secret / Bearer token (optional)",
+    zhSecretLabel: "签名密钥或 Bearer 令牌（可选）",
+    secretPlaceholder: "Leave empty for unsigned requests",
+    secretHint: "Stored encrypted. Leave empty if the receiver requires no auth.",
+    zhSecretHint: "加密保存；如果接收端无需鉴权可留空。",
+  },
+  telegram: {
+    label: "Telegram",
+    zhLabel: "Telegram 机器人",
+    targetLabel: "Telegram Bot API base URL",
+    zhTargetLabel: "Telegram API 基础地址",
+    targetPlaceholder: "https://api.telegram.org",
+    targetHint:
+      "Base URL only — do NOT include /bot<token>/sendMessage (Nexus appends it automatically).",
+    zhTargetHint:
+      "仅填基础地址，不要包含 /bot<token>/sendMessage，系统会自动拼接。",
+    guide:
+      "Create a bot via @BotFather to get the Bot Token, then add the bot to your chat/group and fill in its Chat ID (groups usually start with -100). Allowlist https://api.telegram.org (or your reverse proxy) in NEXUS_ALERT_TARGETS.",
+    zhGuide:
+      "通过 @BotFather 创建机器人获取 Bot Token，将机器人拉入对话或群组后填写 Chat ID（超级群通常以 -100 开头）。需在 NEXUS_ALERT_TARGETS 中加入 https://api.telegram.org（或自建反代地址）。",
+    allowlistEnv: "NEXUS_ALERT_TARGETS",
+    allowlistExample: "https://api.telegram.org",
+    defaultTarget: "https://api.telegram.org",
+    usesSecret: true,
+    secretRequiredOnCreate: true,
+    secretLabel: "Bot token",
+    zhSecretLabel: "机器人 Token（必填）",
+    secretPlaceholder: "123456789:AAH...",
+    secretHint: "Issued by @BotFather. Stored encrypted in Nexus.",
+    zhSecretHint: "由 @BotFather 生成，将在 Nexus 中加密保存。",
+  },
+  discord: {
+    label: "Discord",
+    zhLabel: "Discord Webhook",
+    targetLabel: "Discord Webhook URL",
+    zhTargetLabel: "Discord Webhook 地址",
+    targetPlaceholder: "https://discord.com/api/webhooks/1234567890/abcdef...",
+    targetHint:
+      "Paste the full webhook URL from Discord Server Settings → Integrations → Webhooks.",
+    zhTargetHint:
+      "在 Discord 服务器设置 → 整合 → Webhook 中复制完整 Webhook 地址。",
+    guide:
+      "Discord authenticates via the webhook URL path itself, so no separate secret is needed. Allowlist https://discord.com/api/webhooks in NEXUS_ALERT_TARGETS.",
+    zhGuide:
+      "Discord Webhook 已通过地址路径鉴权，无需额外填写密钥。在 NEXUS_ALERT_TARGETS 中加入前缀 https://discord.com/api/webhooks 即可。",
+    allowlistEnv: "NEXUS_ALERT_TARGETS",
+    allowlistExample: "https://discord.com/api/webhooks",
+    usesSecret: false,
+  },
+  feishu: {
+    label: "Feishu / Lark",
+    zhLabel: "飞书 / Lark 机器人",
+    targetLabel: "Feishu / Lark Webhook URL",
+    zhTargetLabel: "飞书 / Lark 机器人 Webhook 地址",
+    targetPlaceholder:
+      "https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxx-xxxx",
+    targetHint:
+      "Supports both Feishu (open.feishu.cn) and Lark (open.larksuite.com) custom bot hooks.",
+    zhTargetHint:
+      "支持飞书（open.feishu.cn）与国际版 Lark（open.larksuite.com）群自定义机器人地址。",
+    guide:
+      "Add a Custom Bot in your Feishu/Lark group settings and copy its Webhook URL. If Signature Verification is enabled on the bot, paste the signing secret below. Allowlist https://open.feishu.cn/open-apis/bot/v2/hook in NEXUS_ALERT_TARGETS.",
+    zhGuide:
+      "在飞书/Lark 群设置中添加「自定义机器人」并复制 Webhook 地址。如在安全设置中启用了「签名校验」，请在下方填入密钥。需在 NEXUS_ALERT_TARGETS 中加入 https://open.feishu.cn/open-apis/bot/v2/hook。",
+    allowlistEnv: "NEXUS_ALERT_TARGETS",
+    allowlistExample: "https://open.feishu.cn/open-apis/bot/v2/hook",
+    usesSecret: true,
+    secretLabel: "Signing secret (optional)",
+    zhSecretLabel: "签名校验密钥（可选）",
+    secretPlaceholder: "Only needed if signature verification is enabled",
+    secretHint: "Matches the bot's Security → Signature verification secret.",
+    zhSecretHint: "仅当机器人开启「签名校验」时需要填写。",
+  },
+  dingtalk: {
+    label: "DingTalk",
+    zhLabel: "钉钉机器人",
+    targetLabel: "DingTalk Robot URL",
+    zhTargetLabel: "钉钉机器人接口地址",
+    targetPlaceholder: "https://oapi.dingtalk.com/robot/send",
+    targetHint:
+      "Base URL without ?access_token=... — pasting a full DingTalk webhook URL automatically extracts the token below.",
+    zhTargetHint:
+      "填写不含 ?access_token=... 的基础地址；直接粘贴完整钉钉 Webhook 地址会自动拆分出 Access Token。",
+    guide:
+      "In DingTalk group settings, add a Custom Robot. Allowlist https://oapi.dingtalk.com/robot/send in NEXUS_ALERT_TARGETS, fill in the robot's access_token, and optionally add the SEC... signing secret if Sign security is enabled.",
+    zhGuide:
+      "在钉钉群设置中添加「自定义机器人」。在 NEXUS_ALERT_TARGETS 中加入 https://oapi.dingtalk.com/robot/send，填入机器人的 access_token；若启用了「加签」安全设置，请同时填写 SEC 开头的加签密钥。",
+    allowlistEnv: "NEXUS_ALERT_TARGETS",
+    allowlistExample: "https://oapi.dingtalk.com/robot/send",
+    defaultTarget: "https://oapi.dingtalk.com/robot/send",
+    usesSecret: true,
+    secretLabel: "Signing secret (optional, SEC...)",
+    zhSecretLabel: "加签密钥（可选，SEC 开头）",
+    secretPlaceholder: "SECxxxxxxxxxxxxxxxx",
+    secretHint: "Required only if DingTalk robot Sign (加签) security is enabled.",
+    zhSecretHint: "仅当钉钉机器人启用了「加签」安全验证时填写。",
+  },
+  bark: {
+    label: "Bark",
+    zhLabel: "Bark (iOS 推送)",
+    targetLabel: "Bark push URL",
+    zhTargetLabel: "Bark 推送地址",
+    targetPlaceholder: "https://api.day.app/push",
+    targetHint:
+      "Use https://api.day.app/push (or your self-hosted /push endpoint) together with Device Key below, or use https://api.day.app/<device_key> directly.",
+    zhTargetHint:
+      "推荐使用 https://api.day.app/push（或自建 /push 地址）配合下方 Device Key；也可直接填 https://api.day.app/<device_key> 并留空密钥。",
+    guide:
+      "Bark pushes alerts directly to iOS/macOS devices. Using /push with an encrypted Device Key avoids exposing your key in the URL. Allowlist https://api.day.app (or your Bark server) in NEXUS_ALERT_TARGETS.",
+    zhGuide:
+      "Bark 用于向 iOS/macOS 推送告警。推荐使用 /push 接口并在下方加密保存 Device Key，避免密钥暴露在地址中。需在 NEXUS_ALERT_TARGETS 中加入 https://api.day.app 或自建服务地址。",
+    allowlistEnv: "NEXUS_ALERT_TARGETS",
+    allowlistExample: "https://api.day.app",
+    defaultTarget: "https://api.day.app/push",
+    usesSecret: true,
+    secretLabel: "Bark device key (optional if in URL)",
+    zhSecretLabel: "Bark Device Key（若地址未包含则必填）",
+    secretPlaceholder: "22-character device key from Bark app",
+    secretHint: "Sent as JSON device_key when pushing to /push.",
+    zhSecretHint: "使用 /push 接口时将作为 device_key 加密发送。",
+  },
+  smtp: {
+    label: "SMTP Email",
+    zhLabel: "SMTP 邮件",
+    targetLabel: "SMTP server (host:port)",
+    zhTargetLabel: "SMTP 服务器（主机:端口）",
+    targetPlaceholder: "smtp.example.com:587",
+    targetHint:
+      "Use host:port format (e.g. 587 for STARTTLS or 465 for SSL/TLS). Must match NEXUS_ALERT_SMTP_HOSTS exactly.",
+    zhTargetHint:
+      "使用 主机:端口 格式（如 587 用于 STARTTLS、465 用于 SSL/TLS），须与 NEXUS_ALERT_SMTP_HOSTS 完全一致。",
+    guide:
+      "Sends plain-text alert emails via SMTP. Configure NEXUS_ALERT_SMTP_HOSTS with the exact host:port. For Gmail/QQ/163/iCloud, use an App Password rather than your account login password.",
+    zhGuide:
+      "通过 SMTP 发送告警邮件。请在 NEXUS_ALERT_SMTP_HOSTS 中配置完全一致的 host:port。QQ/163/Gmail 等邮箱请使用授权码或应用专用密码。",
+    allowlistEnv: "NEXUS_ALERT_SMTP_HOSTS",
+    allowlistExample: "smtp.example.com:587",
+    usesSecret: true,
+    secretLabel: "SMTP password / app password (optional)",
+    zhSecretLabel: "SMTP 密码 / 授权码（可选）",
+    secretPlaceholder: "App password or SMTP credential",
+    secretHint: "Used together with SMTP username when authentication is required.",
+    zhSecretHint: "需要认证时与 SMTP 用户名配合使用，将加密保存。",
+  },
+};
+
+const CHANNEL_KINDS: ChannelKind[] = [
+  "webhook",
+  "telegram",
+  "discord",
+  "feishu",
+  "dingtalk",
+  "bark",
+  "smtp",
 ];
 
 const EVENT_TYPES: {
@@ -81,7 +268,67 @@ function statusBadge(status: AlertDeliveryView["status"]) {
   return <Badge tone="bad">{t("alertsStatusFailed")}</Badge>;
 }
 
+function targetMatchesAllowlist(
+  kind: ChannelKind,
+  rawTarget: string,
+  allowedTargets: string[],
+  allowedSmtpHosts: string[],
+): boolean {
+  const value = rawTarget.trim().replace(/\/+$/, "");
+  if (!value) return true;
+  if (kind === "smtp") {
+    return allowedSmtpHosts.some(
+      (host) => host.toLowerCase() === value.toLowerCase(),
+    );
+  }
+  return allowedTargets.some((allowed) => {
+    const prefix = allowed.replace(/\/+$/, "");
+    return value === prefix || value.startsWith(prefix + "/");
+  });
+}
+
+function channelSummary(channel: AlertChannelView, isZh: boolean): string {
+  const cfg = (channel.config ?? {}) as Record<string, unknown>;
+  const parts: string[] = [];
+  if (channel.kind === "webhook") {
+    parts.push(
+      cfg.auth_mode === "bearer" ? "Bearer" : "HMAC-SHA256",
+    );
+  } else if (channel.kind === "telegram" && cfg.chat_id) {
+    parts.push(`chat ${String(cfg.chat_id)}`);
+    if (cfg.message_thread_id) parts.push(`topic ${String(cfg.message_thread_id)}`);
+  } else if (channel.kind === "discord" && cfg.username) {
+    parts.push(String(cfg.username));
+  } else if (channel.kind === "dingtalk" && cfg.access_token) {
+    parts.push(isZh ? "已填 Token" : "Token set");
+  } else if (channel.kind === "bark") {
+    if (cfg.group) parts.push(`${isZh ? "分组" : "Group"}: ${String(cfg.group)}`);
+    if (cfg.level) parts.push(String(cfg.level));
+  } else if (channel.kind === "smtp") {
+    const to = Array.isArray(cfg.to_addrs)
+      ? cfg.to_addrs.join(", ")
+      : String(cfg.to_addrs ?? "");
+    if (to) parts.push(`→ ${to}`);
+  }
+  if (CHANNEL_META[channel.kind].usesSecret) {
+    parts.push(
+      channel.has_secret
+        ? t("alertsChannelSecretSet")
+        : t("alertsChannelNoSecret"),
+    );
+  }
+  return parts.join(" · ");
+}
+
+function inferSmtpTlsMode(cfg: Record<string, unknown>): SmtpTlsMode {
+  if (cfg.use_ssl === undefined && cfg.use_starttls === undefined) return "auto";
+  if (cfg.use_ssl === true) return "ssl";
+  if (cfg.use_starttls === true) return "starttls";
+  return "plain";
+}
+
 export function Alerts({ administrator }: { administrator: boolean }) {
+  const isZh = useLanguage() === "zh-CN";
   const queryClient = useQueryClient();
   const overview = useQuery({
     queryKey: ["alerts"],
@@ -101,10 +348,15 @@ export function Alerts({ administrator }: { administrator: boolean }) {
   const [chEnabled, setChEnabled] = useState(true);
   const [chAuthMode, setChAuthMode] = useState("hmac");
   const [chChatId, setChChatId] = useState("");
+  const [chThreadId, setChThreadId] = useState("");
+  const [chDiscordUser, setChDiscordUser] = useState("");
+  const [chDingTalkToken, setChDingTalkToken] = useState("");
   const [chGroup, setChGroup] = useState("Nexus");
+  const [chBarkLevel, setChBarkLevel] = useState("");
   const [chSmtpFrom, setChSmtpFrom] = useState("");
   const [chSmtpTo, setChSmtpTo] = useState("");
   const [chSmtpUser, setChSmtpUser] = useState("");
+  const [chSmtpTls, setChSmtpTls] = useState<SmtpTlsMode>("auto");
 
   const [editingRule, setEditingRule] = useState<AlertRuleView | null>(null);
   const [ruleOpen, setRuleOpen] = useState(false);
@@ -186,6 +438,60 @@ export function Alerts({ administrator }: { administrator: boolean }) {
     },
   });
 
+  function suggestedTargetFor(kind: ChannelKind): string {
+    const allowedHttp = overview.data?.allowed_targets ?? [];
+    const allowedSmtp = overview.data?.allowed_smtp_hosts ?? [];
+    if (kind === "smtp") return allowedSmtp[0] ?? "";
+    const meta = CHANNEL_META[kind];
+    if (meta.defaultTarget) {
+      const matched = allowedHttp.find(
+        (entry) =>
+          meta.defaultTarget === entry ||
+          meta.defaultTarget!.startsWith(entry.replace(/\/+$/, "") + "/"),
+      );
+      if (matched) return meta.defaultTarget;
+      return meta.defaultTarget;
+    }
+    return allowedHttp[0] ?? "";
+  }
+
+  function handleKindChange(nextKind: ChannelKind) {
+    const prevMeta = CHANNEL_META[chKind];
+    setChKind(nextKind);
+    if (!editingChannel) {
+      const currentTrimmed = chTarget.trim();
+      const wasDefaultOrEmpty =
+        !currentTrimmed ||
+        currentTrimmed === prevMeta.defaultTarget ||
+        (overview.data?.allowed_targets ?? []).includes(currentTrimmed) ||
+        (overview.data?.allowed_smtp_hosts ?? []).includes(currentTrimmed);
+      if (wasDefaultOrEmpty) {
+        setChTarget(suggestedTargetFor(nextKind));
+      }
+    }
+    if (!CHANNEL_META[nextKind].usesSecret) {
+      setChSecret("");
+      setChClearSecret(false);
+    }
+  }
+
+  function handleTargetChange(nextValue: string) {
+    if (chKind === "dingtalk" && nextValue.includes("access_token=")) {
+      try {
+        const parsed = new URL(nextValue.trim());
+        const token = parsed.searchParams.get("access_token");
+        if (token) {
+          setChDingTalkToken(token);
+          setChTarget(`${parsed.origin}${parsed.pathname}`);
+          return;
+        }
+      } catch {
+        /* Keep user input as-is if not yet a valid URL */
+      }
+    }
+    setChTarget(nextValue);
+  }
+
   function openNewChannel() {
     setEditingChannel(null);
     setChName("");
@@ -196,10 +502,15 @@ export function Alerts({ administrator }: { administrator: boolean }) {
     setChEnabled(true);
     setChAuthMode("hmac");
     setChChatId("");
+    setChThreadId("");
+    setChDiscordUser("");
+    setChDingTalkToken("");
     setChGroup("Nexus");
+    setChBarkLevel("");
     setChSmtpFrom("");
     setChSmtpTo("");
     setChSmtpUser("");
+    setChSmtpTls("auto");
     setChannelOpen(true);
   }
 
@@ -214,7 +525,13 @@ export function Alerts({ administrator }: { administrator: boolean }) {
     setChEnabled(channel.enabled);
     setChAuthMode(String(cfg.auth_mode ?? "hmac"));
     setChChatId(String(cfg.chat_id ?? ""));
+    setChThreadId(
+      cfg.message_thread_id != null ? String(cfg.message_thread_id) : "",
+    );
+    setChDiscordUser(String(cfg.username ?? ""));
+    setChDingTalkToken(String(cfg.access_token ?? ""));
     setChGroup(String(cfg.group ?? "Nexus"));
+    setChBarkLevel(String(cfg.level ?? ""));
     setChSmtpFrom(String(cfg.from_addr ?? ""));
     setChSmtpTo(
       Array.isArray(cfg.to_addrs)
@@ -222,6 +539,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
         : String(cfg.to_addrs ?? ""),
     );
     setChSmtpUser(String(cfg.username ?? ""));
+    setChSmtpTls(inferSmtpTlsMode(cfg));
     setChannelOpen(true);
   }
 
@@ -229,21 +547,43 @@ export function Alerts({ administrator }: { administrator: boolean }) {
     event.preventDefault();
     const config: Record<string, string | number | boolean | string[]> = {};
     if (chKind === "webhook") config.auth_mode = chAuthMode;
-    if (chKind === "telegram" && chChatId.trim())
-      config.chat_id = chChatId.trim();
-    if (chKind === "bark" && chGroup.trim()) config.group = chGroup.trim();
+    if (chKind === "telegram") {
+      if (chChatId.trim()) config.chat_id = chChatId.trim();
+      if (chThreadId.trim()) config.message_thread_id = Number(chThreadId.trim());
+    }
+    if (chKind === "discord" && chDiscordUser.trim()) {
+      config.username = chDiscordUser.trim();
+    }
+    if (chKind === "dingtalk" && chDingTalkToken.trim()) {
+      config.access_token = chDingTalkToken.trim();
+    }
+    if (chKind === "bark") {
+      if (chGroup.trim()) config.group = chGroup.trim();
+      if (chBarkLevel) config.level = chBarkLevel;
+    }
     if (chKind === "smtp") {
       if (chSmtpFrom.trim()) config.from_addr = chSmtpFrom.trim();
       if (chSmtpTo.trim()) config.to_addrs = chSmtpTo.trim();
       if (chSmtpUser.trim()) config.username = chSmtpUser.trim();
+      if (chSmtpTls === "ssl") {
+        config.use_ssl = true;
+        config.use_starttls = false;
+      } else if (chSmtpTls === "starttls") {
+        config.use_ssl = false;
+        config.use_starttls = true;
+      } else if (chSmtpTls === "plain") {
+        config.use_ssl = false;
+        config.use_starttls = false;
+      }
     }
+    const usesSecret = CHANNEL_META[chKind].usesSecret;
     const body: AlertChannelInput = {
       name: chName.trim(),
       kind: chKind,
       target: chTarget.trim(),
       config,
-      secret: chSecret ? chSecret : null,
-      clear_secret: chClearSecret,
+      secret: usesSecret && chSecret ? chSecret : null,
+      clear_secret: usesSecret ? chClearSecret : true,
       enabled: chEnabled,
     };
     saveChannel.mutate({ id: editingChannel?.id, body });
@@ -322,6 +662,19 @@ export function Alerts({ administrator }: { administrator: boolean }) {
     (item) => item.status === "failed",
   ).length;
 
+  const activeMeta = CHANNEL_META[chKind];
+  const relevantAllowlist =
+    chKind === "smtp" ? data.allowed_smtp_hosts : data.allowed_targets;
+  const targetAllowed = targetMatchesAllowlist(
+    chKind,
+    chTarget,
+    data.allowed_targets,
+    data.allowed_smtp_hosts,
+  );
+  const secretRequired =
+    Boolean(activeMeta.secretRequiredOnCreate) &&
+    (!editingChannel || !editingChannel.has_secret || chClearSecret);
+
   return (
     <div className="stack">
       <p className="muted">{t("alertsHint")}</p>
@@ -392,15 +745,22 @@ export function Alerts({ administrator }: { administrator: boolean }) {
       {deleteRule.isError && <ErrorBanner error={deleteRule.error} />}
       {evaluate.isError && <ErrorBanner error={evaluate.error} />}
 
-      <section className="panel">
+      <section className="panel editor">
         <div className="panel-head">
           <h2>{t("alertsChannels")}</h2>
         </div>
         {data.allowed_targets.length === 0 &&
         data.allowed_smtp_hosts.length === 0 ? (
-          <p className="muted">{t("alertsAllowlistEmpty")}</p>
+          <div className="callout" data-tone="warn" style={{ marginBottom: "0.75rem" }}>
+            <strong>{t("alertsAllowlistEmpty")}</strong>
+            <span className="muted">
+              {isZh
+                ? "示例：NEXUS_ALERT_TARGETS=https://api.telegram.org,https://discord.com/api/webhooks 或 NEXUS_ALERT_SMTP_HOSTS=smtp.example.com:587"
+                : "Example: NEXUS_ALERT_TARGETS=https://api.telegram.org,https://discord.com/api/webhooks or NEXUS_ALERT_SMTP_HOSTS=smtp.example.com:587"}
+            </span>
+          </div>
         ) : (
-          <p className="muted">
+          <p className="muted" style={{ marginBottom: "0.75rem", fontSize: "0.84rem" }}>
             {t("alertsAllowlistHint")}:{" "}
             <code>
               {[...data.allowed_targets, ...data.allowed_smtp_hosts].join(", ")}
@@ -413,44 +773,81 @@ export function Alerts({ administrator }: { administrator: boolean }) {
             <h3>
               {editingChannel ? t("alertsEditChannel") : t("alertsAddChannel")}
             </h3>
+
             <label>
               {t("alertsChannelName")}
               <input
                 value={chName}
                 onChange={(event) => setChName(event.target.value)}
+                placeholder={isZh ? "例如：运维告警群" : "e.g. Ops Alerts"}
                 maxLength={100}
                 required
               />
             </label>
+
             <label>
               {t("alertsChannelKind")}
               <select
                 value={chKind}
                 onChange={(event) =>
-                  setChKind(event.target.value as ChannelKind)
+                  handleKindChange(event.target.value as ChannelKind)
                 }
               >
-                {CHANNEL_KINDS.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
+                {CHANNEL_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {isZh ? CHANNEL_META[kind].zhLabel : CHANNEL_META[kind].label}
                   </option>
                 ))}
               </select>
             </label>
-            <label>
-              {t("alertsChannelTarget")}
+
+            <div className="callout form-span-full" role="note">
+              <strong>
+                {isZh ? activeMeta.zhLabel : activeMeta.label}
+              </strong>
+              <span className="muted">
+                {isZh ? activeMeta.zhGuide : activeMeta.guide}
+              </span>
+            </div>
+
+            <label className="form-span-full">
+              {isZh ? activeMeta.zhTargetLabel : activeMeta.targetLabel}
               <input
                 value={chTarget}
-                onChange={(event) => setChTarget(event.target.value)}
-                placeholder={
-                  chKind === "smtp"
-                    ? "smtp.example.com:587"
-                    : "https://hooks.example.com/..."
-                }
+                onChange={(event) => handleTargetChange(event.target.value)}
+                placeholder={activeMeta.targetPlaceholder}
                 maxLength={2048}
                 required
               />
+              <small className="muted">
+                {isZh ? activeMeta.zhTargetHint : activeMeta.targetHint}
+              </small>
+              {relevantAllowlist.length > 0 && (
+                <div className="chip-row">
+                  <small className="muted">
+                    {isZh ? "可用白名单前缀：" : "Allowlisted:"}
+                  </small>
+                  {relevantAllowlist.map((entry) => (
+                    <button
+                      key={entry}
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => setChTarget(entry)}
+                    >
+                      {entry}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {chTarget.trim() && !targetAllowed && (
+                <small style={{ color: "var(--warn)" }}>
+                  {isZh
+                    ? `当前地址未命中 ${activeMeta.allowlistEnv} 白名单，保存时会返回 403。请先将 ${activeMeta.allowlistExample} 加入 ${activeMeta.allowlistEnv}。`
+                    : `Target is not covered by ${activeMeta.allowlistEnv} and will be rejected on save. Add ${activeMeta.allowlistExample} to ${activeMeta.allowlistEnv}.`}
+                </small>
+              )}
             </label>
+
             {chKind === "webhook" && (
               <label>
                 {t("alertsChannelAuthMode")}
@@ -463,32 +860,137 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                 </select>
               </label>
             )}
+
             {chKind === "telegram" && (
+              <>
+                <label>
+                  {t("alertsChannelChatId")}
+                  <input
+                    value={chChatId}
+                    onChange={(event) => setChChatId(event.target.value)}
+                    placeholder="-1001234567890"
+                    required
+                  />
+                  <small className="muted">
+                    {isZh
+                      ? "个人对话为正数 ID，群组/频道通常为 -100 开头的负数。"
+                      : "Numeric user ID or negative group/channel ID (e.g. -100...)."}
+                  </small>
+                </label>
+                <label>
+                  {isZh ? "话题 ID（可选）" : "Topic / thread ID (optional)"}
+                  <input
+                    type="number"
+                    min={1}
+                    value={chThreadId}
+                    onChange={(event) => setChThreadId(event.target.value)}
+                    placeholder="42"
+                  />
+                  <small className="muted">
+                    {isZh
+                      ? "仅用于启用了 Topics 功能的超级群子话题。"
+                      : "Optional message_thread_id for Telegram forum supergroups."}
+                  </small>
+                </label>
+              </>
+            )}
+
+            {chKind === "discord" && (
               <label>
-                {t("alertsChannelChatId")}
+                {isZh ? "机器人显示名称（可选）" : "Bot display name (optional)"}
                 <input
-                  value={chChatId}
-                  onChange={(event) => setChChatId(event.target.value)}
-                  required
+                  value={chDiscordUser}
+                  onChange={(event) => setChDiscordUser(event.target.value)}
+                  placeholder="Nexus Alerts"
+                  maxLength={80}
                 />
+                <small className="muted">
+                  {isZh
+                    ? "留空则使用 Discord Webhook 默认名称。"
+                    : "Overrides the webhook's default username in Discord."}
+                </small>
               </label>
             )}
+
+            {chKind === "dingtalk" && (
+              <label>
+                {isZh ? "机器人 Access Token" : "Robot access token"}
+                <input
+                  value={chDingTalkToken}
+                  onChange={(event) => setChDingTalkToken(event.target.value)}
+                  placeholder="xxxxxxxxxxxxxxxxxxxxxxxx"
+                  maxLength={256}
+                />
+                <small className="muted">
+                  {isZh
+                    ? "对应钉钉 Webhook URL 中 ?access_token= 后面的值。"
+                    : "The access_token parameter from your DingTalk custom robot URL."}
+                </small>
+              </label>
+            )}
+
             {chKind === "bark" && (
-              <label>
-                {t("alertsChannelGroup")}
-                <input
-                  value={chGroup}
-                  onChange={(event) => setChGroup(event.target.value)}
-                />
-              </label>
+              <>
+                <label>
+                  {t("alertsChannelGroup")}
+                  <input
+                    value={chGroup}
+                    onChange={(event) => setChGroup(event.target.value)}
+                    placeholder="Nexus"
+                  />
+                </label>
+                <label>
+                  {isZh ? "推送提醒级别（可选）" : "Notification level (optional)"}
+                  <select
+                    value={chBarkLevel}
+                    onChange={(event) => setChBarkLevel(event.target.value)}
+                  >
+                    <option value="">
+                      {isZh ? "默认（active）" : "Default (active)"}
+                    </option>
+                    <option value="timeSensitive">
+                      {isZh ? "时效性通知（timeSensitive）" : "Time sensitive"}
+                    </option>
+                    <option value="critical">
+                      {isZh ? "重要警告（critical）" : "Critical (bypass silent)"}
+                    </option>
+                    <option value="passive">
+                      {isZh ? "静默通知（passive）" : "Passive"}
+                    </option>
+                  </select>
+                </label>
+              </>
             )}
+
             {chKind === "smtp" && (
               <>
                 <label>
+                  {isZh ? "TLS 加密模式" : "TLS encryption"}
+                  <select
+                    value={chSmtpTls}
+                    onChange={(event) =>
+                      setChSmtpTls(event.target.value as SmtpTlsMode)
+                    }
+                  >
+                    <option value="auto">
+                      {isZh
+                        ? "自动（465 用 SSL，其余用 STARTTLS）"
+                        : "Auto (SSL on 465, STARTTLS otherwise)"}
+                    </option>
+                    <option value="starttls">STARTTLS (port 587)</option>
+                    <option value="ssl">SSL / TLS (port 465)</option>
+                    <option value="plain">
+                      {isZh ? "不加密（仅内网中继）" : "Plain (internal relay only)"}
+                    </option>
+                  </select>
+                </label>
+                <label>
                   {t("alertsChannelSmtpFrom")}
                   <input
+                    type="email"
                     value={chSmtpFrom}
                     onChange={(event) => setChSmtpFrom(event.target.value)}
+                    placeholder="alerts@example.com"
                     required
                   />
                 </label>
@@ -497,6 +999,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                   <input
                     value={chSmtpTo}
                     onChange={(event) => setChSmtpTo(event.target.value)}
+                    placeholder="ops@example.com, admin@example.com"
                     required
                   />
                 </label>
@@ -505,42 +1008,63 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                   <input
                     value={chSmtpUser}
                     onChange={(event) => setChSmtpUser(event.target.value)}
+                    placeholder="alerts@example.com"
                   />
                 </label>
               </>
             )}
-            <label>
-              {t("alertsChannelSecret")}
-              <input
-                type="password"
-                value={chSecret}
-                onChange={(event) => setChSecret(event.target.value)}
-                placeholder={
-                  editingChannel?.has_secret
-                    ? t("alertsChannelKeepSecret")
-                    : undefined
-                }
-                maxLength={4096}
-              />
-            </label>
-            {editingChannel?.has_secret && (
+
+            {activeMeta.usesSecret && (
+              <label>
+                {isZh ? activeMeta.zhSecretLabel : activeMeta.secretLabel}
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={chSecret}
+                  onChange={(event) => setChSecret(event.target.value)}
+                  placeholder={
+                    editingChannel?.has_secret
+                      ? t("alertsChannelKeepSecret")
+                      : activeMeta.secretPlaceholder
+                  }
+                  required={secretRequired}
+                  maxLength={4096}
+                />
+                {(isZh ? activeMeta.zhSecretHint : activeMeta.secretHint) && (
+                  <small className="muted">
+                    {isZh ? activeMeta.zhSecretHint : activeMeta.secretHint}
+                  </small>
+                )}
+                {!data.vault_enabled && (chSecret || secretRequired) && (
+                  <small style={{ color: "var(--warn)" }}>
+                    {isZh
+                      ? "尚未配置 NEXUS_AI_ENCRYPTION_KEY，无法加密保存密钥。"
+                      : "Configure NEXUS_AI_ENCRYPTION_KEY before saving encrypted secrets."}
+                  </small>
+                )}
+              </label>
+            )}
+
+            {activeMeta.usesSecret && editingChannel?.has_secret && (
               <label className="checkbox-row">
                 <input
                   type="checkbox"
                   checked={chClearSecret}
                   onChange={(event) => setChClearSecret(event.target.checked)}
                 />
-                {t("alertsChannelClearSecret")}
+                <span>{t("alertsChannelClearSecret")}</span>
               </label>
             )}
+
             <label className="checkbox-row">
               <input
                 type="checkbox"
                 checked={chEnabled}
                 onChange={(event) => setChEnabled(event.target.checked)}
               />
-              {t("alertsChannelEnabled")}
+              <span>{t("alertsChannelEnabled")}</span>
             </label>
+
             <div className="actions-row">
               <button
                 type="submit"
@@ -580,13 +1104,15 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                     <td>
                       <strong>{channel.name}</strong>
                       <div className="muted">
-                        {channel.has_secret
-                          ? t("alertsChannelSecretSet")
-                          : t("alertsChannelNoSecret")}
+                        {channelSummary(channel, isZh)}
                       </div>
                     </td>
                     <td>
-                      <Badge tone="muted">{channel.kind}</Badge>
+                      <Badge tone="muted">
+                        {isZh
+                          ? CHANNEL_META[channel.kind].zhLabel
+                          : CHANNEL_META[channel.kind].label}
+                      </Badge>
                     </td>
                     <td>
                       <code>{channel.target}</code>
@@ -633,7 +1159,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
         )}
       </section>
 
-      <section className="panel">
+      <section className="panel editor">
         <div className="panel-head">
           <h2>{t("alertsRules")}</h2>
         </div>
@@ -677,7 +1203,11 @@ export function Alerts({ administrator }: { administrator: boolean }) {
               >
                 {data.channels.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.name} ({item.kind})
+                    {item.name} (
+                    {isZh
+                      ? CHANNEL_META[item.kind].zhLabel
+                      : CHANNEL_META[item.kind].label}
+                    )
                   </option>
                 ))}
               </select>
@@ -717,7 +1247,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                 checked={ruleSilence}
                 onChange={(event) => setRuleSilence(event.target.checked)}
               />
-              {t("alertsRuleSilenceMaintenance")}
+              <span>{t("alertsRuleSilenceMaintenance")}</span>
             </label>
             <label className="checkbox-row">
               <input
@@ -725,7 +1255,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                 checked={ruleEnabled}
                 onChange={(event) => setRuleEnabled(event.target.checked)}
               />
-              {t("alertsRuleEnabled")}
+              <span>{t("alertsRuleEnabled")}</span>
             </label>
             <div className="actions-row">
               <button
@@ -813,7 +1343,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
         )}
       </section>
 
-      <section className="panel">
+      <section className="panel editor">
         <div className="panel-head">
           <h2>{t("alertsDeliveries")}</h2>
         </div>

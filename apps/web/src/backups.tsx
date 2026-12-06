@@ -161,7 +161,7 @@ export function Backups() {
       {Boolean(mutationError) && <ErrorBanner error={mutationError} />}
 
       {status.data && (
-        <section className="panel">
+        <section className="panel editor">
           <div className="panel-head">
             <h2>{t("backups")}</h2>
             <div className="actions-row">
@@ -206,14 +206,14 @@ export function Backups() {
             </article>
           </div>
           {status.data.backup_dir && (
-            <p className="muted">
+            <p className="muted panel-subtitle">
               {t("backupsDir")}: <code>{status.data.backup_dir}</code>
             </p>
           )}
         </section>
       )}
 
-      <section className="panel">
+      <section className="panel editor">
         <div className="panel-head">
           <h2>{t("backupsSnapshots")}</h2>
         </div>
@@ -320,7 +320,7 @@ export function Backups() {
         )}
       </section>
 
-      <section className="panel">
+      <section className="panel editor">
         <div className="panel-head">
           <h2>{t("backupsSchedules")}</h2>
           <button

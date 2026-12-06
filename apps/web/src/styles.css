@@ -472,6 +472,7 @@ pre {
 }
 .panel,
 .resource-card {
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 0.7rem;
   background: var(--surface);
@@ -519,8 +520,13 @@ meter {
   white-space: nowrap;
 }
 
-.table-scroll {
+.table-scroll,
+.table-wrap {
   overflow-x: auto;
+  max-width: 100%;
+}
+table select {
+  margin-top: 0;
 }
 .password-toolbar {
   display: flex;
@@ -626,7 +632,7 @@ label {
   font-size: 0.82rem;
   font-weight: 600;
 }
-input,
+input:not([type="checkbox"]):not([type="radio"]),
 select {
   display: block;
   box-sizing: border-box;
@@ -637,6 +643,26 @@ select {
   border-radius: 0.42rem;
   background: var(--canvas);
   color: var(--text);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+label.checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  min-width: 0;
 }
 label small {
   display: block;
@@ -1156,10 +1182,15 @@ pre {
   color: var(--accent);
 }
 .lms-preset-details {
+  margin-top: 0.85rem;
   border: 1px solid var(--line);
   border-radius: 0.55rem;
   padding: 0.65rem 0.8rem;
   background: var(--canvas);
+}
+.ai-form > label,
+.ai-form > .network-checkbox {
+  margin-top: 0.75rem;
 }
 .lms-preset-details > summary {
   cursor: pointer;
@@ -1512,6 +1543,7 @@ pre {
 /* Shared console layout helpers */
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 .panel-head {
@@ -1522,47 +1554,215 @@ pre {
   gap: 0.75rem;
   margin-bottom: 0.75rem;
 }
+.panel-head h2 {
+  margin-bottom: 0;
+}
+.panel-subtitle {
+  margin-top: 0.25rem;
+  font-size: 0.84rem;
+}
+.panel-form {
+  margin-top: 0.85rem;
+}
 .actions-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
+.toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin: 0.85rem 0;
+}
+.inline-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.85rem;
+}
+.inline-form-row input {
+  flex: 1 1 14rem;
+  min-width: min(100%, 14rem);
+  margin-top: 0;
+}
 .actions-cell {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
 }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+.metric-card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--canvas);
+  min-width: 0;
+}
+.metric-card > span {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+.metric-card > strong {
+  font-size: 1.15rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.callout {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.callout[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--line));
+  background: color-mix(in srgb, var(--warn-bg) 55%, var(--surface));
+  color: var(--text);
+}
+.callout[data-tone="good"] {
+  border-color: color-mix(in srgb, var(--good) 35%, var(--line));
+  background: color-mix(in srgb, var(--good-bg) 45%, var(--surface));
+}
+.callout code {
+  overflow-wrap: anywhere;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+}
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.48rem;
+  border: 1px solid var(--line);
+  border-radius: 0.38rem;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.chip-btn:hover {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+.copy-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+.copy-code-row > code {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.38rem;
+  background: var(--canvas);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.setup-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 0.55rem;
+  margin-top: 0.85rem;
+}
+.setup-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--canvas);
+  font-size: 0.78rem;
+  min-width: 0;
+}
+.setup-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.setup-step[data-done="true"] .setup-step-num {
+  border-color: var(--good);
+  background: var(--good-bg);
+  color: var(--good);
+}
+.setup-step > div {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.setup-step small {
+  color: var(--muted);
+}
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
-  gap: 0.75rem;
-  padding: 0.9rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: 0.85rem;
+  padding: 1rem;
   margin: 0.75rem 0;
   border: 1px solid var(--line);
   border-radius: 0.55rem;
   background: var(--canvas);
 }
 .form-grid h3,
-.form-grid .actions-row {
+.form-grid .actions-row,
+.form-grid .form-span-full {
   grid-column: 1 / -1;
 }
 .form-grid label {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 0.3rem;
   font-size: 0.85rem;
   font-weight: 500;
+  min-width: 0;
 }
 .form-grid label.checkbox-row {
-  display: flex;
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 0.5rem;
   align-self: end;
+  min-height: 2.35rem;
 }
-.form-grid input:not([type="checkbox"]),
+.form-grid input:not([type="checkbox"]):not([type="radio"]),
 .form-grid select,
 .form-grid textarea {
   width: 100%;
+  margin-top: 0;
   padding: 0.48rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: 0.42rem;
@@ -1573,11 +1773,24 @@ pre {
 .sync-dataset-options {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
-  gap: 0.45rem 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
+  gap: 0.55rem 0.9rem;
   min-width: 0;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
   border: 1px solid var(--line);
-  border-radius: 0.42rem;
+  border-radius: 0.48rem;
+  background: var(--surface);
+}
+.sync-dataset-options > legend {
+  padding: 0 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.sync-dataset-options label.checkbox-row {
+  min-height: 0;
+  align-self: center;
 }
 .sync-dataset-options .error-banner {
   grid-column: 1 / -1;
