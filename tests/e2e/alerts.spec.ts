@@ -27,9 +27,7 @@ test("manages alert channels, test push, alert rules, evaluation, and bilingual 
 
   await page.getByLabel("Channel type").selectOption("webhook");
   await page.getByLabel("Channel name").fill("E2E Ops Webhook");
-  await page
-    .getByLabel("Webhook URL")
-    .fill("http://127.0.0.1:18001/hook");
+  await page.getByLabel("Webhook URL").fill("http://127.0.0.1:18001/hook");
   await page
     .getByLabel("Signing secret / Bearer token (optional)")
     .fill("e2e-webhook-secret");

@@ -89,14 +89,17 @@ const en = {
     "This URL is not in NEXUS_AI_ALLOWED_BASES and will be rejected on save.",
   cloudBaseHint:
     "Leave blank to use the official endpoint. Custom proxy URLs must be listed in NEXUS_AI_ALLOWED_BASES.",
-  localKeyHint: "Optional for local servers unless token authentication is enabled.",
+  localKeyHint:
+    "Optional for local servers unless token authentication is enabled.",
   cloudKeyHint: "Required for cloud providers. Stored encrypted in Nexus.",
-  aliasHint: "The model name clients send in API requests (e.g. Open WebUI / SillyTavern).",
+  aliasHint:
+    "The model name clients send in API requests (e.g. Open WebUI / SillyTavern).",
   advancedPolicy: "Pricing & fallback routing (optional)",
   fallbackChips: "Add existing route as fallback:",
   providerBoundHint:
     "This provider has registered routes: you can rename it or rotate its API key, but changing type/URL requires removing its routes first.",
-  existing: "Configure each client with the endpoint above and its own application key.",
+  existing:
+    "Configure each client with the endpoint above and its own application key.",
   openwebui: "Admin Settings → Connections → OpenAI API",
   sillytavern: "API Connections → Chat Completion → Custom (OpenAI-compatible)",
   codeserver:
@@ -205,7 +208,8 @@ const zh: typeof en = {
   fallbackChips: "点击添加已有路由作为回退：",
   providerBoundHint:
     "该服务商已绑定模型路由：可直接改名或轮换 API 密钥；修改类型或地址需先移除绑定路由。",
-  existing: "在各客户端中填入上方接口地址，并为每个客户端分别分配独立的应用密钥。",
+  existing:
+    "在各客户端中填入上方接口地址，并为每个客户端分别分配独立的应用密钥。",
   openwebui: "管理员设置 → 连接 → OpenAI API",
   sillytavern: "API 连接 → Chat Completion → Custom (OpenAI-compatible)",
   codeserver:
@@ -251,24 +255,30 @@ const PROVIDER_META: Record<ProviderKind, ProviderMeta> = {
     label: "OpenAI-compatible",
     baseRequired: true,
     basePlaceholder: "http://inference:8080/v1",
-    baseHintEn: "Full base URL (usually ends with /v1). Must be in NEXUS_AI_ALLOWED_BASES.",
-    baseHintZh: "填写完整基础地址（通常以 /v1 结尾），须在 NEXUS_AI_ALLOWED_BASES 中。",
+    baseHintEn:
+      "Full base URL (usually ends with /v1). Must be in NEXUS_AI_ALLOWED_BASES.",
+    baseHintZh:
+      "填写完整基础地址（通常以 /v1 结尾），须在 NEXUS_AI_ALLOWED_BASES 中。",
     upstreamExample: "llama-3.1-8b-instruct",
   },
   lmstudio: {
     label: "LM Studio",
     baseRequired: true,
     basePlaceholder: "http://127.0.0.1:1234",
-    baseHintEn: "Server root URL without /v1. Tip: you can also one-click sync models from the LM Studio tab.",
-    baseHintZh: "填写不带 /v1 的服务根地址。提示：也可直接在 LM Studio 页面一键同步模型。",
+    baseHintEn:
+      "Server root URL without /v1. Tip: you can also one-click sync models from the LM Studio tab.",
+    baseHintZh:
+      "填写不带 /v1 的服务根地址。提示：也可直接在 LM Studio 页面一键同步模型。",
     upstreamExample: "qwen/qwen3-8b",
   },
   ollama: {
     label: "Ollama",
     baseRequired: true,
     basePlaceholder: "http://127.0.0.1:11434",
-    baseHintEn: "Ollama root URL without /v1. Tip: you can also one-click sync models from the Ollama tab.",
-    baseHintZh: "填写不带 /v1 的 Ollama 根地址。提示：也可直接在 Ollama 页面一键同步模型。",
+    baseHintEn:
+      "Ollama root URL without /v1. Tip: you can also one-click sync models from the Ollama tab.",
+    baseHintZh:
+      "填写不带 /v1 的 Ollama 根地址。提示：也可直接在 Ollama 页面一键同步模型。",
     upstreamExample: "qwen3:8b",
   },
   openai: {
@@ -508,7 +518,11 @@ function Providers({
               required
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder={isZh ? "例如：本地 Ollama 或 OpenAI" : "e.g. Local Ollama or OpenAI"}
+              placeholder={
+                isZh
+                  ? "例如：本地 Ollama 或 OpenAI"
+                  : "e.g. Local Ollama or OpenAI"
+              }
               maxLength={100}
             />
           </label>
@@ -548,21 +562,23 @@ function Providers({
             <small className="muted">
               {isZh ? meta.baseHintZh : meta.baseHintEn}
             </small>
-            {meta.baseRequired && allowedBases.length > 0 && !editingHasRoutes && (
-              <div className="chip-row">
-                <small className="muted">{text.allowlistLabel}</small>
-                {allowedBases.map((base) => (
-                  <button
-                    key={base}
-                    type="button"
-                    className="chip-btn"
-                    onClick={() => setApiBase(base)}
-                  >
-                    {base}
-                  </button>
-                ))}
-              </div>
-            )}
+            {meta.baseRequired &&
+              allowedBases.length > 0 &&
+              !editingHasRoutes && (
+                <div className="chip-row">
+                  <small className="muted">{text.allowlistLabel}</small>
+                  {allowedBases.map((base) => (
+                    <button
+                      key={base}
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => setApiBase(base)}
+                    >
+                      {base}
+                    </button>
+                  ))}
+                </div>
+              )}
             {meta.baseRequired && allowedBases.length === 0 && (
               <small style={{ color: "var(--warn)" }}>
                 {text.allowlistEmpty}
@@ -940,10 +956,7 @@ function Models({
           </div>
         )}
 
-        <details
-          className="lms-preset-details"
-          open={Boolean(editing)}
-        >
+        <details className="lms-preset-details" open={Boolean(editing)}>
           <summary>{text.advancedPolicy}</summary>
           <div className="fields">
             <label>
@@ -1553,7 +1566,9 @@ export function AiGateway() {
   const providerList = providers.data ?? [];
   const modelList = models.data ?? [];
   const keyList = keys.data ?? [];
-  const activeKeyCount = keyList.filter((item) => item.revoked_at === null).length;
+  const activeKeyCount = keyList.filter(
+    (item) => item.revoked_at === null,
+  ).length;
   const sampleModel = modelList[0]?.name ?? "my-model";
   const curlSnippet = `curl ${publicEndpoint}/chat/completions \\\n  -H "Authorization: Bearer nxs_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${sampleModel}","messages":[{"role":"user","content":"Hello"}]}'`;
 
@@ -1589,7 +1604,10 @@ export function AiGateway() {
           </div>
 
           <div className="setup-steps" aria-label="Model gateway setup steps">
-            <div className="setup-step" data-done={String(gateway.data.enabled)}>
+            <div
+              className="setup-step"
+              data-done={String(gateway.data.enabled)}
+            >
               <span className="setup-step-num">1</span>
               <div>
                 <strong>{text.stepGateway}</strong>
@@ -1614,7 +1632,10 @@ export function AiGateway() {
                 </small>
               </div>
             </div>
-            <div className="setup-step" data-done={String(modelList.length > 0)}>
+            <div
+              className="setup-step"
+              data-done={String(modelList.length > 0)}
+            >
               <span className="setup-step-num">3</span>
               <div>
                 <strong>{text.stepModels}</strong>

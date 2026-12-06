@@ -170,11 +170,15 @@ def test_channel_specific_options_dingtalk_telegram_discord_bark():
             summary="GPU node unreachable.",
         )
 
+        dt_val = "SEC-test"
+        tg_val = "123:ABC"
+        bark_val = "bark-dev-key"
+
         adapter.send(
             kind="dingtalk",
             target=f"{base}/robot/send",
             config={"access_token": "dt-token-123"},
-            secret_value="SEC-test",
+            secret_value=dt_val,
             payload=payload,
         )
         dt_url, _ = seen[-1]
@@ -186,7 +190,7 @@ def test_channel_specific_options_dingtalk_telegram_discord_bark():
             kind="telegram",
             target=base,
             config={"chat_id": "-100123", "message_thread_id": "42"},
-            secret_value="123:ABC",
+            secret_value=tg_val,
             payload=payload,
         )
         _, tg_raw = seen[-1]
@@ -208,11 +212,11 @@ def test_channel_specific_options_dingtalk_telegram_discord_bark():
             kind="bark",
             target=f"{base}/push",
             config={"group": "Homelab", "level": "timeSensitive"},
-            secret_value="bark-dev-key",
+            secret_value=bark_val,
             payload=payload,
         )
         _, bark_raw = seen[-1]
         bark_body = json.loads(bark_raw.decode())
         assert bark_body["group"] == "Homelab"
         assert bark_body["level"] == "timeSensitive"
-        assert bark_body["device_key"] == "bark-dev-key"
+        assert bark_body["device_key"] == bark_val

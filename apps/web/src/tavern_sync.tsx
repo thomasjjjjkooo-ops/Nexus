@@ -208,7 +208,14 @@ export function TavernSyncConsole() {
             </p>
             <details className="lms-preset-details">
               <summary>{text.setup}</summary>
-              <ol style={{ paddingLeft: "1.25rem", display: "grid", gap: "0.35rem", fontSize: "0.84rem" }}>
+              <ol
+                style={{
+                  paddingLeft: "1.25rem",
+                  display: "grid",
+                  gap: "0.35rem",
+                  fontSize: "0.84rem",
+                }}
+              >
                 {text.steps.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
