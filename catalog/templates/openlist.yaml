@@ -6,12 +6,42 @@ versions:
   - version: "4.2.0"
     image: openlistteam/openlist:v4.2.0-lite@sha256:43f8d21522c1db2637eb47a362ac62368268edd89d60c2345fc4da4d848675a9
     download_bytes: { amd64: 39097964, arm64: 37290653 }
+  - version: "4.2.0-ffmpeg"
+    image: openlistteam/openlist:v4.2.0-lite-ffmpeg@sha256:c7d6c4ff2ad5730915ceb8a901f47aff932a2605d8d9e80884983a12cd48d3a7
+    download_bytes: { amd64: 91003039, arm64: 85811517 }
+  - version: "4.2.0-aria2"
+    image: openlistteam/openlist:v4.2.0-lite-aria2@sha256:c4fd62d7024e42f927705bccaab9fc247b4e3067d86f575e3e4ca6dba8c0d6ce
+    download_bytes: { amd64: 46570042, arm64: 44581206 }
+  - version: "4.2.0-aio"
+    image: openlistteam/openlist:v4.2.0-lite-aio@sha256:f3322b85ed1df09290bfb4d1d8d199c6c7651404b3c167733ad95a4f0bdde69e
+    download_bytes: { amd64: 96888093, arm64: 91565574 }
   - version: "4.1.10"
     image: openlistteam/openlist:v4.1.10-lite@sha256:54584713165a4f98ecde0aca9953811c0484dbbbaddad4f81267e3c7c73d1c77
     download_bytes: { amd64: 34708368, arm64: 32712329 }
 ports: [{ key: http, container: 5244, default: 5244 }]
 volumes: [{ key: data, path: /opt/openlist/data, owner: "1001:1001" }]
-environment: [{ key: UMASK, default: "022", options: ["022", "027", "077"] }]
+allow_host_binds: true
+host_bind_target_prefix: /data
+environment:
+  - key: OPENLIST_ADMIN_PASSWORD
+    secret: true
+  - key: UMASK
+    default: "022"
+    options: ["022", "027", "077"]
+  - key: TZ
+    default: "UTC"
+    options:
+      - "UTC"
+      - "Asia/Shanghai"
+      - "Asia/Tokyo"
+      - "Asia/Singapore"
+      - "Europe/London"
+      - "Europe/Berlin"
+      - "America/New_York"
+      - "America/Los_Angeles"
+  - key: RUN_ARIA2
+    default: "false"
+    options: ["false", "true"]
 healthcheck:
   {
     type: http,
