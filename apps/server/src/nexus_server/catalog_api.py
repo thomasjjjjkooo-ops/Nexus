@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from nexus_server.adapters.deployment_engine import DockerCommandError
 from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
 from nexus_server.catalog import (
@@ -67,6 +68,15 @@ class RemoveDeployment(ConfirmAction):
 
 class CustomTemplateInput(CatalogModel):
     yaml_text: str = Field(min_length=1, max_length=65536)
+
+
+class OpenListPasswordResetInput(CatalogModel):
+    password_id: UUID
+
+
+class OpenListPasswordResetResult(BaseModel):
+    deployment_id: UUID
+    updated: bool
 
 
 class Preflight(BaseModel):
@@ -171,11 +181,25 @@ def deployment_plan(
     templates = load_all_templates(request.app.state.catalog, session)
     template = catalog_template(templates, value.template_id)
     project = f"nexusapp-{owner.replace('-', '')[:12]}-{task.replace('-', '')[:12]}"
-    plan = make_plan(template, value, owner, project)
+    plan = make_plan(
+        template,
+        value,
+        owner,
+        project,
+        allowed_bind_roots=request.app.state.settings.storage_bind_roots,
+    )
     secret_errors = validate_secret_bindings(request, session, plan)
     if secret_errors:
         raise ApiProblem(422, "secret_missing", secret_errors[0])
     return plan
+
+
+@router.get("/bind-roots", operation_id="listStorageBindRoots")
+def list_bind_roots(request: Request, _admin: Admin) -> list[str]:
+    return [
+        str(root.expanduser().resolve())
+        for root in request.app.state.settings.storage_bind_roots
+    ]
 
 
 @router.get("/templates", operation_id="listCatalogTemplates")
@@ -262,7 +286,13 @@ def preview(payload: DeployInput, request: Request, _admin: Admin) -> Preflight:
         templates = load_all_templates(request.app.state.catalog, session)
         template = catalog_template(templates, payload.template_id)
         version = catalog_version(template, payload.version)
-        plan = make_plan(template, payload, "preview", "nexusapp-preview")
+        plan = make_plan(
+            template,
+            payload,
+            "preview",
+            "nexusapp-preview",
+            allowed_bind_roots=request.app.state.settings.storage_bind_roots,
+        )
         architecture, blockers = request.app.state.deployment_engine.blockers(
             plan, template.requirements, set(version.download_bytes)
         )
@@ -425,6 +455,7 @@ def upgrade(
             version=payload.version,
             ports=current.ports,
             environment=current.environment,
+            host_binds=current.host_binds,
         )
         candidate = deployment_plan(request, session, values, deployment.id, task)
         return reserve(
@@ -500,3 +531,81 @@ def remove(
             "remove",
             remove_data=not payload.retain_data,
         )
+
+
+@router.post(
+    "/deployments/{identity}/openlist-password",
+    operation_id="resetOpenListAdminPassword",
+    dependencies=WRITES,
+)
+def reset_openlist_password(
+    identity: UUID,
+    payload: OpenListPasswordResetInput,
+    request: Request,
+    admin: Admin,
+) -> OpenListPasswordResetResult:
+    ensure_docker(request)
+    vault = request.app.state.password_vault
+    if not vault.enabled:
+        raise ApiProblem(
+            503,
+            "vault_disabled",
+            "Configure the Nexus encryption key before using Password Manager bindings.",
+        )
+    with Session(request.app.state.engine) as session:
+        deployment = load_deployment(session, identity)
+        if deployment.template_id != "openlist":
+            raise ApiProblem(
+                422,
+                "unsupported_template",
+                "Admin password reset is only available for OpenList deployments.",
+            )
+        if deployment.state != "active":
+            raise ApiProblem(
+                409,
+                "deployment_busy",
+                "Only an active OpenList deployment can reset its admin password.",
+            )
+        app_row = session.get(Application, deployment.id)
+        if app_row is None or not app_row.container_id:
+            raise ApiProblem(
+                409,
+                "container_missing",
+                "The OpenList container is not registered or running.",
+            )
+        pw_row = session.get(ApplicationPassword, str(payload.password_id))
+        if pw_row is None:
+            raise ApiProblem(
+                404,
+                "password_missing",
+                "The selected Password Manager entry does not exist.",
+            )
+        opened = vault.open(pw_row.encrypted_password)
+        prefix = pw_row.id + ":"
+        if opened is None or not opened.startswith(prefix):
+            raise vault.invalid()
+        secret_value = opened[len(prefix) :]
+        container_id = app_row.container_id
+        try:
+            request.app.state.deployment_engine.run(
+                "exec",
+                container_id,
+                "./openlist",
+                "admin",
+                "set",
+                secret_value,
+                timeout=30,
+            )
+        except DockerCommandError as error:
+            raise ApiProblem(
+                502,
+                "openlist_password_reset_failed",
+                f"Failed to update OpenList admin password: {error}",
+            ) from error
+        session.add(
+            audit_event(
+                admin.username, "catalog.openlist.password_set", deployment.name
+            )
+        )
+        session.commit()
+    return OpenListPasswordResetResult(deployment_id=identity, updated=True)

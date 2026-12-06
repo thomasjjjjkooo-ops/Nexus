@@ -139,7 +139,10 @@ class Settings:
     backup_targets: frozenset[str] = frozenset()
     backup_check_interval_seconds: int = 60
     model_dirs: tuple[Path, ...] = ()
+    storage_bind_roots: tuple[Path, ...] = ()
     mcp_targets: frozenset[str] = frozenset()
+    openlist_targets: frozenset[str] = frozenset()
+    openlist_poll_interval_seconds: int = 60
     tavern_sync_socket: str | None = None
     tavern_sync_key: str | None = field(default=None, repr=False)
     tavern_sync_root: str = "/var/syncthing/Sync"
@@ -174,6 +177,11 @@ class Settings:
             mcp_targets = frozenset(
                 str(adapter.validate_python(target.strip())).rstrip("/")
                 for target in os.environ.get("NEXUS_MCP_TARGETS", "").split(",")
+                if target.strip()
+            )
+            openlist_targets = frozenset(
+                str(adapter.validate_python(target.strip())).rstrip("/")
+                for target in os.environ.get("NEXUS_OPENLIST_TARGETS", "").split(",")
                 if target.strip()
             )
             litellm = os.environ.get("NEXUS_LITELLM_URL")
@@ -286,7 +294,16 @@ class Settings:
                 for entry in os.environ.get("NEXUS_MODEL_DIRS", "").split(",")
                 if entry.strip()
             ),
+            storage_bind_roots=tuple(
+                Path(entry.strip())
+                for entry in os.environ.get("NEXUS_STORAGE_BIND_ROOTS", "").split(",")
+                if entry.strip()
+            ),
             mcp_targets=mcp_targets,
+            openlist_targets=openlist_targets,
+            openlist_poll_interval_seconds=bounded_setting(
+                "NEXUS_OPENLIST_POLL_INTERVAL_SECONDS", 60, 0, 3600
+            ),
             tavern_sync_socket=tavern_sync_socket,
             tavern_sync_key=tavern_sync_key,
             tavern_sync_root=tavern_sync_root,

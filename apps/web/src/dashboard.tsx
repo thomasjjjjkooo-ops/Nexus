@@ -35,6 +35,7 @@ import { ModelInventory } from "./models";
 import { Network } from "./network";
 import { Nodes } from "./nodes";
 import { OllamaConsole } from "./ollama";
+import { OpenListConsole } from "./openlist";
 import { Passwords } from "./passwords";
 import { SecurityConsole } from "./security";
 import { StatusMonitor } from "./status";
@@ -54,6 +55,7 @@ export type View =
   | "ollama"
   | "workflows"
   | "tavernSync"
+  | "openlist"
   | "modelInventory"
   | "mcpGateway"
   | "networkRules"
@@ -77,6 +79,7 @@ const views: View[] = [
   "ollama",
   "workflows",
   "tavernSync",
+  "openlist",
   "modelInventory",
   "mcpGateway",
   "networkRules",
@@ -101,6 +104,7 @@ const viewPaths: Record<View, string> = {
   ollama: "/ollama",
   workflows: "/workflows",
   tavernSync: "/tavern-sync",
+  openlist: "/openlist",
   modelInventory: "/models",
   mcpGateway: "/mcp",
   networkRules: "/network",
@@ -423,6 +427,7 @@ export function Dashboard({
         {view === "ollama" && <OllamaConsole />}
         {view === "workflows" && <Workflows />}
         {view === "tavernSync" && <TavernSyncConsole />}
+        {view === "openlist" && <OpenListConsole />}
         {view === "modelInventory" && (
           <ModelInventory administrator={administrator} />
         )}

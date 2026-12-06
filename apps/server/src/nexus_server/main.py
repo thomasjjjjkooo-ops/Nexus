@@ -27,6 +27,7 @@ from nexus_server.adapters.network_services import NetworkServices
 from nexus_server.adapters.notifications import NotificationAdapter
 from nexus_server.adapters.oidc import OidcProvider
 from nexus_server.adapters.ollama import Ollama
+from nexus_server.adapters.openlist import OpenListAdapter
 from nexus_server.adapters.syncthing import Syncthing
 from nexus_server.ai_gateway import admin_router as ai_router
 from nexus_server.ai_gateway import gateway_router
@@ -63,6 +64,8 @@ from nexus_server.nodes_api import router as nodes_router
 from nexus_server.observability import router as observability_router
 from nexus_server.oidc import router as oidc_router
 from nexus_server.ollama_api import router as ollama_router
+from nexus_server.openlist_api import OpenListManager
+from nexus_server.openlist_api import router as openlist_router
 from nexus_server.passwords import router as passwords_router
 from nexus_server.problem import ApiProblem, error_response
 from nexus_server.rate_limit import RateLimiter
@@ -165,6 +168,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.alerts,
         )
         app.state.backups = backup_manager
+        openlist_http = Client(
+            trust_env=False,
+            timeout=Timeout(12, connect=4),
+            limits=Limits(max_connections=8),
+        )
+        openlist_manager = OpenListManager(
+            app.state.engine,
+            settings,
+            app.state.ai_vault,
+            OpenListAdapter(openlist_http, settings.openlist_targets),
+            app.state.alerts,
+        )
+        app.state.openlist = openlist_manager
         tavern_sync_http = None
         if settings.tavern_sync_socket and settings.tavern_sync_key:
             tavern_sync_http = Client(
@@ -212,6 +228,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 logger.warning("Initial local model directory scan failed.")
         monitor_worker.start()
         backup_manager.start()
+        openlist_manager.start()
         if settings.docker_socket:
             worker.start()
         if settings.ai_targets:
@@ -230,12 +247,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 comfy_worker.close()
             monitor_worker.close()
             backup_manager.close()
+            openlist_manager.close()
             if settings.docker_socket:
                 worker.close()
             if docker_client is not None:
                 docker_client.close()
             probe_client.close()
             backup_http.close()
+            openlist_http.close()
             if tavern_sync_http is not None:
                 tavern_sync_http.close()
             alert_http.close()
@@ -323,6 +342,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(monitor_router)
     app.include_router(alerts_router)
     app.include_router(backups_router)
+    app.include_router(openlist_router)
     app.include_router(tavern_sync_router)
     app.include_router(passwords_router)
     app.include_router(catalog_router)

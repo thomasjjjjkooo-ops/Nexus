@@ -537,6 +537,7 @@ class BackupSchedule(Base):
     remote_url: Mapped[str | None] = mapped_column(String(2048))
     remote_username: Mapped[str | None] = mapped_column(String(200))
     remote_secret_encrypted: Mapped[str | None] = mapped_column(Text)
+    remote_prune: Mapped[bool] = mapped_column(Boolean, default=False)
     last_run_at: Mapped[int | None] = mapped_column(BigInteger)
     next_run_at: Mapped[int | None] = mapped_column(BigInteger)
     last_status: Mapped[str | None] = mapped_column(String(24))
@@ -685,3 +686,27 @@ class AppAuthSession(Base):
     expires_at: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
     user_agent: Mapped[str | None] = mapped_column(String(256), nullable=True)
     client_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class OpenListInstance(Base):
+    __tablename__ = "openlist_instances"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    base_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    webdav_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    auth_mode: Mapped[str] = mapped_column(String(16), default="token", nullable=False)
+    username: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    poll_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_checked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    storage_total: Mapped[int] = mapped_column(default=0, nullable=False)
+    storage_healthy: Mapped[int] = mapped_column(default=0, nullable=False)
+    storage_unhealthy: Mapped[int] = mapped_column(default=0, nullable=False)
+    unhealthy_mounts: Mapped[list[str]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)

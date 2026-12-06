@@ -1,15 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import type { components } from "@nexus/contracts";
 import { api } from "./api";
 import type {
   BackupRecordView,
   BackupScheduleInput,
   BackupScheduleView,
   BackupStatusView,
+  RemoteFileItem,
+  RemoteTestInput,
+  RemoteTestResult,
 } from "./api";
 import { Badge, ErrorBanner, Timestamp } from "./common";
 import { t } from "./copy";
+
+type PasswordList = components["schemas"]["PasswordList"];
 
 function formatSize(bytes: number): string {
   const units = ["B", "KiB", "MiB", "GiB"];
@@ -35,6 +41,10 @@ export function Backups() {
   const [remoteUrl, setRemoteUrl] = useState("");
   const [remoteUsername, setRemoteUsername] = useState("");
   const [remoteSecret, setRemoteSecret] = useState("");
+  const [remoteSecretRef, setRemoteSecretRef] = useState("");
+  const [remotePrune, setRemotePrune] = useState(false);
+  const [browsingSchedule, setBrowsingSchedule] =
+    useState<BackupScheduleView | null>(null);
 
   const status = useQuery({
     queryKey: ["backups", "status"],
@@ -49,6 +59,20 @@ export function Backups() {
     queryKey: ["backups", "schedules"],
     queryFn: ({ signal }) =>
       api<BackupScheduleView[]>("/backups/schedules", { signal }),
+  });
+  const passwords = useQuery({
+    queryKey: ["passwords"],
+    queryFn: ({ signal }) => api<PasswordList>("/passwords", { signal }),
+    enabled: showForm && Boolean(remoteKind),
+  });
+  const remoteFiles = useQuery({
+    queryKey: ["backups", "remote", browsingSchedule?.id],
+    queryFn: ({ signal }) =>
+      api<RemoteFileItem[]>(
+        `/backups/schedules/${browsingSchedule?.id}/remote`,
+        { signal },
+      ),
+    enabled: Boolean(browsingSchedule),
   });
 
   function invalidateAll() {
@@ -105,6 +129,44 @@ export function Backups() {
     onSuccess: invalidateAll,
   });
 
+  const testRemote = useMutation({
+    mutationFn: (payload: RemoteTestInput) =>
+      api<RemoteTestResult>("/backups/remote/test", {
+        method: "POST",
+        body: payload,
+      }),
+  });
+
+  const pullRemote = useMutation({
+    mutationFn: ({
+      scheduleId,
+      filename,
+    }: {
+      scheduleId: string;
+      filename: string;
+    }) =>
+      api<BackupRecordView>(
+        `/backups/schedules/${scheduleId}/remote/${encodeURIComponent(filename)}/pull`,
+        { method: "POST" },
+      ),
+    onSuccess: invalidateAll,
+  });
+
+  const deleteRemote = useMutation({
+    mutationFn: ({
+      scheduleId,
+      filename,
+    }: {
+      scheduleId: string;
+      filename: string;
+    }) =>
+      api<void>(
+        `/backups/schedules/${scheduleId}/remote/${encodeURIComponent(filename)}`,
+        { method: "DELETE" },
+      ),
+    onSuccess: invalidateAll,
+  });
+
   function startNewSchedule() {
     setEditing(null);
     setName("");
@@ -115,6 +177,9 @@ export function Backups() {
     setRemoteUrl("");
     setRemoteUsername("");
     setRemoteSecret("");
+    setRemoteSecretRef("");
+    setRemotePrune(false);
+    testRemote.reset();
     setShowForm(true);
   }
 
@@ -128,6 +193,9 @@ export function Backups() {
     setRemoteUrl(item.remote_url ?? "");
     setRemoteUsername(item.remote_username ?? "");
     setRemoteSecret("");
+    setRemoteSecretRef("");
+    setRemotePrune(Boolean(item.remote_prune));
+    testRemote.reset();
     setShowForm(true);
   }
 
@@ -141,7 +209,12 @@ export function Backups() {
       remote_kind: remoteKind || null,
       remote_url: remoteKind && remoteUrl.trim() ? remoteUrl.trim() : null,
       remote_username: remoteUsername.trim() || null,
-      ...(remoteSecret ? { remote_secret: remoteSecret } : {}),
+      remote_prune: Boolean(remoteKind && remotePrune),
+      ...(remoteSecretRef
+        ? { remote_secret_ref: remoteSecretRef }
+        : remoteSecret
+          ? { remote_secret: remoteSecret }
+          : {}),
     };
     saveSchedule.mutate(payload);
   }
@@ -152,7 +225,10 @@ export function Backups() {
     deleteSnapshot.error ??
     saveSchedule.error ??
     runSchedule.error ??
-    deleteSchedule.error;
+    deleteSchedule.error ??
+    testRemote.error ??
+    pullRemote.error ??
+    deleteRemote.error;
 
   return (
     <div className="stack">
@@ -161,7 +237,7 @@ export function Backups() {
       {Boolean(mutationError) && <ErrorBanner error={mutationError} />}
 
       {status.data && (
-        <section className="panel">
+        <section className="panel editor">
           <div className="panel-head">
             <h2>{t("backups")}</h2>
             <div className="actions-row">
@@ -206,14 +282,14 @@ export function Backups() {
             </article>
           </div>
           {status.data.backup_dir && (
-            <p className="muted">
+            <p className="muted panel-subtitle">
               {t("backupsDir")}: <code>{status.data.backup_dir}</code>
             </p>
           )}
         </section>
       )}
 
-      <section className="panel">
+      <section className="panel editor">
         <div className="panel-head">
           <h2>{t("backupsSnapshots")}</h2>
         </div>
@@ -320,7 +396,7 @@ export function Backups() {
         )}
       </section>
 
-      <section className="panel">
+      <section className="panel editor">
         <div className="panel-head">
           <h2>{t("backupsSchedules")}</h2>
           <button
@@ -397,10 +473,21 @@ export function Backups() {
                   <input
                     type="url"
                     required
+                    list="backup-allowed-targets"
                     value={remoteUrl}
                     onChange={(e) => setRemoteUrl(e.target.value)}
-                    placeholder="https://dav.example.com/nexus-backups"
+                    placeholder={
+                      status.data?.allowed_targets[0] ??
+                      "https://dav.example.com/nexus-backups"
+                    }
                   />
+                  {(status.data?.allowed_targets.length ?? 0) > 0 && (
+                    <datalist id="backup-allowed-targets">
+                      {status.data?.allowed_targets.map((url) => (
+                        <option key={url} value={url} />
+                      ))}
+                    </datalist>
+                  )}
                 </label>
                 <label>
                   {t("backupsRemoteUser")}
@@ -411,14 +498,70 @@ export function Backups() {
                   />
                 </label>
                 <label>
-                  {t("backupsRemoteSecret")}
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    value={remoteSecret}
-                    onChange={(e) => setRemoteSecret(e.target.value)}
-                  />
+                  {t("backupsRemoteSecretRef")}
+                  <select
+                    value={remoteSecretRef}
+                    onChange={(e) => setRemoteSecretRef(e.target.value)}
+                  >
+                    <option value="">{t("backupsRemoteSecretRefNone")}</option>
+                    {(passwords.data?.entries ?? []).map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.application}
+                        {entry.username ? ` (${entry.username})` : ""}
+                      </option>
+                    ))}
+                  </select>
                 </label>
+                {!remoteSecretRef && (
+                  <label>
+                    {t("backupsRemoteSecret")}
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={remoteSecret}
+                      onChange={(e) => setRemoteSecret(e.target.value)}
+                    />
+                  </label>
+                )}
+                {remoteKind === "webdav" && (
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={remotePrune}
+                      onChange={(e) => setRemotePrune(e.target.checked)}
+                    />
+                    {t("backupsRemotePrune")}
+                  </label>
+                )}
+                <div className="actions-row">
+                  <button
+                    type="button"
+                    className="button compact"
+                    disabled={!remoteUrl.trim() || testRemote.isPending}
+                    onClick={() => {
+                      testRemote.mutate({
+                        ...(editing ? { schedule_id: editing.id } : {}),
+                        remote_kind: remoteKind,
+                        remote_url: remoteUrl.trim(),
+                        remote_username: remoteUsername.trim() || null,
+                        ...(remoteSecretRef
+                          ? { remote_secret_ref: remoteSecretRef }
+                          : remoteSecret
+                            ? { remote_secret: remoteSecret }
+                            : {}),
+                      });
+                    }}
+                  >
+                    {t("backupsTestRemote")}
+                  </button>
+                  {testRemote.data && (
+                    <Badge tone={testRemote.data.ok ? "good" : "bad"}>
+                      HTTP {testRemote.data.status_code} ·{" "}
+                      {testRemote.data.duration_ms} ms ·{" "}
+                      {testRemote.data.detail}
+                    </Badge>
+                  )}
+                </div>
               </>
             )}
             <div className="actions-row">
@@ -502,6 +645,15 @@ export function Backups() {
                       >
                         {t("backupsRunNow")}
                       </button>
+                      {sched.remote_kind === "webdav" && sched.remote_url && (
+                        <button
+                          type="button"
+                          className="button compact"
+                          onClick={() => setBrowsingSchedule(sched)}
+                        >
+                          {t("backupsRemoteBrowse")}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="button compact"
@@ -528,6 +680,96 @@ export function Backups() {
           </div>
         )}
       </section>
+
+      {browsingSchedule && (
+        <section className="panel editor">
+          <div className="panel-head">
+            <h2>
+              {t("backupsRemoteBrowse")} · {browsingSchedule.name}
+            </h2>
+            <div className="actions-row">
+              <button
+                type="button"
+                className="button compact"
+                disabled={remoteFiles.isFetching}
+                onClick={() => void remoteFiles.refetch()}
+              >
+                {t("refresh")}
+              </button>
+              <button
+                type="button"
+                className="button compact"
+                onClick={() => setBrowsingSchedule(null)}
+              >
+                {t("close")}
+              </button>
+            </div>
+          </div>
+          {remoteFiles.isError && <ErrorBanner error={remoteFiles.error} />}
+          {remoteFiles.isPending ? (
+            <p className="muted">{t("loading")}</p>
+          ) : !remoteFiles.data || remoteFiles.data.length === 0 ? (
+            <p className="muted">{t("backupsRemoteEmpty")}</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t("backupsFile")}</th>
+                    <th>{t("ollamaDiskSize")}</th>
+                    <th>{t("time")}</th>
+                    <th>{t("actions")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {remoteFiles.data.map((item) => (
+                    <tr key={item.filename}>
+                      <td>
+                        <code>{item.filename}</code>
+                      </td>
+                      <td>
+                        {item.size_bytes != null
+                          ? formatSize(item.size_bytes)
+                          : "—"}
+                      </td>
+                      <td>{item.last_modified ?? "—"}</td>
+                      <td className="actions-cell">
+                        <button
+                          type="button"
+                          className="button compact primary"
+                          disabled={pullRemote.isPending}
+                          onClick={() =>
+                            pullRemote.mutate({
+                              scheduleId: browsingSchedule.id,
+                              filename: item.filename,
+                            })
+                          }
+                        >
+                          {t("backupsRemotePull")}
+                        </button>
+                        <button
+                          type="button"
+                          className="button compact"
+                          disabled={deleteRemote.isPending}
+                          onClick={() => {
+                            if (window.confirm(t("backupsConfirmDeleteRemote")))
+                              deleteRemote.mutate({
+                                scheduleId: browsingSchedule.id,
+                                filename: item.filename,
+                              });
+                          }}
+                        >
+                          {t("backupsRemoteDelete")}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

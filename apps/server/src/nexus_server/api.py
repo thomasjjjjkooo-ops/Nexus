@@ -30,6 +30,7 @@ from nexus_server.db import (
     OidcAccount,
     OidcTransaction,
     OllamaInstance,
+    OpenListInstance,
     RemoteNode,
     ServiceHeartbeat,
     UiAppearance,
@@ -88,6 +89,7 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(LoginSessionMeta.token_hash).limit(1)).close()
             connection.execute(select(AppAuthApp.id).limit(1)).close()
             connection.execute(select(AppAuthSession.token_hash).limit(1)).close()
+            connection.execute(select(OpenListInstance.id).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,

@@ -40,6 +40,19 @@ const labels = {
     "Allowed roles (leave empty for all Nexus users)",
     "允许登录的角色（留空允许所有已登录角色）",
   ],
+  authBypassPaths: [
+    "Auth bypass paths (comma-separated, e.g. /dav/*, /d/*, /p/*)",
+    "免登录放行路径（逗号分隔，例如 /dav/*, /d/*, /p/*）",
+  ],
+  fillOpenListBypass: [
+    "Fill OpenList WebDAV & direct links",
+    "填入 OpenList WebDAV 与直链路径",
+  ],
+  streamProxy: [
+    "Streaming / large-file passthrough (flush_interval -1)",
+    "流媒体与大文件无缓冲透传（flush_interval -1）",
+  ],
+  streamBadge: ["Stream", "流式透传"],
   certificate: ["Check certificate", "检查证书"],
   proxyNodes: ["Proxy nodes", "代理节点"],
   endpoint: ["Allowed endpoint", "允许的端点"],
@@ -155,6 +168,12 @@ function Routes({
   const [authEnabled, setAuthEnabled] = useState(
     Boolean(previous?.auth_required),
   );
+  const [bypassText, setBypassText] = useState(
+    previous?.auth_bypass_paths?.join(", ") ?? "",
+  );
+  const [streamProxy, setStreamProxy] = useState(
+    Boolean(previous?.stream_proxy),
+  );
   const check = useMutation({
     mutationFn: (domain: string) =>
       api<Certificate>(root + "/tls/" + encodeURIComponent(domain)),
@@ -162,6 +181,8 @@ function Routes({
   function startEdit(index: number) {
     setEditing(index);
     setAuthEnabled(Boolean(items[index]?.auth_required));
+    setBypassText(items[index]?.auth_bypass_paths?.join(", ") ?? "");
+    setStreamProxy(Boolean(items[index]?.stream_proxy));
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -171,6 +192,12 @@ function Routes({
       ? (form.getAll("auth_role").map(String) as NonNullable<
           Rule["auth_roles"]
         >)
+      : [];
+    const authBypassPaths = requireAuth
+      ? bypassText
+          .split(/[\s,]+/)
+          .map((item) => item.trim())
+          .filter(Boolean)
       : [];
     update(
       replace(items, editing, {
@@ -184,11 +211,17 @@ function Routes({
         access_log: form.has("logs"),
         auth_required: requireAuth,
         auth_roles: authRoles,
+        ...(authBypassPaths.length > 0
+          ? { auth_bypass_paths: authBypassPaths }
+          : {}),
+        stream_proxy: streamProxy,
       }),
     );
     event.currentTarget.reset();
     setEditing(-1);
     setAuthEnabled(false);
+    setBypassText("");
+    setStreamProxy(false);
   }
 
   return (
@@ -209,8 +242,12 @@ function Routes({
                   n("authBadge") +
                   (item.auth_roles?.length
                     ? ` (${item.auth_roles.map((r) => t(r)).join(", ")})`
+                    : "") +
+                  (item.auth_bypass_paths?.length
+                    ? ` [bypass: ${item.auth_bypass_paths.join(", ")}]`
                     : "")
-                : "")
+                : "") +
+              (item.stream_proxy ? " · " + n("streamBadge") : "")
             }
             edit={() => startEdit(index)}
             discard={() => {
@@ -301,6 +338,15 @@ function Routes({
         </label>
         <label className="network-checkbox">
           <input
+            name="stream_proxy"
+            type="checkbox"
+            checked={streamProxy}
+            onChange={(event) => setStreamProxy(event.target.checked)}
+          />
+          {n("streamProxy")}
+        </label>
+        <label className="network-checkbox">
+          <input
             name="auth_required"
             type="checkbox"
             checked={authEnabled}
@@ -309,28 +355,53 @@ function Routes({
           {n("authRequired")}
         </label>
         {authEnabled && (
-          <fieldset className="network-members">
-            <legend>{n("authRoles")}</legend>
-            {(
-              ["administrator", "operator", "developer", "viewer"] as const
-            ).map((role) => (
-              <label className="network-checkbox" key={role}>
-                <input
-                  type="checkbox"
-                  name="auth_role"
-                  value={role}
-                  defaultChecked={previous?.auth_roles?.includes(role)}
-                />
-                {t(role)}
-              </label>
-            ))}
-          </fieldset>
+          <>
+            <fieldset className="network-members">
+              <legend>{n("authRoles")}</legend>
+              {(
+                ["administrator", "operator", "developer", "viewer"] as const
+              ).map((role) => (
+                <label className="network-checkbox" key={role}>
+                  <input
+                    type="checkbox"
+                    name="auth_role"
+                    value={role}
+                    defaultChecked={previous?.auth_roles?.includes(role)}
+                  />
+                  {t(role)}
+                </label>
+              ))}
+            </fieldset>
+            <label>
+              {n("authBypassPaths")}
+              <input
+                name="auth_bypass_paths"
+                value={bypassText}
+                onChange={(event) => setBypassText(event.target.value)}
+                placeholder="/dav/*, /d/*, /p/*"
+              />
+            </label>
+            <div className="button-row">
+              <button
+                type="button"
+                className="small-button"
+                onClick={() => {
+                  setBypassText("/dav/*, /d/*, /p/*");
+                  setStreamProxy(true);
+                }}
+              >
+                {n("fillOpenListBypass")}
+              </button>
+            </div>
+          </>
         )}
         <Controls
           editing={editing >= 0}
           cancel={() => {
             setEditing(-1);
             setAuthEnabled(false);
+            setBypassText("");
+            setStreamProxy(false);
           }}
           disabled={!state.targets.length}
         />

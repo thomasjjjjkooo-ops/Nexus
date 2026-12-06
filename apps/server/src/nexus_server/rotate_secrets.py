@@ -16,6 +16,7 @@ from nexus_server.db import (
     LmStudioInstance,
     McpServer,
     OllamaInstance,
+    OpenListInstance,
     UserMfa,
     build_engine,
 )
@@ -62,6 +63,11 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
     ).all()
     for item in mcp_credentials:
         item.auth_secret_encrypted = vault.rotate(item.auth_secret_encrypted)
+    openlist_credentials = database.scalars(
+        select(OpenListInstance).where(OpenListInstance.token_encrypted.is_not(None))
+    ).all()
+    for item in openlist_credentials:
+        item.token_encrypted = vault.rotate(item.token_encrypted)
     mfa_secrets = database.scalars(select(UserMfa)).all()
     for item in mfa_secrets:
         item.secret_encrypted = vault.rotate(item.secret_encrypted)
@@ -75,6 +81,7 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
         + len(alert_credentials)
         + len(backup_credentials)
         + len(mcp_credentials)
+        + len(openlist_credentials)
         + len(mfa_secrets)
         + len(passwords)
     )

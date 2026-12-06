@@ -26,12 +26,17 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from nexus_server import backup as backup_core
-from nexus_server.adapters.backup_storage import BackupStorageAdapter, RemoteStorageKind
+from nexus_server.adapters.backup_storage import (
+    BackupStorageAdapter,
+    RemoteFileItem,
+    RemoteStorageKind,
+    RemoteTestResult,
+)
 from nexus_server.alerts import AlertManager
 from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
 from nexus_server.config import Settings
-from nexus_server.db import BackupRecord, BackupSchedule
+from nexus_server.db import ApplicationPassword, BackupRecord, BackupSchedule
 from nexus_server.network import WebURL
 from nexus_server.problem import NO_CACHE, ApiProblem
 from nexus_server.secrets import Vault
@@ -82,6 +87,8 @@ class BackupScheduleInput(BaseModel):
     remote_url: WebURL | None = None
     remote_username: str | None = Field(default=None, max_length=200)
     remote_secret: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
+    remote_secret_ref: UUID | None = None
+    remote_prune: bool = False
 
     @model_validator(mode="after")
     def validate_remote(self) -> BackupScheduleInput:
@@ -89,6 +96,23 @@ class BackupScheduleInput(BaseModel):
             raise ValueError("Remote URL is required when remote storage is enabled.")
         if self.remote_url and not self.remote_kind:
             raise ValueError("Remote storage kind is required when remote URL is set.")
+        return self
+
+
+class RemoteTestInput(BaseModel):
+    schedule_id: UUID | None = None
+    remote_kind: RemoteStorageKind | None = None
+    remote_url: WebURL | None = None
+    remote_username: str | None = Field(default=None, max_length=200)
+    remote_secret: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
+    remote_secret_ref: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> RemoteTestInput:
+        if self.schedule_id is None and (not self.remote_kind or not self.remote_url):
+            raise ValueError(
+                "Specify either schedule_id or both remote_kind and remote_url."
+            )
         return self
 
 
@@ -102,6 +126,7 @@ class BackupScheduleView(BaseModel):
     remote_url: str | None
     remote_username: str | None
     has_remote_secret: bool
+    remote_prune: bool
     last_run_at: int | None
     next_run_at: int | None
     last_status: str | None
@@ -141,6 +166,7 @@ def _schedule_view(item: BackupSchedule) -> BackupScheduleView:
         remote_url=item.remote_url,
         remote_username=item.remote_username,
         has_remote_secret=bool(item.remote_secret_encrypted),
+        remote_prune=bool(item.remote_prune),
         last_run_at=item.last_run_at,
         next_run_at=item.next_run_at,
         last_status=item.last_status,
@@ -347,6 +373,7 @@ class BackupManager:
 
     def _apply_retention(self, schedule_id: str, keep: int) -> None:
         with Session(self.engine) as db:
+            sched = db.get(BackupSchedule, schedule_id)
             ready = list(
                 db.scalars(
                     select(BackupRecord)
@@ -358,6 +385,27 @@ class BackupManager:
                 )
             )
             expired = ready[keep:]
+            remote_cfg: tuple[RemoteStorageKind, str, str | None, str | None] | None = (
+                None
+            )
+            if (
+                expired
+                and sched is not None
+                and sched.remote_prune
+                and sched.remote_kind
+                and sched.remote_url
+            ):
+                secret_val = (
+                    self.vault.open(sched.remote_secret_encrypted)
+                    if sched.remote_secret_encrypted
+                    else None
+                )
+                remote_cfg = (
+                    sched.remote_kind,  # type: ignore[arg-type]
+                    sched.remote_url,
+                    sched.remote_username,
+                    secret_val,
+                )
             for old in expired:
                 try:
                     path = self._safe_archive_path(old.filename)
@@ -367,6 +415,19 @@ class BackupManager:
                     logger.warning(
                         "Could not remove expired backup file %s.", old.filename
                     )
+                if remote_cfg is not None and old.remote_status == "synced":
+                    try:
+                        self.storage.delete_remote(
+                            kind=remote_cfg[0],
+                            base_url=remote_cfg[1],
+                            filename=old.filename,
+                            username=remote_cfg[2],
+                            secret_value=remote_cfg[3],
+                        )
+                    except ApiProblem:
+                        logger.warning(
+                            "Could not prune remote backup archive %s.", old.filename
+                        )
                 old.status = "pruned"
             if expired:
                 db.commit()
@@ -597,7 +658,32 @@ def list_schedules(request: Request, _admin: Admin) -> list[BackupScheduleView]:
         return [_schedule_view(item) for item in rows]
 
 
+def _resolve_password_ref(
+    db: Session, request: Request, ref_id: UUID
+) -> tuple[str | None, str]:
+    vault = request.app.state.password_vault
+    if not vault.enabled:
+        raise ApiProblem(
+            503,
+            "vault_disabled",
+            "Configure the Nexus encryption key before using Password Manager bindings.",
+        )
+    entry = db.get(ApplicationPassword, str(ref_id))
+    if entry is None:
+        raise ApiProblem(
+            404,
+            "password_missing",
+            "The selected Password Manager entry does not exist.",
+        )
+    opened = vault.open(entry.encrypted_password)
+    prefix = entry.id + ":"
+    if opened is None or not opened.startswith(prefix):
+        raise vault.invalid()
+    return (entry.username or None), opened[len(prefix) :]
+
+
 def _apply_schedule_fields(
+    db: Session,
     item: BackupSchedule,
     payload: BackupScheduleInput,
     request: Request,
@@ -606,21 +692,259 @@ def _apply_schedule_fields(
     remote_url: str | None = None
     if payload.remote_url is not None:
         remote_url = _manager(request).storage.check_target(str(payload.remote_url))
+    resolved_user = payload.remote_username
+    resolved_secret: str | None = None
+    has_secret_update = False
+    if payload.remote_secret_ref is not None:
+        vault_user, vault_secret = _resolve_password_ref(
+            db, request, payload.remote_secret_ref
+        )
+        if not resolved_user and vault_user:
+            resolved_user = vault_user
+        resolved_secret = vault_secret
+        has_secret_update = True
+    elif "remote_secret" in payload.model_fields_set:
+        resolved_secret = (
+            payload.remote_secret.get_secret_value() if payload.remote_secret else None
+        )
+        has_secret_update = True
     item.name = payload.name
     item.enabled = payload.enabled
     item.interval_hours = payload.interval_hours
     item.retention_count = payload.retention_count
     item.remote_kind = payload.remote_kind
     item.remote_url = remote_url
-    item.remote_username = payload.remote_username
-    if "remote_secret" in payload.model_fields_set:
-        item.remote_secret_encrypted = request.app.state.ai_vault.seal(
-            payload.remote_secret.get_secret_value() if payload.remote_secret else None
-        )
+    item.remote_username = resolved_user
+    item.remote_prune = payload.remote_prune if payload.remote_kind else False
+    if has_secret_update:
+        item.remote_secret_encrypted = request.app.state.ai_vault.seal(resolved_secret)
     item.next_run_at = (
         (now + payload.interval_hours * 3600) if payload.enabled else None
     )
     item.updated_at = now
+
+
+def _load_schedule_remote(
+    db: Session, request: Request, identity: UUID
+) -> tuple[BackupSchedule, RemoteStorageKind, str, str | None, str | None]:
+    sched = db.get(BackupSchedule, str(identity))
+    if sched is None:
+        raise ApiProblem(404, "backup_schedule_missing", "Backup schedule not found.")
+    if not sched.remote_kind or not sched.remote_url:
+        raise ApiProblem(
+            422,
+            "backup_remote_not_configured",
+            "This backup schedule does not have a remote storage target configured.",
+        )
+    secret_val = (
+        request.app.state.ai_vault.open(sched.remote_secret_encrypted)
+        if sched.remote_secret_encrypted
+        else None
+    )
+    return (
+        sched,
+        sched.remote_kind,  # type: ignore[return-value]
+        sched.remote_url,
+        sched.remote_username,
+        secret_val,
+    )
+
+
+@router.post(
+    "/remote/test",
+    operation_id="testRemoteBackupTarget",
+    dependencies=WRITE,
+)
+def test_remote_backup(
+    payload: RemoteTestInput, request: Request, _admin: Admin
+) -> RemoteTestResult:
+    with Session(request.app.state.engine) as db:
+        if payload.schedule_id is not None:
+            _, kind, url, username, secret_val = _load_schedule_remote(
+                db, request, payload.schedule_id
+            )
+            if payload.remote_kind is not None:
+                kind = payload.remote_kind
+            if payload.remote_url is not None:
+                url = str(payload.remote_url)
+            if payload.remote_username is not None:
+                username = payload.remote_username
+            if payload.remote_secret_ref is not None:
+                v_user, v_secret = _resolve_password_ref(
+                    db, request, payload.remote_secret_ref
+                )
+                username = username or v_user
+                secret_val = v_secret
+            elif payload.remote_secret is not None:
+                secret_val = payload.remote_secret.get_secret_value()
+        else:
+            if payload.remote_kind is None or payload.remote_url is None:
+                raise ApiProblem(
+                    422,
+                    "backup_remote_not_configured",
+                    "Specify both remote_kind and remote_url.",
+                )
+            kind = payload.remote_kind
+            url = str(payload.remote_url)
+            username = payload.remote_username
+            secret_val = (
+                payload.remote_secret.get_secret_value()
+                if payload.remote_secret is not None
+                else None
+            )
+            if payload.remote_secret_ref is not None:
+                v_user, v_secret = _resolve_password_ref(
+                    db, request, payload.remote_secret_ref
+                )
+                username = username or v_user
+                secret_val = v_secret
+    return _manager(request).storage.test_connection(
+        kind=kind,
+        base_url=url,
+        username=username,
+        secret_value=secret_val,
+    )
+
+
+@router.get(
+    "/schedules/{identity}/remote",
+    operation_id="listRemoteBackups",
+)
+def list_remote_backups(
+    identity: UUID, request: Request, _admin: Admin
+) -> list[RemoteFileItem]:
+    with Session(request.app.state.engine) as db:
+        _, kind, url, username, secret_val = _load_schedule_remote(
+            db, request, identity
+        )
+    return _manager(request).storage.list_remote(
+        kind=kind,
+        base_url=url,
+        username=username,
+        secret_value=secret_val,
+    )
+
+
+@router.delete(
+    "/schedules/{identity}/remote/{filename}",
+    operation_id="deleteRemoteBackup",
+    status_code=204,
+    dependencies=WRITE,
+)
+def delete_remote_backup(
+    identity: UUID, filename: str, request: Request, admin: Admin
+) -> Response:
+    with Session(request.app.state.engine) as db:
+        sched, kind, url, username, secret_val = _load_schedule_remote(
+            db, request, identity
+        )
+        _manager(request).storage.delete_remote(
+            kind=kind,
+            base_url=url,
+            filename=filename,
+            username=username,
+            secret_value=secret_val,
+        )
+        db.add(
+            audit_event(
+                admin.username, "backup.remote.delete", f"{sched.name}:{filename}"
+            )
+        )
+        db.commit()
+    return Response(status_code=204)
+
+
+@router.post(
+    "/schedules/{identity}/remote/{filename}/pull",
+    operation_id="pullRemoteBackup",
+    status_code=201,
+    dependencies=WRITE,
+)
+def pull_remote_backup(
+    identity: UUID, filename: str, request: Request, admin: Admin
+) -> BackupRecordView:
+    manager = _manager(request)
+    with manager._lock:
+        key, _, _ = manager._require_ready()
+        target = manager._safe_archive_path(filename)
+        if target.exists():
+            raise ApiProblem(
+                409,
+                "backup_already_local",
+                "A local backup archive with this filename already exists.",
+            )
+        with Session(request.app.state.engine) as db:
+            sched, kind, url, username, secret_val = _load_schedule_remote(
+                db, request, identity
+            )
+            schedule_id = sched.id
+            schedule_name = sched.name
+        size_bytes = manager.storage.download_remote(
+            kind=kind,
+            base_url=url,
+            filename=filename,
+            destination=target,
+            username=username,
+            secret_value=secret_val,
+        )
+        now = int(time())
+        try:
+            with TemporaryDirectory(prefix="nexus-pull-verify-") as tmp:
+                revision = backup_core.restore(
+                    target,
+                    Path(tmp) / "verified.db",
+                    key,
+                    config=Config(str(ALEMBIC_INI)),
+                    verify_only=True,
+                )
+        except (InvalidTag, ValueError, OSError, sqlite3.Error) as error:
+            target.unlink(missing_ok=True)
+            raise ApiProblem(
+                422,
+                "backup_corrupted",
+                f"Downloaded archive failed verification: {error}",
+            ) from error
+        sha256 = _file_sha256(target)
+        with Session(request.app.state.engine, expire_on_commit=False) as db:
+            existing = db.scalar(
+                select(BackupRecord).where(BackupRecord.filename == filename)
+            )
+            if existing is not None:
+                existing.size_bytes = size_bytes
+                existing.sha256 = sha256
+                existing.db_revision = revision
+                existing.status = "ready"
+                existing.verified_at = now
+                existing.verify_status = "valid"
+                existing.remote_status = "synced"
+                existing.error = None
+                record = existing
+            else:
+                record = BackupRecord(
+                    id=str(uuid4()),
+                    schedule_id=schedule_id,
+                    filename=filename,
+                    size_bytes=size_bytes,
+                    sha256=sha256,
+                    db_revision=revision,
+                    trigger="manual",
+                    status="ready",
+                    verified_at=now,
+                    verify_status="valid",
+                    remote_synced_at=now,
+                    remote_status="synced",
+                    error=None,
+                    created_by=admin.username,
+                    created_at=now,
+                )
+                db.add(record)
+            db.add(
+                audit_event(
+                    admin.username, "backup.remote.pull", f"{schedule_name}:{filename}"
+                )
+            )
+            db.commit()
+            return _record_view(record)
 
 
 @router.post(
@@ -639,7 +963,7 @@ def create_schedule(
             created_at=now,
             updated_at=now,
         )
-        _apply_schedule_fields(item, payload, request, now)
+        _apply_schedule_fields(db, item, payload, request, now)
         db.add(item)
         db.add(audit_event(admin.username, "backup.schedule.create", item.name))
         try:
@@ -668,7 +992,7 @@ def update_schedule(
             raise ApiProblem(
                 404, "backup_schedule_missing", "Backup schedule not found."
             )
-        _apply_schedule_fields(item, payload, request, now)
+        _apply_schedule_fields(db, item, payload, request, now)
         db.add(audit_event(admin.username, "backup.schedule.update", item.name))
         try:
             db.commit()

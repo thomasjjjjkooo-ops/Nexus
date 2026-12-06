@@ -13,6 +13,7 @@ type Deployment = Types["DeploymentStatus"];
 type Operation = Types["OperationStatus"];
 type Preview = Types["Preflight"];
 type PasswordList = Types["PasswordList"];
+type HostBindMount = Types["HostBindMount"];
 
 const SAMPLE_CUSTOM_YAML = `id: custom-nginx
 name: Custom Static Site
@@ -109,6 +110,21 @@ const english = {
     "Nexus stops the current version briefly and verifies the new version on a copy of its data.",
   compose: "Compose configuration",
   dataCopies: "Owned data volumes",
+  hostBinds: "Allowlisted host directories",
+  hostBindsHint:
+    "Mount directories under NEXUS_STORAGE_BIND_ROOTS into the container for local storage drivers.",
+  hostBindsNoneConfigured:
+    "No NEXUS_STORAGE_BIND_ROOTS configured on the server.",
+  hostBindSource: "Host directory",
+  hostBindTarget: "Mount name",
+  hostBindReadOnly: "Read-only",
+  addHostBind: "Add directory mount",
+  removeHostBind: "Remove",
+  resetOpenListPassword: "Set admin password",
+  resetOpenListPasswordHint:
+    "Applies a Password Manager entry directly to the running OpenList container without exposing plaintext.",
+  resetOpenListPasswordDone: "OpenList admin password updated.",
+  choosePasswordEntry: "Select a Password Manager entry",
 };
 const chinese: Record<keyof typeof english, string> = {
   all: "全部",
@@ -185,6 +201,21 @@ const chinese: Record<keyof typeof english, string> = {
   updateCopy: "Nexus 会短暂停止当前版本，并在数据副本上验证新版本。",
   compose: "Compose 配置",
   dataCopies: "实例自有数据卷",
+  hostBinds: "白名单宿主机目录挂载",
+  hostBindsHint:
+    "将 NEXUS_STORAGE_BIND_ROOTS 白名单内的本机目录挂入容器，供 OpenList 本地存储驱动使用。",
+  hostBindsNoneConfigured:
+    "服务端尚未配置 NEXUS_STORAGE_BIND_ROOTS 白名单目录。",
+  hostBindSource: "宿主机路径",
+  hostBindTarget: "容器挂载名",
+  hostBindReadOnly: "只读挂载",
+  addHostBind: "添加目录挂载",
+  removeHostBind: "移除",
+  resetOpenListPassword: "设置管理员密码",
+  resetOpenListPasswordHint:
+    "从密码管理器直接应用至运行中的 OpenList 容器，不在日志或预览中暴露明文。",
+  resetOpenListPasswordDone: "OpenList 管理员密码已更新。",
+  choosePasswordEntry: "选择密码管理器条目",
 };
 
 function c(key: keyof typeof english) {
@@ -221,11 +252,17 @@ function TemplateForm({
 }) {
   const client = useQueryClient();
   const [version, setVersion] = useState(template.versions[0].version);
+  const [hostBinds, setHostBinds] = useState<HostBindMount[]>([]);
   const hasSecrets = (template.environment ?? []).some((item) => item.secret);
   const passwords = useQuery({
     queryKey: ["passwords"],
     queryFn: ({ signal }) => api<PasswordList>("/passwords", { signal }),
     enabled: hasSecrets,
+  });
+  const bindRoots = useQuery({
+    queryKey: ["catalog-bind-roots"],
+    queryFn: ({ signal }) => api<string[]>("/catalog/bind-roots", { signal }),
+    enabled: Boolean(template.allow_host_binds),
   });
   const selectedVersion =
     template.versions.find((entry) => entry.version === version) ??
@@ -269,6 +306,7 @@ function TemplateForm({
           String(form.get(item.key)),
         ]),
       ),
+      ...(hostBinds.length > 0 ? { host_binds: hostBinds } : {}),
     });
   }
   const checks = preview.data?.result;
@@ -346,6 +384,112 @@ function TemplateForm({
             ),
           )}
         </div>
+        {template.allow_host_binds && (
+          <fieldset
+            className="deployment-action"
+            style={{ marginBottom: "0.75rem" }}
+          >
+            <legend>{c("hostBinds")}</legend>
+            <p className="muted" style={{ marginTop: 0 }}>
+              {c("hostBindsHint")}
+            </p>
+            {bindRoots.data && bindRoots.data.length > 0 ? (
+              <p className="muted">
+                {bindRoots.data.map((root) => (
+                  <code key={root} style={{ marginRight: "0.5rem" }}>
+                    {root}
+                  </code>
+                ))}
+              </p>
+            ) : (
+              <p className="muted">{c("hostBindsNoneConfigured")}</p>
+            )}
+            {hostBinds.map((bind, idx) => (
+              <div
+                key={idx}
+                className="fields"
+                style={{ alignItems: "end", marginBottom: "0.5rem" }}
+              >
+                <label>
+                  {c("hostBindSource")}
+                  <input
+                    value={bind.source}
+                    placeholder={bindRoots.data?.[0] ?? "/srv/media"}
+                    onChange={(event) => {
+                      const next = [...hostBinds];
+                      next[idx] = { ...bind, source: event.target.value };
+                      setHostBinds(next);
+                      preview.reset();
+                    }}
+                    required
+                  />
+                </label>
+                <label>
+                  {c("hostBindTarget")} (
+                  {(template.host_bind_target_prefix ?? "/data").replace(
+                    /\/+$/,
+                    "",
+                  )}
+                  /…)
+                  <input
+                    value={bind.target_name}
+                    placeholder="media"
+                    pattern="[a-z][a-z0-9_-]{0,47}"
+                    onChange={(event) => {
+                      const next = [...hostBinds];
+                      next[idx] = { ...bind, target_name: event.target.value };
+                      setHostBinds(next);
+                      preview.reset();
+                    }}
+                    required
+                  />
+                </label>
+                <label className="radio-option">
+                  <input
+                    type="checkbox"
+                    checked={bind.read_only ?? true}
+                    onChange={(event) => {
+                      const next = [...hostBinds];
+                      next[idx] = { ...bind, read_only: event.target.checked };
+                      setHostBinds(next);
+                      preview.reset();
+                    }}
+                  />
+                  {c("hostBindReadOnly")}
+                </label>
+                <button
+                  type="button"
+                  className="button compact"
+                  onClick={() => {
+                    setHostBinds(hostBinds.filter((_, i) => i !== idx));
+                    preview.reset();
+                  }}
+                >
+                  {c("removeHostBind")}
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="button compact"
+              disabled={(bindRoots.data?.length ?? 0) === 0}
+              onClick={() => {
+                const defaultRoot = bindRoots.data?.[0] ?? "";
+                setHostBinds([
+                  ...hostBinds,
+                  {
+                    source: defaultRoot,
+                    target_name: `dir${hostBinds.length + 1}`,
+                    read_only: true,
+                  },
+                ]);
+                preview.reset();
+              }}
+            >
+              {c("addHostBind")}
+            </button>
+          </fieldset>
+        )}
         <dl className="catalog-facts">
           <div>
             <dt>{c("image")}</dt>
@@ -626,7 +770,7 @@ export function Catalog({ onQueued }: { onQueued: () => void }) {
   );
 }
 
-type Action = "update" | "remove" | "restore";
+type Action = "update" | "remove" | "restore" | "openlist-password";
 function DeploymentControls({
   row,
   versions,
@@ -638,7 +782,30 @@ function DeploymentControls({
   const [choice, setChoice] = useState<"keep" | "erase" | null>(null);
   const [confirmation, setConfirmation] = useState("");
   const [version, setVersion] = useState("");
+  const [passwordId, setPasswordId] = useState("");
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
   const client = useQueryClient();
+  const isOpenList = row.template_id === "openlist";
+  const passwords = useQuery({
+    queryKey: ["passwords"],
+    queryFn: ({ signal }) => api<PasswordList>("/passwords", { signal }),
+    enabled: isOpenList && mode === "openlist-password",
+  });
+  const resetPassword = useMutation({
+    mutationFn: (id: string) =>
+      api<{ deployment_id: string; updated: boolean }>(
+        "/catalog/deployments/" + row.id + "/openlist-password",
+        {
+          method: "POST",
+          body: { password_id: id },
+        },
+      ),
+    onSuccess: () => {
+      setMode(null);
+      setPasswordId("");
+      setPasswordUpdated(true);
+    },
+  });
   const action = useMutation({
     mutationFn: ({
       kind,
@@ -665,6 +832,18 @@ function DeploymentControls({
         {row.state === "active" && versions.length > 0 && (
           <button className="button" onClick={() => setMode("update")}>
             {c("update")}
+          </button>
+        )}
+        {row.state === "active" && isOpenList && (
+          <button
+            className="button"
+            onClick={() => {
+              setPasswordUpdated(false);
+              resetPassword.reset();
+              setMode("openlist-password");
+            }}
+          >
+            {c("resetOpenListPassword")}
           </button>
         )}
         {(row.state === "retained" || row.state === "failed") && (
@@ -798,6 +977,56 @@ function DeploymentControls({
           </div>
         </form>
       )}
+      {mode === "openlist-password" && (
+        <form
+          className="deployment-action"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (passwordId) resetPassword.mutate(passwordId);
+          }}
+        >
+          <p className="muted">{c("resetOpenListPasswordHint")}</p>
+          <label>
+            {c("secretVault")}
+            <select
+              value={passwordId}
+              onChange={(event) => setPasswordId(event.target.value)}
+              required
+            >
+              <option value="">{c("choosePasswordEntry")}</option>
+              {(passwords.data?.entries ?? []).map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.application}
+                  {entry.username ? " (" + entry.username + ")" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {resetPassword.isError && <ErrorBanner error={resetPassword.error} />}
+          <div className="button-row">
+            <button
+              className="button primary"
+              disabled={!passwordId || resetPassword.isPending}
+            >
+              {resetPassword.isPending
+                ? t("fetching")
+                : c("resetOpenListPassword")}
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => setMode(null)}
+            >
+              {t("cancel")}
+            </button>
+          </div>
+        </form>
+      )}
+      {passwordUpdated && (
+        <p className="muted" role="status">
+          {c("resetOpenListPasswordDone")}
+        </p>
+      )}
       {action.isError && <ErrorBanner error={action.error} />}
     </>
   );
@@ -913,6 +1142,21 @@ export function Deployments() {
                 )}
               </ul>
             </details>
+            {(row.plan.host_binds?.length ?? 0) > 0 && (
+              <details>
+                <summary>{c("hostBinds")}</summary>
+                <ul>
+                  {(row.plan.host_binds ?? []).map((bind) => (
+                    <li key={bind.target_name}>
+                      <code>
+                        {bind.source} → /data/{bind.target_name} (
+                        {bind.read_only ? "ro" : "rw"})
+                      </code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <DeploymentControls row={row} versions={versions} />
           </article>
         );

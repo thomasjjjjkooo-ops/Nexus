@@ -190,6 +190,16 @@ class NotificationAdapter:
                 )
             url = f"{target}/bot{secret_value}/sendMessage"
             body = {"chat_id": chat_id, "text": text}
+            raw_thread = config.get("message_thread_id")
+            if raw_thread is not None and str(raw_thread).strip():
+                try:
+                    body["message_thread_id"] = int(str(raw_thread).strip())
+                except ValueError:
+                    raise ApiProblem(
+                        422,
+                        "alert_channel_misconfigured",
+                        "Telegram message_thread_id must be an integer.",
+                    ) from None
         elif kind == "discord":
             color = {"critical": 0xE11D48, "warning": 0xD97706, "info": 0x059669}[
                 payload.severity
@@ -205,6 +215,9 @@ class NotificationAdapter:
                     }
                 ],
             }
+            username = str(config.get("username") or "").strip()
+            if username:
+                body["username"] = username
         elif kind == "feishu":
             body = {"msg_type": "text", "content": {"text": text}}
             if secret_value:
@@ -215,19 +228,29 @@ class NotificationAdapter:
                 body["sign"] = base64.b64encode(digest).decode()
         elif kind == "dingtalk":
             body = {"msgtype": "text", "text": {"content": text}}
+            query_parts: list[str] = []
+            access_token = str(config.get("access_token") or "").strip()
+            if access_token:
+                query_parts.append(f"access_token={quote_plus(access_token)}")
             if secret_value:
                 ts_ms = str(int(time() * 1000))
                 sign_raw = f"{ts_ms}\n{secret_value}".encode()
                 sign_b64 = base64.b64encode(
                     hmac.new(secret_value.encode(), sign_raw, hashlib.sha256).digest()
                 ).decode()
-                url = f"{target}?timestamp={ts_ms}&sign={quote_plus(sign_b64)}"
+                query_parts.append(f"timestamp={ts_ms}")
+                query_parts.append(f"sign={quote_plus(sign_b64)}")
+            if query_parts:
+                url = f"{target}?{'&'.join(query_parts)}"
         elif kind == "bark":
             body = {
                 "title": payload.subject,
                 "body": payload.summary,
                 "group": str(config.get("group") or "Nexus"),
             }
+            level = str(config.get("level") or "").strip()
+            if level in ("active", "timeSensitive", "passive", "critical"):
+                body["level"] = level
             if secret_value:
                 body["device_key"] = secret_value
         else:

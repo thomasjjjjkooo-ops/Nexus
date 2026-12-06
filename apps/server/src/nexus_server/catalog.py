@@ -69,6 +69,14 @@ class CatalogVolume(CatalogModel):
     owner: VolumeOwner | None = None
 
 
+class HostBindMount(CatalogModel):
+    source: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)
+    ]
+    target_name: Slug
+    read_only: bool = True
+
+
 class CatalogEnvironment(CatalogModel):
     key: EnvironmentName
     default: str = ""
@@ -128,6 +136,10 @@ class CatalogTemplate(CatalogModel):
     runtime: RuntimeDefinition = Field(default_factory=RuntimeDefinition)
     ports: list[CatalogPort] = Field(min_length=1)
     volumes: list[CatalogVolume]
+    allow_host_binds: bool = False
+    host_bind_target_prefix: Annotated[
+        str, StringConstraints(pattern=r"^/[A-Za-z0-9_/-]+$")
+    ] = "/data"
     environment: list[CatalogEnvironment] = Field(default_factory=list)
     healthcheck: CatalogHealth
     requirements: ResourceRequirements
@@ -162,6 +174,7 @@ class DeployInput(CatalogModel):
     version: str = Field(min_length=1, max_length=64)
     ports: dict[Slug, PortNumber]
     environment: dict[EnvironmentName, str] = Field(default_factory=dict)
+    host_binds: list[HostBindMount] = Field(default_factory=list, max_length=12)
 
 
 class DeploymentPlan(CatalogModel):
@@ -173,6 +186,7 @@ class DeploymentPlan(CatalogModel):
     secret_bindings: dict[str, str] = Field(default_factory=dict)
     volumes: dict[str, str]
     volume_owners: dict[str, VolumeOwner] = Field(default_factory=dict)
+    host_binds: list[HostBindMount] = Field(default_factory=list)
     compose_yaml: str
     web_ui: bool
     wait_seconds: int
@@ -245,6 +259,12 @@ def parse_custom_template(yaml_text: str, builtin_ids: set[str]) -> CatalogTempl
             "invalid_template_yaml",
             "The 'custom' field is managed by Nexus and cannot be set in YAML.",
         )
+    if "allow_host_binds" in raw or "host_bind_target_prefix" in raw:
+        raise ApiProblem(
+            422,
+            "unsafe_template",
+            "Custom catalog templates cannot enable host bind mounts.",
+        )
     try:
         template = CatalogTemplate.model_validate(raw)
     except ValidationError as error:
@@ -301,8 +321,101 @@ def load_all_templates(
     return merged
 
 
+def _resolve_host_binds(
+    template: CatalogTemplate,
+    binds: list[HostBindMount],
+    allowed_bind_roots: tuple[Path, ...],
+) -> tuple[list[HostBindMount], list[dict[str, object]]]:
+    if not binds:
+        return [], []
+    if not template.allow_host_binds:
+        raise ApiProblem(
+            422,
+            "host_binds_not_allowed",
+            "This template does not permit host directory bind mounts.",
+        )
+    if not allowed_bind_roots:
+        raise ApiProblem(
+            422,
+            "host_bind_not_allowed",
+            "Configure NEXUS_STORAGE_BIND_ROOTS before mounting host directories.",
+        )
+    resolved_roots = []
+    for root in allowed_bind_roots:
+        candidate_root = root.expanduser().resolve()
+        if not candidate_root.is_absolute():
+            continue
+        resolved_roots.append(candidate_root)
+    if not resolved_roots:
+        raise ApiProblem(
+            422,
+            "host_bind_not_allowed",
+            "No valid allowlisted storage bind roots are configured.",
+        )
+    prefix = template.host_bind_target_prefix.rstrip("/") or "/data"
+    reserved_targets = {volume.path.rstrip("/") for volume in template.volumes}
+    seen_targets: set[str] = set()
+    normalized: list[HostBindMount] = []
+    compose_entries: list[dict[str, object]] = []
+    for item in binds:
+        raw_source = item.source.strip()
+        normalized_slashes = raw_source.replace("\\", "/")
+        if any(token in normalized_slashes.lower() for token in FORBIDDEN_PATH_TOKENS):
+            raise ApiProblem(
+                422,
+                "host_bind_not_allowed",
+                f"Host bind path '{raw_source}' is disallowed by catalog security policy.",
+            )
+        source_path = Path(raw_source)
+        if not source_path.is_absolute():
+            raise ApiProblem(
+                422,
+                "host_bind_not_allowed",
+                "Host bind source paths must be absolute.",
+            )
+        resolved = source_path.resolve()
+        if any(
+            token in resolved.as_posix().lower() for token in FORBIDDEN_PATH_TOKENS
+        ) or not any(resolved.is_relative_to(root) for root in resolved_roots):
+            raise ApiProblem(
+                422,
+                "host_bind_not_allowed",
+                f"Host bind path '{raw_source}' is outside NEXUS_STORAGE_BIND_ROOTS.",
+            )
+        target = f"{prefix}/{item.target_name}"
+        if target in seen_targets or target in reserved_targets:
+            raise ApiProblem(
+                422,
+                "invalid_host_bind",
+                f"Duplicate or conflicting mount target '{target}'.",
+            )
+        seen_targets.add(target)
+        clean_source = str(resolved)
+        normalized.append(
+            HostBindMount(
+                source=clean_source,
+                target_name=item.target_name,
+                read_only=item.read_only,
+            )
+        )
+        compose_entries.append(
+            {
+                "type": "bind",
+                "source": clean_source,
+                "target": target,
+                "read_only": item.read_only,
+            }
+        )
+    return normalized, compose_entries
+
+
 def make_plan(
-    template: CatalogTemplate, inputs: DeployInput, deployment_id: str, project: str
+    template: CatalogTemplate,
+    inputs: DeployInput,
+    deployment_id: str,
+    project: str,
+    *,
+    allowed_bind_roots: tuple[Path, ...] = (),
 ) -> DeploymentPlan:
     release = catalog_version(template, inputs.version)
     if set(inputs.ports) != {port.key for port in template.ports} or len(
@@ -352,6 +465,9 @@ def make_plan(
         environment[key] = chosen
         compose_env[key] = chosen.replace("$", "$$")
     volumes = {volume.key: f"{project}-{volume.key}" for volume in template.volumes}
+    normalized_binds, compose_binds = _resolve_host_binds(
+        template, inputs.host_binds, allowed_bind_roots
+    )
     service = {
         "image": release.image,
         "labels": {"io.nexus.managed": "true", "io.nexus.deployment": deployment_id},
@@ -369,13 +485,16 @@ def make_plan(
         ],
         "environment": compose_env,
         "volumes": [
-            {
-                "type": "volume",
-                "source": volume.key,
-                "target": volume.path,
-                **({"volume": {"nocopy": True}} if volume.owner else {}),
-            }
-            for volume in template.volumes
+            *[
+                {
+                    "type": "volume",
+                    "source": volume.key,
+                    "target": volume.path,
+                    **({"volume": {"nocopy": True}} if volume.owner else {}),
+                }
+                for volume in template.volumes
+            ],
+            *compose_binds,
         ],
     }
     compose = {"name": project, "services": {"app": service}}
@@ -421,6 +540,7 @@ def make_plan(
         volume_owners={
             volume.key: volume.owner for volume in template.volumes if volume.owner
         },
+        host_binds=normalized_binds,
         compose_yaml=safe_dump(compose, allow_unicode=True, sort_keys=False),
         web_ui=template.web_ui,
         wait_seconds=max(45, template.healthcheck.start_seconds + 45),

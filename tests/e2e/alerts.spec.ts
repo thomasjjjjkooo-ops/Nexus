@@ -12,14 +12,26 @@ test("manages alert channels, test push, alert rules, evaluation, and bilingual 
     page.getByRole("heading", { name: "Alerts", exact: true }),
   ).toBeVisible();
 
-  // Add allowlisted webhook channel
+  // Add allowlisted webhook channel and verify channel-specific adaptation
   await page.getByRole("button", { name: "Add channel" }).click();
+  await page.getByLabel("Channel type").selectOption("discord");
+  await expect(page.getByLabel("Discord Webhook URL")).toBeVisible();
+  await expect(page.getByLabel("Bot display name (optional)")).toBeVisible();
+  await expect(
+    page.getByLabel("Signing secret / Bearer token (optional)"),
+  ).toHaveCount(0);
+
+  await page.getByLabel("Channel type").selectOption("telegram");
+  await expect(page.getByLabel("Telegram Bot API base URL")).toBeVisible();
+  await expect(page.getByLabel("Bot token")).toBeVisible();
+
+  await page.getByLabel("Channel type").selectOption("webhook");
   await page.getByLabel("Channel name").fill("E2E Ops Webhook");
   await page
-    .getByLabel("Endpoint URL or host:port")
+    .getByLabel("Webhook URL")
     .fill("http://127.0.0.1:18001/hook");
   await page
-    .getByLabel("Secret / token / password (optional)")
+    .getByLabel("Signing secret / Bearer token (optional)")
     .fill("e2e-webhook-secret");
   await page.getByRole("button", { name: "Save" }).click();
 

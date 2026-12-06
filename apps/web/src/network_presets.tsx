@@ -58,6 +58,7 @@ export function QuickIngress({ state, policy, disabled, stage }: PresetProps) {
   const [domain, setDomain] = useState("");
   const [cidrs, setCidrs] = useState("");
   const [port, setPort] = useState("8443");
+  const [webdavBypass, setWebdavBypass] = useState(false);
   const availableTarget = selectedTarget
     ? state.targets.find(({ id }) => id === selectedTarget)
     : state.targets[0];
@@ -65,7 +66,14 @@ export function QuickIngress({ state, policy, disabled, stage }: PresetProps) {
   const hostname =
     mode === "local" && target ? `${target}.nexus.localhost` : domain;
   const presets = ingressPresets();
-  const plan = ingressPresetConfig(mode, target, hostname, cidrs, port);
+  const plan = ingressPresetConfig(
+    mode,
+    target,
+    hostname,
+    cidrs,
+    port,
+    webdavBypass,
+  );
   const routeState = plan ? routePresetState(policy.routes, plan.rule) : null;
 
   return (
@@ -149,6 +157,17 @@ export function QuickIngress({ state, policy, disabled, stage }: PresetProps) {
             </label>
           )}
         </div>
+        <label className="network-checkbox">
+          <input
+            type="checkbox"
+            checked={webdavBypass}
+            onChange={(event) => setWebdavBypass(event.target.checked)}
+          />
+          {l(
+            "OpenList / WebDAV mode (bypass /dav/*, /d/*, /p/* from browser login & enable streaming)",
+            "OpenList / WebDAV 兼容模式（放行 /dav/*、/d/*、/p/* 免浏览器跳转登录，并开启流式透传）",
+          )}
+        </label>
         <p className="muted">
           {presets[mode].hint}{" "}
           {l("Administrator sign-in is required.", "默认要求管理员登录。")}

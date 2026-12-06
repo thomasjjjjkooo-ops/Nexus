@@ -100,6 +100,13 @@ const VIEW_META: Record<
     keywords:
       "syncthing device chats characters worlds 酒馆 多设备 聊天记录 tongbu jiuguan",
   },
+  openlist: {
+    path: "/openlist",
+    en: "OpenList / AList",
+    zh: "OpenList 网盘",
+    keywords:
+      "alist openlist webdav storage cloud drive mount tasks offline download wangpan cunchu",
+  },
   modelInventory: {
     path: "/models",
     en: "Model assets",

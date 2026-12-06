@@ -374,12 +374,18 @@ function InstancesPanel({
       default_load_config,
       ...(token ? { api_key: token } : {}),
     };
-    action.mutate({
-      method: editing ? "PUT" : "POST",
-      id: editing?.id,
-      body,
-    });
-    if (!editing) form.reset();
+    action.mutate(
+      {
+        method: editing ? "PUT" : "POST",
+        id: editing?.id,
+        body,
+      },
+      {
+        onSuccess: () => {
+          if (!editing) form.reset();
+        },
+      },
+    );
   }
 
   return (
