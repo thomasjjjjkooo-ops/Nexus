@@ -17,6 +17,7 @@ from nexus_server.admin import PASSWORD_HASHER
 from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, SignedIn, require_write_header
 from nexus_server.db import (
+    AppAuthSession,
     LoginSession,
     LoginSessionMeta,
     OidcAccount,
@@ -217,10 +218,14 @@ def update_user(
                     "last_admin_protected",
                     "Cannot disable or demote the last active administrator.",
                 )
+        role_changed = next_role != user.role
         user.role = next_role
         user.disabled = next_disabled
-        if next_disabled:
+        if next_disabled or role_changed:
             session.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+            session.execute(
+                delete(AppAuthSession).where(AppAuthSession.user_id == user.id)
+            )
         session.add(audit_event(admin.username, "user.update", user.username))
         view = _user_view(session, user, now)
         session.commit()
@@ -348,6 +353,7 @@ def change_password(
                 LoginSession.token_hash != principal.token_hash,
             )
         )
+        session.execute(delete(AppAuthSession).where(AppAuthSession.user_id == user.id))
         session.add(
             audit_event(principal.username, "auth.password.change", principal.username)
         )

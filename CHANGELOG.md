@@ -2,6 +2,12 @@
 
 ## v1.1.0 · 2026-12-05
 
+- 新增 **通用应用登录页面与 Forward-Auth 网关（`/__nexus_auth/*` 与 `/app-auth`）**：
+  - 为 ComfyUI、Qdrant、SearXNG、Kokoro TTS、SillyTavern 等没有原生账号密码登录界面的应用提供统一的 Nexus 通用登录页面与前置鉴权能力。
+  - 通过 Alembic `0024` 可逆迁移新增 `app_auth_apps`（受保护应用配置、允许角色白名单、会话 TTL 与域名提示）与 `app_auth_sessions`（与控制台 `login_sessions` 严格权限隔离的应用会话，支持 `Host` 绑定，并接入 `/api/v1/health`、账户停用/改角色/改密联动吊销及加密备份恢复自动清理）。
+  - 新增 `app_auth.py`：提供严格无内联脚本/样式 CSP 的中英双语自托管通用登录页（`GET/POST /__nexus_auth/login`、`/__nexus_auth/logout`、`/__nexus_auth/styles.css`）与兼容 Caddy `forward_auth` / Nginx `auth_request` / Traefik `forwardAuth` 的 `/__nexus_auth/verify` 接口（自动识别浏览器跳转与 API/WebSocket 401、支持 Argon2id 与二步 TOTP MFA/恢复码、双提交 CSRF 防护、同源相对路径防开放重定向、限流及完整审计日志）。
+  - 扩展 `network_policy.py` 与 `/network` 界面：Caddy 入站规则新增 `auth_required`（一键启用 Nexus 通用登录保护）与 `auth_roles`（可选角色白名单），自动渲染 `/__nexus_auth/*` 反代、剥离伪造头与 `forward_auth` 校验，并保留未启用规则配置字节级兼容；同步更新 Vite 开发代理与生产 `production.Caddyfile`。
+  - 新增中英双语 `/app-auth`（应用登录网关）控制台页面与 `Ctrl+K` 命令面板检索入口：内置常用无登录应用预设（ComfyUI/Qdrant/SearXNG/Kokoro TTS/SillyTavern）、登录页实时预览、Caddy/Nginx/Traefik 配置片段一键复制，以及应用登录活跃会话查看与强制下线。
 - 新增 **全局命令面板（`Ctrl+K` / `Cmd+K`）与快捷操作**：
   - 新增中英双语、无障碍（`dialog`/`combobox`/`listbox`/`option`/`aria-activedescendant`）命令面板 `apps/web/src/command_palette.tsx` 及侧边栏快捷入口按钮，支持 `Ctrl+K` / `Cmd+K` 全局唤起、`↑`/`↓`/`Home`/`End`/`Enter`/`Esc` 全键盘导航与中英文/拼音模糊检索。
   - 汇总受 RBAC `allowedViews` 约束的 20 个控制台页面直达、已注册应用原生入口（新标签页安全打开）、分布式节点与模型资产快速检索，以及语言/主题切换、刷新数据、触发服务巡检、CSS 安全模式（`?safe-css=1`）和退出登录等快捷操作。

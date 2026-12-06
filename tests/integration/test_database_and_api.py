@@ -173,6 +173,15 @@ def test_migration_upgrade_repeat_downgrade_and_restore(database):
         command.upgrade(config, "head")
         assert "user_mfa" in inspect(engine).get_table_names()
         assert "login_session_meta" in inspect(engine).get_table_names()
+        assert "app_auth_apps" in inspect(engine).get_table_names()
+        assert "app_auth_sessions" in inspect(engine).get_table_names()
+        command.downgrade(config, "0023")
+        assert "app_auth_apps" not in inspect(engine).get_table_names()
+        assert "app_auth_sessions" not in inspect(engine).get_table_names()
+        assert "user_mfa" in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "app_auth_apps" in inspect(engine).get_table_names()
+        assert "app_auth_sessions" in inspect(engine).get_table_names()
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM ui_appearance")) == 1
         command.downgrade(config, "0012")

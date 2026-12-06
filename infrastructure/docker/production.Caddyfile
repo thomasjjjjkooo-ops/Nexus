@@ -17,13 +17,15 @@ https://:8443 {
 		-Server
 	}
 
-	@api path /api/v1/* /llm/v1/*
+	@api path /api/v1/* /llm/v1/* /__nexus_auth/*
 	handle @api {
 		request_body {
 			max_size 2MB
 		}
 		reverse_proxy api:8000 {
 			header_up Host api
+			header_up X-Forwarded-Host {http.request.host}
+			header_up X-Forwarded-Proto {http.request.scheme}
 		}
 	}
 

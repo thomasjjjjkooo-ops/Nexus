@@ -12,6 +12,8 @@ const PAGE_SIZE = 50;
 const ACTION_PREFIXES = [
   "",
   "auth.",
+  "portal.",
+  "app_auth.",
   "user.",
   "session.",
   "app.",

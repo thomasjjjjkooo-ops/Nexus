@@ -38,6 +38,17 @@ class NetworkSettings:
         self.endpoints = []
         self.credentials = {}
         self.probe = None
+        self.auth_upstream = "http://api:8000"
+        raw_auth_upstream = os.environ.get("NEXUS_AUTH_PORTAL_UPSTREAM")
+        if raw_auth_upstream:
+            try:
+                self.auth_upstream = str(
+                    TypeAdapter(WebURL).validate_python(raw_auth_upstream)
+                ).rstrip("/")
+            except ValidationError:
+                raise ValueError(
+                    "The network deployment settings could not be loaded."
+                ) from None
         if not self.project:
             return
         try:
@@ -92,7 +103,12 @@ class NetworkManager:
         )
 
     def compile(self, policy):
-        return render(policy, self.settings.targets, self.settings.credentials)
+        return render(
+            policy,
+            self.settings.targets,
+            self.settings.credentials,
+            auth_upstream=self.settings.auth_upstream,
+        )
 
     def initialize(self):
         if not self.enabled:

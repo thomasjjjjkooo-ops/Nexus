@@ -181,6 +181,7 @@ def quarantine_restored_work(path: Path) -> None:
             )
         }
         for query, table in (
+            ("DELETE FROM app_auth_sessions", "app_auth_sessions"),
             ("DELETE FROM login_session_meta", "login_session_meta"),
             ("DELETE FROM login_sessions", "login_sessions"),
             ("DELETE FROM oidc_transactions", "oidc_transactions"),

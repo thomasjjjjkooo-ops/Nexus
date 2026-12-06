@@ -12,7 +12,14 @@ from sqlalchemy.orm import Session
 from nexus_server.access import ROLES
 from nexus_server.admin import PASSWORD_HASHER, USERNAME_PATTERN
 from nexus_server.config import Settings
-from nexus_server.db import AuditEvent, LoginSession, OidcAccount, User, build_engine
+from nexus_server.db import (
+    AppAuthSession,
+    AuditEvent,
+    LoginSession,
+    OidcAccount,
+    User,
+    build_engine,
+)
 
 
 def enroll(
@@ -35,6 +42,7 @@ def enroll(
 
 def revoke_and_audit(database: Session, user: User, action: str) -> None:
     database.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    database.execute(delete(AppAuthSession).where(AppAuthSession.user_id == user.id))
     database.add(
         AuditEvent(
             at=int(time()),

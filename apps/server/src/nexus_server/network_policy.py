@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from nexus_server.access import RoleName
 from nexus_server.network import WebURL
 from nexus_server.problem import ApiProblem
 
@@ -71,6 +72,8 @@ class IngressRule(StrictModel):
     tls: Literal["http", "internal", "public"] = "internal"
     allow: list[CIDR] = Field(default_factory=list, max_length=24)
     access_log: bool = False
+    auth_required: bool = False
+    auth_roles: list[RoleName] = Field(default_factory=list, max_length=4)
 
     @field_validator("domain")
     @classmethod
@@ -88,6 +91,11 @@ class IngressRule(StrictModel):
     @classmethod
     def normalize_ips(cls, value):
         return list(dict.fromkeys(str(ipaddress.ip_network(item)) for item in value))
+
+    @field_validator("auth_roles")
+    @classmethod
+    def normalize_auth_roles(cls, value: list[RoleName]) -> list[RoleName]:
+        return list(dict.fromkeys(value))
 
 
 class ProxyNode(ProxyEndpoint):
@@ -123,6 +131,8 @@ def validate(
     for route in policy.routes:
         if route.target not in targets:
             invalid(f"Ingress target {route.target} is not configured.")
+        if route.path == "/__nexus_auth" or route.path.startswith("/__nexus_auth/"):
+            invalid("The /__nexus_auth path prefix is reserved for Nexus login.")
         key = (route.domain, route.path)
         if key in routes:
             invalid(f"Duplicate route for {route.domain}{route.path}.")
@@ -155,10 +165,13 @@ def validate(
         invalid("Application assignments must refer to a group or direct.")
 
 
-def caddy_config(policy: Policy, targets: dict) -> str:
+def caddy_config(
+    policy: Policy, targets: dict, *, auth_upstream: str = "http://api:8000"
+) -> str:
     routes = {}
     for rule in policy.routes:
         routes.setdefault(rule.domain, []).append(rule)
+    auth_base = auth_upstream.rstrip("/")
     parts = [
         "{\n\tadmin 127.0.0.1:2019\n\tpersist_config off\n\tskip_install_trust\n}",
         "",
@@ -184,11 +197,52 @@ def caddy_config(policy: Policy, targets: dict) -> str:
             if rule.allow:
                 parts.append(f"\t@permitted{index} remote_ip " + " ".join(rule.allow))
         parts.append("\troute {")
+        if any(rule.auth_required for rule in ordered):
+            parts.extend(
+                [
+                    "\t\thandle /__nexus_auth/* {",
+                    f"\t\t\treverse_proxy {auth_base} {{",
+                    "\t\t\t\theader_up Host api",
+                    "\t\t\t\theader_up X-Forwarded-Host {http.request.host}",
+                    "\t\t\t\theader_up X-Forwarded-Proto {http.request.scheme}",
+                    "\t\t\t}",
+                    "\t\t}",
+                ]
+            )
         for index, rule in enumerate(ordered):
             match = "" if rule.path == "/" else f" @route{index}"
             parts.append(f"\t\thandle{match} {{")
             upstream = str(targets[rule.target].url).rstrip("/")
-            if rule.allow:
+            if rule.auth_required:
+                roles_q = (
+                    f"&roles={','.join(rule.auth_roles)}" if rule.auth_roles else ""
+                )
+                verify_uri = f"/__nexus_auth/verify?app={rule.target}{roles_q}"
+                indent = "\t\t\t\t\t" if rule.allow else "\t\t\t"
+                auth_block = [
+                    f"{indent}request_header -X-Nexus-User",
+                    f"{indent}request_header -X-Nexus-Role",
+                    f"{indent}forward_auth {auth_base} {{",
+                    f"{indent}\turi {verify_uri}",
+                    f"{indent}\theader_up Host api",
+                    f"{indent}\tcopy_headers X-Nexus-User X-Nexus-Role",
+                    f"{indent}}}",
+                    f"{indent}reverse_proxy {upstream}",
+                ]
+                if rule.allow:
+                    parts.extend(
+                        [
+                            "\t\t\troute {",
+                            f"\t\t\t\thandle @permitted{index} {{",
+                            *auth_block,
+                            "\t\t\t\t}",
+                            "\t\t\t\trespond 403",
+                            "\t\t\t}",
+                        ]
+                    )
+                else:
+                    parts.extend(auth_block)
+            elif rule.allow:
                 parts.extend(
                     [
                         "\t\t\troute {",
@@ -309,9 +363,15 @@ def singbox_config(policy: Policy, credentials: dict) -> dict:
     }
 
 
-def render(policy: Policy, targets: dict, credentials: dict) -> dict[str, str]:
+def render(
+    policy: Policy,
+    targets: dict,
+    credentials: dict,
+    *,
+    auth_upstream: str = "http://api:8000",
+) -> dict[str, str]:
     return {
-        "caddy": caddy_config(policy, targets),
+        "caddy": caddy_config(policy, targets, auth_upstream=auth_upstream),
         "mihomo": json.dumps(mihomo_config(policy, credentials), indent=2) + "\n",
         "singbox": json.dumps(singbox_config(policy, credentials), indent=2) + "\n",
     }

@@ -19,7 +19,7 @@ dc up --build --wait --wait-timeout 180 web nexus-ingress comfyui code-server
 ## 配置入站
 
 1. 打开 **网络规则**，填写域名、路径和目标服务。默认目标包含 ComfyUI 与 code-server。定制目标时，将 `NEXUS_NETWORK_TARGETS` 设置为 JSON 对象。每个目标包含 `name`、不带路径的 `url` 和可选的 `health_path`。地址从 Nexus 的 Docker 网络解析。
-2. 选择 HTTP、本地 CA 或公网 ACME。需要限制访问时填写 CIDR，多个地址可用逗号分隔。留空允许到达 Caddy 监听端口的客户端访问该路由。访问限制根据实际连接的来源地址判断。Caddy 对同域名优先匹配更具体的路径，可按域名开启访问日志，支持原生 WebSocket 升级。 [Caddy 反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+2. 选择 HTTP、本地 CA 或公网 ACME。需要限制访问时填写 CIDR，多个地址可用逗号分隔。留空允许到达 Caddy 监听端口的客户端访问该路由。访问限制根据实际连接的来源地址判断。Caddy 对同域名优先匹配更具体的路径，可按域名开启访问日志，支持原生 WebSocket 升级。对于 ComfyUI 等没有原生账号密码登录界面的应用，可勾选 **启用 Nexus 通用登录保护**（可选限定允许登录的 Nexus 角色），Caddy 会自动在该域名下挂载 `/__nexus_auth/*` 与 `forward_auth` 前置鉴权，支持浏览器跳转登录、TOTP MFA、WebSocket 鉴权及会话集中吊销（外部 Caddy / Nginx / Traefik 可在 **应用登录网关** `/app-auth` 页面一键复制配置片段）。 [Caddy 反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
 3. 将规则保存到草稿，点击 **检查配置差异**，确认后点击 **应用配置**。页面会显示生效版本。若应用后的目标服务不通，Nexus 会恢复旧的配置文件和运行状态。
 4. 对本地 CA 域名，添加本机 DNS/hosts 解析，并用自己的客户端信任 Caddy 颁发的根证书。可从容器导出公开根证书，执行 `dc exec -T nexus-ingress cat /data/caddy/pki/authorities/local/root.crt > nexus-local-ca.crt`。控制台的 **检查证书** 会显示当前握手取得的证书、颁发者和有效期。
 

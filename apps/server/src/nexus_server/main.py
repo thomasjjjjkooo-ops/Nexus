@@ -32,6 +32,8 @@ from nexus_server.ai_gateway import gateway_router
 from nexus_server.alerts import AlertManager
 from nexus_server.alerts_api import router as alerts_router
 from nexus_server.api import router
+from nexus_server.app_auth import admin_router as app_auth_router
+from nexus_server.app_auth import portal_router as app_auth_portal_router
 from nexus_server.appearance import router as appearance_router
 from nexus_server.applications import router as apps_router
 from nexus_server.auth import router as auth_router
@@ -163,6 +165,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.ai_registry_lock = Lock()
         app.state.ai_usage_lock = Lock()
         app.state.ai_event_key = token_bytes(32)
+        app.state.portal_mfa_key = token_bytes(32)
         app.state.comfy = ComfyUI(comfy_http, settings.ai_targets)
         app.state.lmstudio = LmStudio(ai_http, settings.ai_targets)
         app.state.ollama = Ollama(ai_http, settings.ai_targets)
@@ -243,7 +246,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def enforce_api_policy(request: Request, call_next):
         is_api = request.url.path.startswith(("/api/v1/", "/llm/v1/", "/mcp/v1/"))
-        if is_api and request.url.path != "/api/v1/health":
+        is_portal = request.url.path.startswith("/__nexus_auth/")
+        if (is_api or is_portal) and request.url.path != "/api/v1/health":
             try:
                 app.state.ip_limiter.reserve(
                     request.client.host if request.client else "unknown"
@@ -256,6 +260,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if is_api:
             response.headers["Cache-Control"] = "no-store"
             response.headers["Referrer-Policy"] = "no-referrer"
+        elif is_portal:
+            response.headers.setdefault("Referrer-Policy", "no-referrer")
         return response
 
     @app.exception_handler(ApiProblem)
@@ -290,6 +296,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return error_response(422, "invalid_request", "Request validation failed.")
 
     app.include_router(router)
+    app.include_router(app_auth_portal_router)
+    app.include_router(app_auth_router)
     app.include_router(appearance_router)
     app.include_router(auth_router)
     app.include_router(security_router)

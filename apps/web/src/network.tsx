@@ -29,6 +29,15 @@ const labels = {
   public: ["Public ACME", "公网 ACME"],
   permission: ["Allowed client CIDRs", "允许的客户端 CIDR"],
   logs: ["Enable access logs for this domain", "为该域名启用访问日志"],
+  authRequired: [
+    "Require Nexus login (universal login page)",
+    "启用 Nexus 通用登录保护（为无登录应用添加账号密码验证）",
+  ],
+  authBadge: ["Nexus login", "Nexus 登录保护"],
+  authRoles: [
+    "Allowed roles (leave empty for all Nexus users)",
+    "允许登录的角色（留空允许所有已登录角色）",
+  ],
   certificate: ["Check certificate", "检查证书"],
   proxyNodes: ["Proxy nodes", "代理节点"],
   endpoint: ["Allowed endpoint", "允许的端点"],
@@ -141,13 +150,26 @@ function Routes({
 }) {
   const [editing, setEditing] = useState(-1);
   const previous = items[editing];
+  const [authEnabled, setAuthEnabled] = useState(
+    Boolean(previous?.auth_required),
+  );
   const check = useMutation({
     mutationFn: (domain: string) =>
       api<Certificate>(root + "/tls/" + encodeURIComponent(domain)),
   });
+  function startEdit(index: number) {
+    setEditing(index);
+    setAuthEnabled(Boolean(items[index]?.auth_required));
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const requireAuth = form.has("auth_required");
+    const authRoles = requireAuth
+      ? (form.getAll("auth_role").map(String) as NonNullable<
+          Rule["auth_roles"]
+        >)
+      : [];
     update(
       replace(items, editing, {
         domain: read(form, "domain"),
@@ -158,10 +180,13 @@ function Routes({
           .split(/[\s,]+/)
           .filter(Boolean),
         access_log: form.has("logs"),
+        auth_required: requireAuth,
+        auth_roles: authRoles,
       }),
     );
     event.currentTarget.reset();
     setEditing(-1);
+    setAuthEnabled(false);
   }
 
   return (
@@ -176,11 +201,19 @@ function Routes({
               (state.targets.find((target) => target.id === item.target)
                 ?.name ?? item.target) +
               " · " +
-              translated(item.tls ?? "internal")
+              translated(item.tls ?? "internal") +
+              (item.auth_required
+                ? " · " +
+                  n("authBadge") +
+                  (item.auth_roles?.length
+                    ? ` (${item.auth_roles.map((r) => t(r)).join(", ")})`
+                    : "")
+                : "")
             }
-            edit={() => setEditing(index)}
+            edit={() => startEdit(index)}
             discard={() => {
               setEditing(-1);
+              setAuthEnabled(false);
               update(remove(items, index));
             }}
           >
@@ -264,9 +297,39 @@ function Routes({
           />
           {n("logs")}
         </label>
+        <label className="network-checkbox">
+          <input
+            name="auth_required"
+            type="checkbox"
+            checked={authEnabled}
+            onChange={(event) => setAuthEnabled(event.target.checked)}
+          />
+          {n("authRequired")}
+        </label>
+        {authEnabled && (
+          <fieldset className="network-members">
+            <legend>{n("authRoles")}</legend>
+            {(
+              ["administrator", "operator", "developer", "viewer"] as const
+            ).map((role) => (
+              <label className="network-checkbox" key={role}>
+                <input
+                  type="checkbox"
+                  name="auth_role"
+                  value={role}
+                  defaultChecked={previous?.auth_roles?.includes(role)}
+                />
+                {t(role)}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <Controls
           editing={editing >= 0}
-          cancel={() => setEditing(-1)}
+          cancel={() => {
+            setEditing(-1);
+            setAuthEnabled(false);
+          }}
           disabled={!state.targets.length}
         />
       </form>

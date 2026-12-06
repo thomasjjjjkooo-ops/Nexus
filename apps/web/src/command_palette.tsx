@@ -112,6 +112,13 @@ const VIEW_META: Record<
     zh: "网络规则",
     keywords: "caddy mihomo sing-box proxy tls ingress egress wangluo daili",
   },
+  appAuth: {
+    path: "/app-auth",
+    en: "App login portal",
+    zh: "应用登录网关",
+    keywords:
+      "comfyui login portal forward auth sso gate password qdrant searxng denglu wangguan menhu",
+  },
   nodes: {
     path: "/nodes",
     en: "Nodes",

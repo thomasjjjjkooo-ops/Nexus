@@ -11,6 +11,7 @@ import { ApplicationTable } from "./apps";
 import type { StatusQueries } from "./apps";
 import { AiGateway } from "./ai";
 import { Alerts } from "./alerts";
+import { AppAuthConsole } from "./app_auth";
 import { Appearance } from "./appearance";
 import { AuditConsole } from "./audit";
 import { Backups } from "./backups";
@@ -54,6 +55,7 @@ export type View =
   | "modelInventory"
   | "mcpGateway"
   | "networkRules"
+  | "appAuth"
   | "nodes"
   | "compute"
   | "backups"
@@ -75,6 +77,7 @@ const views: View[] = [
   "modelInventory",
   "mcpGateway",
   "networkRules",
+  "appAuth",
   "nodes",
   "compute",
   "backups",
@@ -97,6 +100,7 @@ const viewPaths: Record<View, string> = {
   modelInventory: "/models",
   mcpGateway: "/mcp",
   networkRules: "/network",
+  appAuth: "/app-auth",
   nodes: "/nodes",
   compute: "/gpu",
   backups: "/backups",
@@ -265,6 +269,7 @@ export function Dashboard({
           item === "statusMonitor" ||
           item === "alerts" ||
           item === "applications" ||
+          item === "appAuth" ||
           item === "modelInventory" ||
           item === "nodes" ||
           item === "security" ||
@@ -418,6 +423,7 @@ export function Dashboard({
         )}
         {view === "mcpGateway" && <McpConsole />}
         {view === "networkRules" && <Network />}
+        {view === "appAuth" && <AppAuthConsole administrator={administrator} />}
         {view === "nodes" && <Nodes administrator={administrator} />}
         {view === "compute" && <Compute administrator={administrator} />}
         {view === "backups" && <Backups />}

@@ -10,6 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from nexus_server.db import (
     AiModel,
     AlertChannel,
+    AppAuthApp,
+    AppAuthSession,
     Application,
     ApplicationPassword,
     BackupRecord,
@@ -84,6 +86,8 @@ def health(request: Request, response: Response) -> HealthResponse | JSONRespons
             connection.execute(select(CustomCatalogTemplate.id).limit(1)).close()
             connection.execute(select(UserMfa.user_id).limit(1)).close()
             connection.execute(select(LoginSessionMeta.token_hash).limit(1)).close()
+            connection.execute(select(AppAuthApp.id).limit(1)).close()
+            connection.execute(select(AppAuthSession.token_hash).limit(1)).close()
     except SQLAlchemyError:
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,
