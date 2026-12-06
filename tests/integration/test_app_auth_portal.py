@@ -114,6 +114,7 @@ def test_app_auth_crud_snippets_and_rbac(env):
         assert snippets.status_code == 200
         snip = snippets.json()
         assert "forward_auth" in snip["caddy"]
+        assert "header_up -Upgrade" in snip["caddy"]
         assert (
             "/__nexus_auth/verify?app=comfyui&roles=administrator,developer"
             in snip["caddy"]

@@ -97,6 +97,9 @@ def test_ingress_forward_auth_renders_portal_and_blocks_reserved_path():
     assert "request_header -X-Nexus-Role" in caddy
     assert "forward_auth http://api:8000" in caddy
     assert "uri /__nexus_auth/verify?app=comfyui&roles=administrator,developer" in caddy
+    auth = caddy.split("forward_auth http://api:8000", 1)[1].split("}", 1)[0]
+    assert "header_up -Connection" in auth
+    assert "header_up -Upgrade" in auth
     assert "copy_headers X-Nexus-User X-Nexus-Role" in caddy
     assert caddy.index("handle /__nexus_auth/*") < caddy.index("handle @permitted0")
     assert caddy.index("forward_auth http://api:8000") < caddy.index(

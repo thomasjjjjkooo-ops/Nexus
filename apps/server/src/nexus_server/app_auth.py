@@ -712,6 +712,8 @@ def render_proxy_snippets(
         f"\t\t\tforward_auth {upstream_api} {{\n"
         f"\t\t\t\turi {verify_uri}\n"
         f"\t\t\t\theader_up Host api\n"
+        f"\t\t\t\theader_up -Connection\n"
+        f"\t\t\t\theader_up -Upgrade\n"
         f"\t\t\t\tcopy_headers X-Nexus-User X-Nexus-Role\n"
         f"\t\t\t}}\n"
         f"\t\t\treverse_proxy {upstream_app}\n"

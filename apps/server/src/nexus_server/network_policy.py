@@ -225,6 +225,8 @@ def caddy_config(
                     f"{indent}forward_auth {auth_base} {{",
                     f"{indent}\turi {verify_uri}",
                     f"{indent}\theader_up Host api",
+                    f"{indent}\theader_up -Connection",
+                    f"{indent}\theader_up -Upgrade",
                     f"{indent}\tcopy_headers X-Nexus-User X-Nexus-Role",
                     f"{indent}}}",
                     f"{indent}reverse_proxy {upstream}",
