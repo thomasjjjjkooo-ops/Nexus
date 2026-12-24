@@ -9,10 +9,9 @@ import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
 from time import time
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID, uuid4
 
 from alembic.config import Config
@@ -20,7 +19,7 @@ from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, SecretStr, StringConstraints, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, literal_column, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -29,7 +28,6 @@ from nexus_server import backup as backup_core
 from nexus_server.adapters.backup_storage import (
     BackupStorageAdapter,
     RemoteFileItem,
-    RemoteStorageKind,
     RemoteTestResult,
 )
 from nexus_server.alerts import AlertManager
@@ -37,6 +35,13 @@ from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
 from nexus_server.config import Settings
 from nexus_server.db import ApplicationPassword, BackupRecord, BackupSchedule
+from nexus_server.domain_types import (
+    BackupStatus,
+    BackupTrigger,
+    RemoteStorageKind,
+    RemoteSyncStatus,
+    VerificationStatus,
+)
 from nexus_server.network import WebURL
 from nexus_server.problem import NO_CACHE, ApiProblem
 from nexus_server.secrets import Vault
@@ -48,7 +53,11 @@ Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
 ]
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{4,199}\.nxsbak$")
-ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+ALEMBIC_INI = Path(
+    os.environ.get(
+        "NEXUS_ALEMBIC_CONFIG", Path(__file__).resolve().parents[2] / "alembic.ini"
+    )
+)
 
 
 class BackupStatusView(BaseModel):
@@ -67,12 +76,12 @@ class BackupRecordView(BaseModel):
     size_bytes: int
     sha256: str
     db_revision: str
-    trigger: Literal["manual", "scheduled"]
-    status: Literal["ready", "failed", "pruned"]
+    trigger: BackupTrigger
+    status: BackupStatus
     verified_at: int | None
-    verify_status: Literal["valid", "invalid"] | None
+    verify_status: VerificationStatus | None
     remote_synced_at: int | None
-    remote_status: Literal["synced", "failed"] | None
+    remote_status: RemoteSyncStatus | None
     error: str | None
     created_by: str | None
     created_at: int
@@ -143,12 +152,12 @@ def _record_view(item: BackupRecord) -> BackupRecordView:
         size_bytes=item.size_bytes,
         sha256=item.sha256,
         db_revision=item.db_revision,
-        trigger=item.trigger,  # type: ignore[arg-type]
-        status=item.status,  # type: ignore[arg-type]
+        trigger=item.trigger,
+        status=item.status,
         verified_at=item.verified_at,
-        verify_status=item.verify_status,  # type: ignore[arg-type]
+        verify_status=item.verify_status,
         remote_synced_at=item.remote_synced_at,
-        remote_status=item.remote_status,  # type: ignore[arg-type]
+        remote_status=item.remote_status,
         error=item.error,
         created_by=item.created_by,
         created_at=item.created_at,
@@ -162,7 +171,7 @@ def _schedule_view(item: BackupSchedule) -> BackupScheduleView:
         enabled=item.enabled,
         interval_hours=item.interval_hours,
         retention_count=item.retention_count,
-        remote_kind=item.remote_kind,  # type: ignore[arg-type]
+        remote_kind=item.remote_kind,
         remote_url=item.remote_url,
         remote_username=item.remote_username,
         has_remote_secret=bool(item.remote_secret_encrypted),
@@ -174,6 +183,11 @@ def _schedule_view(item: BackupSchedule) -> BackupScheduleView:
         created_at=item.created_at,
         updated_at=item.updated_at,
     )
+
+
+def _newest_first():
+    # UUIDs are random. Use SQLite insertion order for snapshots in the same second.
+    return BackupRecord.created_at.desc(), literal_column("rowid").desc()
 
 
 def _file_sha256(path: Path) -> str:
@@ -239,7 +253,12 @@ class BackupManager:
             raise ApiProblem(
                 503, "backup_not_configured", "Backup directory is not configured."
             )
-        directory.mkdir(parents=True, exist_ok=True)
+        try:
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError as error:
+            raise ApiProblem(
+                500, "backup_io_failed", "Cannot access the backup directory."
+            ) from error
         return key, source, directory
 
     def _safe_archive_path(self, filename: str) -> Path:
@@ -250,8 +269,8 @@ class BackupManager:
             raise ApiProblem(
                 503, "backup_not_configured", "Backup directory is not configured."
             )
-        target = (directory / filename).resolve()
-        if target.parent != directory.resolve():
+        target = directory / filename
+        if target.is_symlink() or target.resolve().parent != directory.resolve():
             raise ApiProblem(400, "backup_invalid_name", "Invalid backup filename.")
         return target
 
@@ -259,11 +278,19 @@ class BackupManager:
         self,
         *,
         actor: str | None,
-        trigger: Literal["manual", "scheduled"] = "manual",
+        trigger: BackupTrigger = "manual",
         schedule_id: str | None = None,
     ) -> BackupRecord:
         with self._lock:
             key, source, directory = self._require_ready()
+            schedule = None
+            if schedule_id is not None:
+                with Session(self.engine) as db:
+                    schedule = db.get(BackupSchedule, schedule_id)
+                    if schedule is None:
+                        raise ApiProblem(
+                            404, "backup_schedule_missing", "Backup schedule not found."
+                        )
             now = int(time())
             stamp = datetime.fromtimestamp(now, tz=UTC).strftime("%Y%m%d-%H%M%S")
             record_id = str(uuid4())
@@ -274,7 +301,11 @@ class BackupManager:
                 size_bytes = target.stat().st_size
                 sha256 = _file_sha256(target)
             except (ValueError, OSError, sqlite3.Error) as error:
-                err_msg = str(error)[:400]
+                err_msg = (
+                    str(error)[:400]
+                    if isinstance(error, ValueError)
+                    else "Check backup directory access and database integrity."
+                )
                 if self.alerts is not None:
                     try:
                         self.alerts.dispatch_event(
@@ -292,33 +323,25 @@ class BackupManager:
             remote_status: str | None = None
             remote_synced_at: int | None = None
             remote_error: str | None = None
-            retention_count: int | None = None
+            secret_val: str | None = None
 
-            if schedule_id is not None:
-                with Session(self.engine) as db:
-                    sched = db.get(BackupSchedule, schedule_id)
-                    if sched is not None:
-                        retention_count = sched.retention_count
-                        if sched.remote_kind and sched.remote_url:
-                            secret_val = (
-                                self.vault.open(sched.remote_secret_encrypted)
-                                if sched.remote_secret_encrypted
-                                else None
-                            )
-                            try:
-                                self.storage.upload(
-                                    kind=sched.remote_kind,  # type: ignore[arg-type]
-                                    base_url=sched.remote_url,
-                                    filename=filename,
-                                    archive_path=target,
-                                    username=sched.remote_username,
-                                    secret_value=secret_val,
-                                )
-                                remote_status = "synced"
-                                remote_synced_at = int(time())
-                            except ApiProblem as problem:
-                                remote_status = "failed"
-                                remote_error = problem.message[:400]
+            # No SQLite transaction should be open while waiting on remote storage.
+            if schedule and schedule.remote_kind and schedule.remote_url:
+                try:
+                    secret_val = self.vault.open(schedule.remote_secret_encrypted)
+                    self.storage.upload(
+                        kind=schedule.remote_kind,
+                        base_url=schedule.remote_url,
+                        filename=filename,
+                        archive_path=target,
+                        username=schedule.remote_username,
+                        secret_value=secret_val,
+                    )
+                    remote_status = "synced"
+                    remote_synced_at = int(time())
+                except ApiProblem as problem:
+                    remote_status = "failed"
+                    remote_error = problem.message[:400]
 
             with Session(self.engine, expire_on_commit=False) as db:
                 record = BackupRecord(
@@ -345,7 +368,9 @@ class BackupManager:
                     sched = db.get(BackupSchedule, schedule_id)
                     if sched is not None:
                         sched.last_run_at = now
-                        sched.next_run_at = now + sched.interval_hours * 3600
+                        sched.next_run_at = (
+                            now + sched.interval_hours * 3600 if sched.enabled else None
+                        )
                         sched.last_status = (
                             "failed" if remote_status == "failed" else "success"
                         )
@@ -353,8 +378,8 @@ class BackupManager:
                         sched.updated_at = now
                 db.commit()
 
-            if schedule_id is not None and retention_count is not None:
-                self._apply_retention(schedule_id, retention_count)
+            if schedule is not None:
+                self._apply_retention(schedule, remote_status == "synced", secret_val)
 
             if remote_status == "failed" and self.alerts is not None:
                 try:
@@ -371,70 +396,65 @@ class BackupManager:
 
             return record
 
-    def _apply_retention(self, schedule_id: str, keep: int) -> None:
-        with Session(self.engine) as db:
-            sched = db.get(BackupSchedule, schedule_id)
-            ready = list(
-                db.scalars(
-                    select(BackupRecord)
-                    .where(
-                        BackupRecord.schedule_id == schedule_id,
-                        BackupRecord.status == "ready",
-                    )
-                    .order_by(BackupRecord.created_at.desc(), BackupRecord.id.desc())
-                )
-            )
-            expired = ready[keep:]
-            remote_cfg: tuple[RemoteStorageKind, str, str | None, str | None] | None = (
-                None
-            )
-            if (
-                expired
-                and sched is not None
-                and sched.remote_prune
-                and sched.remote_kind
-                and sched.remote_url
-            ):
-                secret_val = (
-                    self.vault.open(sched.remote_secret_encrypted)
-                    if sched.remote_secret_encrypted
-                    else None
-                )
-                remote_cfg = (
-                    sched.remote_kind,  # type: ignore[arg-type]
-                    sched.remote_url,
-                    sched.remote_username,
-                    secret_val,
-                )
-            for old in expired:
+    def _apply_retention(
+        self, schedule: BackupSchedule, synced: bool, secret_val: str | None
+    ) -> None:
+        # A failed upload must never evict the last good remote copy. Count local
+        # archives and successful uploads independently, including retryable deletes.
+        expired = (
+            select(BackupRecord)
+            .where(BackupRecord.schedule_id == schedule.id)
+            .order_by(*_newest_first())
+            .offset(schedule.retention_count)
+        )
+        with Session(self.engine, expire_on_commit=False) as db:
+            for old in db.scalars(expired.where(BackupRecord.status == "ready")).all():
                 try:
-                    path = self._safe_archive_path(old.filename)
-                    if path.exists():
-                        path.unlink()
+                    self._safe_archive_path(old.filename).unlink(missing_ok=True)
                 except (ApiProblem, OSError):
                     logger.warning(
                         "Could not remove expired backup file %s.", old.filename
                     )
-                if remote_cfg is not None and old.remote_status == "synced":
-                    try:
-                        self.storage.delete_remote(
-                            kind=remote_cfg[0],
-                            base_url=remote_cfg[1],
-                            filename=old.filename,
-                            username=remote_cfg[2],
-                            secret_value=remote_cfg[3],
-                        )
-                    except ApiProblem:
-                        logger.warning(
-                            "Could not prune remote backup archive %s.", old.filename
-                        )
+                    continue
                 old.status = "pruned"
-            if expired:
+            db.commit()
+
+        if not (
+            synced
+            and schedule.remote_prune
+            and schedule.remote_kind
+            and schedule.remote_url
+        ):
+            return
+        with Session(self.engine) as db:
+            remote = db.scalars(
+                expired.where(BackupRecord.remote_status == "synced")
+            ).all()
+        for old in remote:
+            try:
+                self.storage.delete_remote(
+                    kind=schedule.remote_kind,
+                    base_url=schedule.remote_url,
+                    filename=old.filename,
+                    username=schedule.remote_username,
+                    secret_value=secret_val,
+                )
+            except ApiProblem:
+                logger.warning(
+                    "Could not prune remote backup archive %s.", old.filename
+                )
+                continue
+            with Session(self.engine) as db:
+                db.execute(
+                    update(BackupRecord)
+                    .where(BackupRecord.id == old.id)
+                    .values(remote_status=None, remote_synced_at=None)
+                )
                 db.commit()
 
     def verify_snapshot(self, record_id: str, actor: str) -> BackupRecord:
         with self._lock:
-            key, _, _ = self._require_ready()
+            key, source, _ = self._require_ready()
             with Session(self.engine, expire_on_commit=False) as db:
                 record = db.get(BackupRecord, record_id)
                 if record is None:
@@ -456,8 +476,15 @@ class BackupManager:
                         "Backup archive file is missing on disk.",
                     )
                 now = int(time())
+                # Snapshot verification can be slow. Release SQLite's writer lock
+                # during file I/O while the manager lock protects the record.
+                db.commit()
                 try:
-                    with TemporaryDirectory(prefix="nexus-verify-") as tmp:
+                    if _file_sha256(archive) != record.sha256:
+                        raise ValueError(
+                            "Archive checksum does not match the backup record."
+                        )
+                    with backup_core.snapshot_directory(source) as tmp:
                         backup_core.restore(
                             archive,
                             Path(tmp) / "verified.db",
@@ -474,7 +501,7 @@ class BackupManager:
                 except (InvalidTag, ValueError, OSError, sqlite3.Error) as error:
                     record.verify_status = "invalid"
                     record.verified_at = now
-                    record.error = str(error)[:400]
+                    record.error = "Backup archive verification failed."
                     db.add(
                         audit_event(
                             actor, "backup.verify", record.filename, outcome="failed"
@@ -482,7 +509,7 @@ class BackupManager:
                     )
                     db.commit()
                     raise ApiProblem(
-                        422, "backup_corrupted", f"Backup verification failed: {error}"
+                        422, "backup_corrupted", "Backup archive verification failed."
                     ) from error
 
     def delete_snapshot(self, record_id: str, actor: str) -> None:
@@ -491,13 +518,11 @@ class BackupManager:
             if record is None:
                 raise ApiProblem(404, "backup_missing", "Backup record not found.")
             try:
-                archive = self._safe_archive_path(record.filename)
-                if archive.exists():
-                    archive.unlink()
-            except (ApiProblem, OSError):
-                logger.warning(
-                    "Backup archive %s could not be unlinked.", record.filename
-                )
+                self._safe_archive_path(record.filename).unlink(missing_ok=True)
+            except OSError as error:
+                raise ApiProblem(
+                    500, "backup_io_failed", "Could not remove the backup archive."
+                ) from error
             db.add(audit_event(actor, "backup.delete", record.filename))
             db.delete(record)
             db.commit()
@@ -593,11 +618,7 @@ def backup_status(request: Request, _admin: Admin) -> BackupStatusView:
 @router.get("", operation_id="listBackups")
 def list_backups(request: Request, _admin: Admin) -> list[BackupRecordView]:
     with Session(request.app.state.engine) as db:
-        rows = db.scalars(
-            select(BackupRecord)
-            .order_by(BackupRecord.created_at.desc(), BackupRecord.id.desc())
-            .limit(200)
-        )
+        rows = db.scalars(select(BackupRecord).order_by(*_newest_first()).limit(200))
         return [_record_view(item) for item in rows]
 
 
@@ -708,16 +729,33 @@ def _apply_schedule_fields(
             payload.remote_secret.get_secret_value() if payload.remote_secret else None
         )
         has_secret_update = True
+    changed = (item.remote_kind, item.remote_url, item.remote_username) != (
+        payload.remote_kind,
+        remote_url,
+        resolved_user,
+    )
+    if changed and item.remote_url:
+        # Old archives belong to the previous destination and must not be pruned
+        # from the new one, even if both endpoints are allowlisted.
+        db.execute(
+            update(BackupRecord)
+            .where(BackupRecord.schedule_id == item.id)
+            .values(remote_status=None, remote_synced_at=None)
+        )
     item.name = payload.name
     item.enabled = payload.enabled
     item.interval_hours = payload.interval_hours
     item.retention_count = payload.retention_count
     item.remote_kind = payload.remote_kind
     item.remote_url = remote_url
-    item.remote_username = resolved_user
-    item.remote_prune = payload.remote_prune if payload.remote_kind else False
-    if has_secret_update:
-        item.remote_secret_encrypted = request.app.state.ai_vault.seal(resolved_secret)
+    item.remote_username = resolved_user if remote_url else None
+    item.remote_prune = (
+        payload.remote_prune if payload.remote_kind == "webdav" else False
+    )
+    if has_secret_update or changed or not remote_url:
+        item.remote_secret_encrypted = (
+            request.app.state.ai_vault.seal(resolved_secret) if remote_url else None
+        )
     item.next_run_at = (
         (now + payload.interval_hours * 3600) if payload.enabled else None
     )
@@ -743,7 +781,7 @@ def _load_schedule_remote(
     )
     return (
         sched,
-        sched.remote_kind,  # type: ignore[return-value]
+        sched.remote_kind,
         sched.remote_url,
         sched.remote_username,
         secret_val,
@@ -760,44 +798,49 @@ def test_remote_backup(
 ) -> RemoteTestResult:
     with Session(request.app.state.engine) as db:
         if payload.schedule_id is not None:
-            _, kind, url, username, secret_val = _load_schedule_remote(
-                db, request, payload.schedule_id
-            )
-            if payload.remote_kind is not None:
-                kind = payload.remote_kind
-            if payload.remote_url is not None:
-                url = str(payload.remote_url)
-            if payload.remote_username is not None:
-                username = payload.remote_username
-            if payload.remote_secret_ref is not None:
-                v_user, v_secret = _resolve_password_ref(
-                    db, request, payload.remote_secret_ref
-                )
-                username = username or v_user
-                secret_val = v_secret
-            elif payload.remote_secret is not None:
-                secret_val = payload.remote_secret.get_secret_value()
-        else:
-            if payload.remote_kind is None or payload.remote_url is None:
+            sched = db.get(BackupSchedule, str(payload.schedule_id))
+            if sched is None:
                 raise ApiProblem(
-                    422,
-                    "backup_remote_not_configured",
-                    "Specify both remote_kind and remote_url.",
+                    404, "backup_schedule_missing", "Backup schedule not found."
                 )
-            kind = payload.remote_kind
-            url = str(payload.remote_url)
-            username = payload.remote_username
-            secret_val = (
-                payload.remote_secret.get_secret_value()
-                if payload.remote_secret is not None
-                else None
+            kind = payload.remote_kind or sched.remote_kind
+            url = (
+                str(payload.remote_url).rstrip("/")
+                if payload.remote_url
+                else sched.remote_url
             )
-            if payload.remote_secret_ref is not None:
-                v_user, v_secret = _resolve_password_ref(
-                    db, request, payload.remote_secret_ref
+            same_target = (kind, url) == (sched.remote_kind, sched.remote_url)
+            username = payload.remote_username
+            if same_target and "remote_username" not in payload.model_fields_set:
+                username = sched.remote_username
+            secret_val = None
+            if (
+                same_target
+                and username == sched.remote_username
+                and payload.remote_secret_ref is None
+                and "remote_secret" not in payload.model_fields_set
+            ):
+                secret_val = request.app.state.ai_vault.open(
+                    sched.remote_secret_encrypted
                 )
-                username = username or v_user
-                secret_val = v_secret
+        else:
+            kind = payload.remote_kind
+            url = str(payload.remote_url) if payload.remote_url else None
+            username = payload.remote_username
+            secret_val = None
+        if not kind or not url:
+            raise ApiProblem(
+                422,
+                "backup_remote_not_configured",
+                "Specify both remote_kind and remote_url.",
+            )
+        if payload.remote_secret_ref is not None:
+            v_user, secret_val = _resolve_password_ref(
+                db, request, payload.remote_secret_ref
+            )
+            username = username or v_user
+        elif payload.remote_secret is not None:
+            secret_val = payload.remote_secret.get_secret_value()
     return _manager(request).storage.test_connection(
         kind=kind,
         base_url=url,
@@ -834,16 +877,27 @@ def list_remote_backups(
 def delete_remote_backup(
     identity: UUID, filename: str, request: Request, admin: Admin
 ) -> Response:
-    with Session(request.app.state.engine) as db:
+    with (
+        _manager(request)._lock,
+        Session(request.app.state.engine, expire_on_commit=False) as db,
+    ):
         sched, kind, url, username, secret_val = _load_schedule_remote(
             db, request, identity
         )
+        db.commit()
         _manager(request).storage.delete_remote(
             kind=kind,
             base_url=url,
             filename=filename,
             username=username,
             secret_value=secret_val,
+        )
+        db.execute(
+            update(BackupRecord)
+            .where(
+                BackupRecord.schedule_id == sched.id, BackupRecord.filename == filename
+            )
+            .values(remote_status=None, remote_synced_at=None)
         )
         db.add(
             audit_event(
@@ -865,7 +919,7 @@ def pull_remote_backup(
 ) -> BackupRecordView:
     manager = _manager(request)
     with manager._lock:
-        key, _, _ = manager._require_ready()
+        key, source, _ = manager._require_ready()
         target = manager._safe_archive_path(filename)
         if target.exists():
             raise ApiProblem(
@@ -879,37 +933,54 @@ def pull_remote_backup(
             )
             schedule_id = sched.id
             schedule_name = sched.name
-        size_bytes = manager.storage.download_remote(
-            kind=kind,
-            base_url=url,
-            filename=filename,
-            destination=target,
-            username=username,
-            secret_value=secret_val,
-        )
-        now = int(time())
         try:
-            with TemporaryDirectory(prefix="nexus-pull-verify-") as tmp:
-                revision = backup_core.restore(
-                    target,
-                    Path(tmp) / "verified.db",
-                    key,
-                    config=Config(str(ALEMBIC_INI)),
-                    verify_only=True,
+            # Publish only a completely downloaded, authenticated archive. As
+            # with local snapshots, an existing destination must never be replaced.
+            with backup_core.workspace(target) as directory:
+                staged = directory / "archive"
+                size_bytes = manager.storage.download_remote(
+                    kind=kind,
+                    base_url=url,
+                    filename=filename,
+                    destination=staged,
+                    username=username,
+                    secret_value=secret_val,
                 )
-        except (InvalidTag, ValueError, OSError, sqlite3.Error) as error:
-            target.unlink(missing_ok=True)
+                with backup_core.snapshot_directory(source) as tmp:
+                    revision = backup_core.restore(
+                        staged,
+                        Path(tmp) / "verified.db",
+                        key,
+                        config=Config(str(ALEMBIC_INI)),
+                        verify_only=True,
+                    )
+                sha256 = _file_sha256(staged)
+                staged.chmod(0o600)
+                backup_core.install(staged, target)
+        except FileExistsError as error:
+            raise ApiProblem(
+                409,
+                "backup_already_local",
+                "A backup with this filename already exists.",
+            ) from error
+        except OSError as error:
+            raise ApiProblem(
+                500, "backup_io_failed", "Cannot store downloaded archive."
+            ) from error
+        except (InvalidTag, ValueError, sqlite3.Error) as error:
             raise ApiProblem(
                 422,
                 "backup_corrupted",
-                f"Downloaded archive failed verification: {error}",
+                "Downloaded archive failed verification.",
             ) from error
-        sha256 = _file_sha256(target)
+        now = int(time())
         with Session(request.app.state.engine, expire_on_commit=False) as db:
             existing = db.scalar(
                 select(BackupRecord).where(BackupRecord.filename == filename)
             )
             if existing is not None:
+                existing.schedule_id = schedule_id
+                existing.remote_synced_at = now
                 existing.size_bytes = size_bytes
                 existing.sha256 = sha256
                 existing.db_revision = revision
@@ -986,7 +1057,10 @@ def update_schedule(
     identity: UUID, payload: BackupScheduleInput, request: Request, admin: Admin
 ) -> BackupScheduleView:
     now = int(time())
-    with Session(request.app.state.engine, expire_on_commit=False) as db:
+    with (
+        _manager(request)._lock,
+        Session(request.app.state.engine, expire_on_commit=False) as db,
+    ):
         item = db.get(BackupSchedule, str(identity))
         if item is None:
             raise ApiProblem(
@@ -1033,7 +1107,7 @@ def run_schedule_now(
     dependencies=WRITE,
 )
 def delete_schedule(identity: UUID, request: Request, admin: Admin) -> Response:
-    with Session(request.app.state.engine) as db:
+    with _manager(request)._lock, Session(request.app.state.engine) as db:
         item = db.get(BackupSchedule, str(identity))
         if item is None:
             raise ApiProblem(

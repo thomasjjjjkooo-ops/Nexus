@@ -17,6 +17,8 @@ def test_rfc6238_sha1_vector_and_window():
     assert not verify_totp(rfc_seed_b32, "287082", for_time=150)  # outside +/-1 window
     assert not verify_totp(rfc_seed_b32, "000000", for_time=59)
     assert not verify_totp(rfc_seed_b32, "abc123", for_time=59)
+    assert not verify_totp(rfc_seed_b32, "２８７０８２", for_time=59)
+    assert verify_totp(rfc_seed_b32, totp_code(rfc_seed_b32, for_time=0), for_time=0)
 
 
 def test_secret_uri_and_recovery_codes():

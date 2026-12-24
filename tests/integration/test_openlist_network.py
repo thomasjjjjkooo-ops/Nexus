@@ -59,6 +59,13 @@ def test_caddy_config_webdav_auth_bypass_and_streaming():
     assert "@bypass0 path /dav /dav/* /d /d/* /p /p/*" in rendered
     assert "handle @permitted0 {" in rendered
     assert "handle @bypass0 {" in rendered
+    assert "header_up X-Forwarded-Host {http.request.hostport}" in rendered
+    for header in ("X-Nexus-User", "X-Nexus-Role"):
+        assert rendered.index(f"request_header -{header}") < rendered.index(
+            "handle @bypass0 {"
+        )
+    assert rendered.count("header_up Cookie") == 2
+    assert rendered.count("nexus_portal_session") == 2
     assert "forward_auth http://api:8000 {" in rendered
     assert "flush_interval -1" in rendered
     # Ensure bypass sits inside the IP allowlist guard rather than outside it.
@@ -67,7 +74,19 @@ def test_caddy_config_webdav_auth_bypass_and_streaming():
 
 @pytest.mark.parametrize(
     "bad_path",
-    ["/", "/*", "/__nexus_auth", "/__nexus_auth/login", "/dav/../etc", "dav/*"],
+    [
+        "/",
+        "/*",
+        "/**",
+        "/./*",
+        "/*/files",
+        "/dav/**",
+        "/__nexus_auth",
+        "/__Nexus_auth/*",
+        "/__nexus_auth/login",
+        "/dav/../etc",
+        "dav/*",
+    ],
 )
 def test_ingress_rule_rejects_unsafe_bypass_paths(bad_path: str):
     with pytest.raises(ValidationError):

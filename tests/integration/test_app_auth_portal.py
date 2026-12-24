@@ -2,7 +2,9 @@
 
 import base64
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from time import time
 
 import pytest
@@ -115,6 +117,8 @@ def test_app_auth_crud_snippets_and_rbac(env):
         snip = snippets.json()
         assert "forward_auth" in snip["caddy"]
         assert "header_up -Upgrade" in snip["caddy"]
+        assert "header_up X-Forwarded-Host {http.request.hostport}" in snip["caddy"]
+        assert "header_up Cookie" in snip["caddy"] and PORTAL_COOKIE in snip["caddy"]
         assert (
             "/__nexus_auth/verify?app=comfyui&roles=administrator,developer"
             in snip["caddy"]
@@ -476,6 +480,14 @@ def test_portal_mfa_two_step_and_logout_flow(env):
         assert step2.status_code == 303
         assert step2.headers["location"] == "/queue"
         assert portal.get("/__nexus_auth/verify?app=comfyui").status_code == 200
+        assert portal.get("/__nexus_auth/verify?app=other").status_code == 401
+        assert (
+            portal.get(
+                "/__nexus_auth/verify?app=comfyui",
+                headers={"X-Forwarded-Host": "invalid host"},
+            ).status_code
+            == 401
+        )
 
         # Logout via GET confirmation + POST form clears session
         logout_page = portal.get("/__nexus_auth/logout?app=comfyui")
@@ -488,3 +500,99 @@ def test_portal_mfa_two_step_and_logout_flow(env):
         assert logout_res.status_code == 303
         assert "logged_out=1" in logout_res.headers["location"]
         assert portal.get("/__nexus_auth/verify?app=comfyui").status_code == 401
+
+
+def _enable_mfa(client):
+    _sign_in_console(client, "admin", "admin-strong-password-123")
+    setup = client.post("/api/v1/auth/mfa/setup", headers=WRITE).json()
+    response = client.post(
+        "/api/v1/auth/mfa/enable",
+        json={"code": totp_code(setup["secret"])},
+        headers=WRITE,
+    )
+    assert response.status_code == 200
+    return setup["recovery_codes"][0]
+
+
+def test_concurrent_logins_consume_recovery_code_once(env, monkeypatch):
+    app, *_ = env
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        recovery = _enable_mfa(client)
+        # Both requests finish password verification before either continues.
+        verified = Barrier(2, timeout=10)
+        release = app.state.password_slots.release
+
+        def release_and_wait():
+            release()
+            verified.wait()
+
+        monkeypatch.setattr(app.state.password_slots, "release", release_and_wait)
+
+        def login():
+            return client.post(
+                "/api/v1/auth/login",
+                json={
+                    "username": "admin",
+                    "password": "admin-strong-password-123",
+                    "recovery_code": recovery,
+                },
+                headers=WRITE,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(login) for _ in range(2)]
+        assert sorted(item.result().status_code for item in results) == [200, 401]
+        assert client.get("/api/v1/auth/mfa").json()["recovery_remaining"] == 7
+
+
+@pytest.mark.parametrize("change", ["reset", "password"])
+def test_portal_challenge_expires_on_credential_change(env, change):
+    app, *_ = env
+    with TestClient(app, base_url="http://127.0.0.1", follow_redirects=False) as client:
+        recovery = _enable_mfa(client)
+        page = client.get("/__nexus_auth/login?app=comfyui")
+        csrf = _extract_input(page.text, "csrf_token")
+        first_step = client.post(
+            "/__nexus_auth/login",
+            data={
+                "csrf_token": csrf,
+                "app": "comfyui",
+                "username": "admin",
+                "password": "admin-strong-password-123",
+            },
+        )
+        challenge = _extract_input(first_step.text, "mfa_token")
+        if change == "reset":
+            result = client.post("/api/v1/users/1/reset-mfa", headers=WRITE)
+        else:
+            result = client.post(
+                "/api/v1/auth/password",
+                json={
+                    "current_password": "admin-strong-password-123",
+                    "new_password": "updated-strong-password-234",
+                },
+                headers=WRITE,
+            )
+        assert result.status_code == 204
+        response = client.post(
+            "/__nexus_auth/login",
+            data={
+                "csrf_token": csrf,
+                "app": "comfyui",
+                "mfa_token": challenge,
+                "totp_code": recovery,
+            },
+        )
+        assert response.status_code == 401
+        assert PORTAL_COOKIE not in response.cookies
+
+
+def test_portal_rejects_invalid_form_values(env):
+    app, *_ = env
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.get("/__nexus_auth/login")
+        for route in ("login", "logout"):
+            path = "/__nexus_auth/" + route
+            assert client.post(path, data={"csrf_token": "未设置"}).status_code == 403
+            assert client.post(path, content=b"a=1&" * 33).status_code == 400
+            assert client.post(path, content=b"x" * 8193).status_code == 413

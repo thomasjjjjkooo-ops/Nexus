@@ -1,5 +1,25 @@
 # Change Log
 
+## 未发布
+
+### 升级前后需核对的事项
+
+- 修复 SQLite 从 `0024` 升级到 `0025` 时可能清空 `backup_records.schedule_id` 的问题，并修复 `0012`、`0016`、`0018`、`0025` 有关联数据时的降级。数据库版本仍为 `0025`。已用旧脚本升级的库请对照[升级前备份](docs/deployment/production.md#备份和恢复)核对计划关联，升级不会自动重建已丢失的关联。
+- 旧版钉钉渠道请重新保存或执行[密钥轮换](docs/deployment/production.md#密钥文件和轮换)，使已有访问令牌改用加密存储。更换通知、模型、MCP、OpenList 或远程备份目标后，请为新目标配置凭据。
+- 应用门户会话绑定应用和主机。调整路由后可能需要重新登录。免登录规则仅支持明确的路径前缀及可选的末尾 `/*`。OpenList 宿主机挂载需要 API 和 Docker 守护进程都能看到[相同的绝对目录](docs/deployment/openlist.md#mounting-host-directories)。
+
+### 修复与验证
+
+- 修复并发登录重复消费 MFA 恢复码、启用 MFA 后可重复初始化、门户会话串用和 Caddy 转发身份头及管理 Cookie 的问题。修正告警与 Ollama 审计字段，校验 SMTP 服务器证书。
+- 修复机器人返回业务错误或 SMTP 部分拒收时仍记录为发送成功的问题。代理转发机器人通知时请保留[原服务的 JSON 回执](docs/security/foundation.md)。
+- 修复容器升级回滚丢失密码绑定、Compose 变量替换改写模板和密码、OpenList 重置密码时凭据进入宿主机命令行的问题。备份下载经校验再发布，分开执行本地与远程保留策略，避免上游故障误删有效副本。
+- 修复外部服务请求长时间占用 SQLite 写锁、部分过期请求覆盖新配置、MCP 初始化与 SSE 会话处理、异常模型回复引发内部错误的问题。控制台按需加载二级页面，开发和生产代理均支持 `/mcp/v1/`。
+- 区分工作流提交和画廊筛选控件的无障碍名称。修复 Windows 验收密钥换行导致 llama.cpp 拒绝请求的问题。计算验收支持真实的 NVIDIA 指标上报，并将 Windows 验收模型与网关证书放在独立的临时卷中。
+- 修复零值监控指标丢失、同名模型目录冲突、停用清点或撤销节点后仍计入模型总数和大清单导致 Agent 心跳超限的问题。Agent 构建工具链更新到 [Go 1.26.12](https://go.dev/doc/devel/release#go1.26.12)。
+- 在 Windows、Docker Desktop Linux 容器、Python 3.12.13、SQLite 3.50.4、Node.js 24.16.0 和 Go 1.26.12 上验证。覆盖数据库迁移、API、Chromium、Windows 与 Linux Agent、部署回滚、应用登录、OIDC、备份恢复、NVIDIA 显存上报和 CPU 推理。
+- 真实服务验证包括 OpenList 4.2.0、Syncthing 2.1.7、Ollama 0.20.0、LM Studio v1、MCP Python SDK、Caddy、Mihomo 和 sing-box。SMTP 和 HTTPS 投递针对本地测试接收端验证。
+- Docker Desktop 验收使用独立临时卷存放证书、模型和备份。受容器内存限制，使用同一套 LiteLLM、PostgreSQL 和 llama.cpp b12949 服务分阶段验证 Open WebUI、code-server、SillyTavern 和 ComfyUI。全部客户端同时驻留、真实 GPU 推理和外部通知服务投递仍待验证。
+
 ## v1.1.0 · 2026-12-05
 
 - 新增 **通用应用登录页面与 Forward-Auth 网关（`/__nexus_auth/*` 与 `/app-auth`）**：

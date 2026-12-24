@@ -319,6 +319,21 @@ def test_encrypted_backup_restore_and_secret_rotation(instance, tmp_path):
         db.add(app_data("Retained storage"))
         enroll(db, ISSUER, "one", "backup-viewer", "viewer")
         db.add(
+            User(
+                username="local-admin",
+                password_hash=db.get(User, 1).password_hash,
+                role="administrator",
+            )
+        )
+        db.add(
+            User(
+                username="retired",
+                password_hash=db.get(User, 1).password_hash,
+                role="operator",
+                disabled=True,
+            )
+        )
+        db.add(
             AiClientKey(
                 id=str(uuid4()),
                 name="client",
@@ -382,6 +397,14 @@ def test_encrypted_backup_restore_and_secret_rotation(instance, tmp_path):
             assert db.scalar(select(AiClientKey.revoked_at)) is not None
             assert db.scalar(
                 select(User.disabled).where(User.username == "backup-viewer")
+            )
+            assert (
+                db.scalar(select(User.disabled).where(User.username == "local-admin"))
+                is False
+            )
+            assert (
+                db.scalar(select(User.disabled).where(User.username == "retired"))
+                is True
             )
             assert db.scalar(select(ComputeJob.state)) == "interrupted"
             assert (

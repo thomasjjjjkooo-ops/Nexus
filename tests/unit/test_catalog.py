@@ -91,6 +91,36 @@ def test_caddy_plan_requires_declared_version_ports_and_environment():
         assert raised.value.code == code
 
 
+def test_compose_keeps_template_values_literal(tmp_path):
+    template = load_catalog(CATALOG)["openlist"]
+    directory = tmp_path / "$MEDIA"
+    directory.mkdir()
+    template.runtime.entrypoint = ["$ENTRY"]
+    template.versions[0].command = ["$COMMAND"]
+    template.runtime.configs = {"/etc/$FILE": "$CONFIG"}
+    template.healthcheck.command = ["$CHECK"]
+    plan = make_plan(
+        template,
+        DeployInput(
+            template_id="openlist",
+            name="Files",
+            version=template.versions[0].version,
+            ports={"http": 8086},
+            host_binds=[{"source": str(directory), "target_name": "media"}],
+        ),
+        "preview",
+        "nexusapp-preview",
+        allowed_bind_roots=(tmp_path,),
+    )
+    service = safe_load(plan.compose_yaml)["services"]["app"]
+    assert service["entrypoint"] == ["$$ENTRY"]
+    assert service["command"] == ["$$COMMAND"]
+    assert service["configs"][0]["target"] == "/etc/$$FILE"
+    assert service["healthcheck"]["test"] == ["CMD", "$$CHECK"]
+    assert service["volumes"][-1]["source"].endswith("$$MEDIA")
+    assert plan.host_binds[0].source == str(directory.resolve())
+
+
 def test_secret_environment_binding_and_custom_yaml_security():
     qdrant = load_catalog(CATALOG)["qdrant"]
     entry_id = "11111111-2222-3333-4444-555555555555"
@@ -128,6 +158,8 @@ def test_secret_environment_binding_and_custom_yaml_security():
 
     assert _format_dotenv_value("a$b") == "'a$b'"
     assert _format_dotenv_value("a'b$c") == '"a\'b$$c"'
+    assert _format_dotenv_value("abc\\") == '"abc\\\\"'
+    assert _format_dotenv_value("a\r\nb") == '"a\\r\\nb"'
 
     valid_yaml = """
 id: custom-app

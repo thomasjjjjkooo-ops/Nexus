@@ -74,7 +74,7 @@ dc exec api python -m nexus_server.accounts reset-local
 
 管理员的密码管理器也使用 `NEXUS_AI_ENCRYPTION_KEY_FILE`。应用密码使用该密钥派生的独立密钥加密。恢复密码记录需要归档、备份解密密钥和创建归档时使用的应用密码加密密钥。迁移到 `0009` 前先备份，降级到 `0008` 会删除密码记录表。
 
-轮换 Nexus 加密密钥时先创建备份。停止 API 写入，使用短期 Compose 叠加挂载上一把密钥，并将 `NEXUS_AI_PREVIOUS_KEY_FILE` 指向容器内旧密钥，将当前 key 路径指向新密钥。执行 `dc run --rm --no-deps api python -m nexus_server.rotate_secrets`。命令在一个事务内重新加密供应商凭据和密码管理器中的应用密码。成功后移除上一把密钥的挂载，启动 API 并复查模型连接与密码管理器。单独封存与保留备份对应的历史密钥。接入的供应商密钥可从模型网关原地轮换。数据库密码与 LiteLLM 密钥轮换按各自服务的流程执行，LiteLLM 的持久盐与现有数据库一同保留。
+轮换 Nexus 加密密钥时先创建备份。停止 API 写入，使用短期 Compose 叠加挂载上一把密钥，并将 `NEXUS_AI_PREVIOUS_KEY_FILE` 指向容器内旧密钥，将当前 key 路径指向新密钥。执行 `dc run --rm --no-deps api python -m nexus_server.rotate_secrets`。该命令在一个事务内重新加密供应商和模型服务凭据、密码管理器中的应用密码、MFA 密钥、告警渠道凭据、远程备份凭据、OpenList 和 MCP 凭据。旧版钉钉渠道中的明文访问令牌会在本次轮换或重新保存渠道时转为密文。成功后移除上一把密钥的挂载，启动 API 并复查模型连接与密码管理器。单独封存与保留备份对应的历史密钥。接入的供应商密钥可从模型网关原地轮换。数据库密码与 LiteLLM 密钥轮换按各自服务的流程执行，LiteLLM 的持久盐与现有数据库一同保留。
 
 ## 从 v1.0.0 升级到 v1.1.0
 
@@ -87,6 +87,10 @@ dc exec api python -m nexus_server.accounts reset-local
 ## 备份和恢复
 
 备份使用 SQLite 在线快照和带认证的 AES-256-GCM 加密。使用秘密管理器生成单独的 32 字节随机密钥并以 Base64URL 保存。归档保存在挂载到 `/backups` 的受限目录，验证命令会检查加密认证、SQLite 完整性和 Alembic 修订版。备份失败时不会发布最终文件。存档和密钥分别转存，定期在空的数据卷里演练恢复。
+
+使用 `compose.backup.yaml` 后，Web 管理页和 CLI 均将归档写入容器内的 `/backups`，对应宿主机的 `NEXUS_BACKUP_DIRECTORY`。Web 页面只登记自己创建或拉取的归档。创建归档时，API 优先在数据库所在卷的私有临时目录中生成明文快照，目录不可写时使用系统临时目录。请为该卷预留至少一份数据库副本的空间并限制访问权限。
+
+使用旧版 `0025` 脚本升级过的部署，请将计划备份的记录 ID 和计划 ID 与升级前的加密备份比对。旧脚本重建计划表时可能清空历史关联，导致这些记录不再参与计划保留策略。已升级的数据库不会重新执行该脚本。先将旧备份恢复到独立目录核对，避免覆盖当前数据或按文件名猜测计划归属。
 
 ```sh
 export NEXUS_BACKUP_DIRECTORY=/secure/nexus/backups

@@ -114,6 +114,10 @@ def test_user_session_governance_password_change_and_totp_mfa(tmp_path, monkeypa
             )
             assert good_enable.status_code == 200
             assert good_enable.json()["enabled"] is True
+            repeated = ops_client.post("/api/v1/auth/mfa/setup", headers=WRITE)
+            assert repeated.status_code == 409
+            assert repeated.json()["error"]["code"] == "mfa_already_enabled"
+            assert ops_client.get("/api/v1/auth/mfa").json()["enabled"] is True
 
             # Verify master key rotation rewraps user_mfa.secret_encrypted cleanly.
             with Session(app.state.engine) as db:

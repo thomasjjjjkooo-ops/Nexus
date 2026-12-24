@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 from time import time
-from typing import Literal, cast
+from typing import Literal, NotRequired, TypedDict, cast
 from uuid import uuid4
 
 import psutil
@@ -83,6 +83,17 @@ DEFAULT_THRESHOLDS: dict[AlertEventType, float | None] = {
 MAX_DELIVERY_HISTORY = 500
 
 
+class PendingAlert(TypedDict):
+    subject: str
+    summary: str
+    severity: AlertSeverity
+    target_name: str
+    metadata: dict[str, object]
+    metric_value: NotRequired[float]
+    target_id: NotRequired[str]
+    node_in_maintenance: NotRequired[bool]
+
+
 @dataclass(frozen=True)
 class EvaluationStats:
     triggered: int = 0
@@ -121,57 +132,76 @@ class AlertManager:
         self.database_url = database_url
         self._lock = Lock()
 
-    def send_test(self, channel_id: str) -> AlertDelivery:
-        now = int(time())
-        with Session(self.engine, expire_on_commit=False) as database:
-            channel = database.get(AlertChannel, channel_id)
-            if channel is None:
-                raise ApiProblem(
-                    404, "alert_channel_not_found", "Alert channel not found."
-                )
-            secret_value = (
-                self.vault.open(channel.secret_encrypted)
-                if channel.secret_encrypted
-                else None
-            )
-            payload = NotificationPayload(
-                event_type="channel_test",
-                severity="info",
-                subject=f"Test notification · {channel.name}",
-                summary="Nexus alert notification channel verified successfully.",
-                occurred_at=datetime.fromtimestamp(now, UTC),
-                metadata={"channel_id": channel.id, "kind": channel.kind},
-            )
-            status = "sent"
-            error_msg: str | None = None
+    def _deliver(
+        self,
+        channel: AlertChannel,
+        payload: NotificationPayload,
+        *,
+        rule_id: str | None = None,
+        previous_at: int | None = None,
+        suppressed: bool = False,
+    ) -> AlertDelivery:
+        timestamp = int(payload.occurred_at.timestamp())
+        status = "suppressed" if suppressed else "sent"
+        error = "node_maintenance" if suppressed else None
+        if not suppressed:
             try:
+                config = dict(channel.config or {})
+                if encrypted := config.pop("access_token_encrypted", None):
+                    config["access_token"] = self.vault.open(encrypted)
                 self.adapter.send(
                     kind=cast(ChannelKind, channel.kind),
                     target=channel.target,
-                    config=channel.config or {},
-                    secret_value=secret_value,
+                    config=config,
+                    secret_value=self.vault.open(channel.secret_encrypted),
                     payload=payload,
                 )
             except ApiProblem as problem:
                 status = "failed"
-                error_msg = problem.message[:240]
+                error = problem.message[:240]
+
+        # A rule or channel can be removed while the network request is in flight.
+        with Session(self.engine, expire_on_commit=False) as database:
+            rule = database.get(AlertRule, rule_id) if rule_id else None
+            if status == "failed" and rule and rule.last_triggered_at == timestamp:
+                rule.last_triggered_at = previous_at
             delivery = AlertDelivery(
                 id=str(uuid4()),
-                rule_id=None,
-                channel_id=channel.id,
+                rule_id=rule.id if rule else None,
+                channel_id=channel.id
+                if database.get(AlertChannel, channel.id)
+                else None,
                 channel_name=channel.name,
-                event_type="channel_test",
-                severity="info",
+                event_type=payload.event_type,
+                severity=payload.severity,
                 subject=payload.subject[:200],
                 summary=payload.summary[:500],
                 status=status,
-                error=error_msg,
-                created_at=now,
+                error=error,
+                created_at=timestamp,
             )
             database.add(delivery)
             self._prune_deliveries(database)
             database.commit()
             return delivery
+
+    def send_test(self, channel_id: str) -> AlertDelivery:
+        with Session(self.engine) as database:
+            channel = database.get(AlertChannel, channel_id)
+            if channel is None:
+                raise ApiProblem(
+                    404, "alert_channel_not_found", "Alert channel not found."
+                )
+        return self._deliver(
+            channel,
+            NotificationPayload(
+                event_type="channel_test",
+                severity="info",
+                subject=f"Test notification · {channel.name}",
+                summary="Nexus alert notification channel verified successfully.",
+                metadata={"channel_id": channel.id, "kind": channel.kind},
+            ),
+        )
 
     def dispatch_event(
         self,
@@ -188,107 +218,67 @@ class AlertManager:
         now: int | None = None,
     ) -> EvaluationStats:
         timestamp = int(time()) if now is None else now
-        triggered = 0
-        suppressed = 0
-        failed = 0
+        triggered = suppressed = failed = 0
+        payload = NotificationPayload(
+            event_type=event_type,
+            severity=severity,
+            subject=subject[:200],
+            summary=summary[:500],
+            occurred_at=datetime.fromtimestamp(timestamp, UTC),
+            metadata=metadata or {},
+        )
         with Session(self.engine) as database:
-            rows = database.execute(
-                select(AlertRule, AlertChannel)
-                .join(AlertChannel, AlertRule.channel_id == AlertChannel.id)
-                .where(
-                    AlertRule.event_type == event_type,
-                    AlertRule.enabled.is_(True),
-                    AlertChannel.enabled.is_(True),
+            rule_ids = list(
+                database.scalars(
+                    select(AlertRule.id)
+                    .where(
+                        AlertRule.event_type == event_type, AlertRule.enabled.is_(True)
+                    )
+                    .order_by(AlertRule.name, AlertRule.id)
                 )
-                .order_by(AlertRule.name, AlertRule.id)
-            ).all()
-            if not rows:
-                return EvaluationStats()
-
-            for rule, channel in rows:
+            )
+        for rule_id in rule_ids:
+            with Session(self.engine, expire_on_commit=False) as database:
+                rule = database.get(AlertRule, rule_id)
+                if not rule or not rule.enabled or rule.event_type != event_type:
+                    continue
+                channel = database.get(AlertChannel, rule.channel_id)
+                if not channel or not channel.enabled:
+                    continue
                 if not _matches_filter(
                     rule.target_filter, target_id=target_id, target_name=target_name
                 ):
                     continue
-                if metric_value is not None and rule.threshold is not None:
-                    if metric_value < rule.threshold:
-                        continue
                 if (
-                    rule.last_triggered_at is not None
-                    and rule.cooldown_seconds > 0
-                    and timestamp - rule.last_triggered_at < rule.cooldown_seconds
+                    metric_value is not None
+                    and rule.threshold is not None
+                    and metric_value < rule.threshold
                 ):
                     continue
-                if node_in_maintenance and rule.silence_during_maintenance:
-                    database.add(
-                        AlertDelivery(
-                            id=str(uuid4()),
-                            rule_id=rule.id,
-                            channel_id=channel.id,
-                            channel_name=channel.name,
-                            event_type=event_type,
-                            severity=severity,
-                            subject=subject[:200],
-                            summary=summary[:500],
-                            status="suppressed",
-                            error="node_maintenance",
-                            created_at=timestamp,
-                        )
-                    )
-                    rule.last_triggered_at = timestamp
-                    suppressed += 1
+                previous = rule.last_triggered_at
+                if (
+                    previous is not None
+                    and rule.cooldown_seconds > 0
+                    and timestamp - previous < rule.cooldown_seconds
+                ):
                     continue
-
-                payload = NotificationPayload(
-                    event_type=event_type,
-                    severity=severity,
-                    subject=subject[:200],
-                    summary=summary[:500],
-                    occurred_at=datetime.fromtimestamp(timestamp, UTC),
-                    metadata=metadata or {},
-                )
-                status = "sent"
-                error_msg: str | None = None
-                try:
-                    secret_value = (
-                        self.vault.open(channel.secret_encrypted)
-                        if channel.secret_encrypted
-                        else None
-                    )
-                    self.adapter.send(
-                        kind=cast(ChannelKind, channel.kind),
-                        target=channel.target,
-                        config=channel.config or {},
-                        secret_value=secret_value,
-                        payload=payload,
-                    )
-                except ApiProblem as problem:
-                    status = "failed"
-                    error_msg = problem.message[:240]
-
-                database.add(
-                    AlertDelivery(
-                        id=str(uuid4()),
-                        rule_id=rule.id,
-                        channel_id=channel.id,
-                        channel_name=channel.name,
-                        event_type=event_type,
-                        severity=severity,
-                        subject=payload.subject,
-                        summary=payload.summary,
-                        status=status,
-                        error=error_msg,
-                        created_at=timestamp,
-                    )
-                )
-                if status == "sent":
-                    rule.last_triggered_at = timestamp
-                    triggered += 1
-                else:
-                    failed += 1
-
-            self._prune_deliveries(database)
-            database.commit()
+                # Reserve the cooldown atomically. Release SQLite before any
+                # notification I/O and undo the reservation on delivery failure.
+                rule.last_triggered_at = timestamp
+                database.commit()
+            delivery = self._deliver(
+                channel,
+                payload,
+                rule_id=rule_id,
+                previous_at=previous,
+                suppressed=node_in_maintenance and rule.silence_during_maintenance,
+            )
+            if delivery.status == "sent":
+                triggered += 1
+            elif delivery.status == "suppressed":
+                suppressed += 1
+            else:
+                failed += 1
         return EvaluationStats(
             triggered=triggered, suppressed=suppressed, failed=failed
         )
@@ -296,7 +286,7 @@ class AlertManager:
     def evaluate_system_state(self, *, now: int | None = None) -> EvaluationStats:
         with self._lock:
             timestamp = int(time()) if now is None else now
-            pending: list[tuple[AlertEventType, dict[str, object]]] = []
+            pending: list[tuple[AlertEventType, PendingAlert]] = []
 
             with Session(self.engine) as database:
                 active_types = set(

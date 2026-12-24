@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 from threading import Event, Lock, Thread
 from time import time
 
@@ -8,12 +9,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from nexus_server.adapters.deployment_engine import DeploymentEngine, DockerCommandError
+from nexus_server.alerts import AlertManager
 from nexus_server.catalog import (
     CatalogTemplate,
     DeploymentPlan,
     catalog_template,
     catalog_version,
     load_all_templates,
+    validate_plan_binds,
 )
 from nexus_server.db import (
     Application,
@@ -34,14 +37,16 @@ class DeploymentWorker:
         database: Engine,
         docker: DeploymentEngine,
         templates: dict[str, CatalogTemplate],
-        alerts: object | None = None,
+        alerts: AlertManager | None = None,
         password_vault: Vault | None = None,
+        allowed_bind_roots: tuple[Path, ...] = (),
     ):
         self.database = database
         self.docker = docker
         self.templates = templates
         self.alerts = alerts
         self.password_vault = password_vault
+        self.allowed_bind_roots = allowed_bind_roots
         self.wake = Event()
         self.locks: dict[str, Lock] = {}
         self.locks_guard = Lock()
@@ -93,17 +98,18 @@ class DeploymentWorker:
                 return None
             recovering = operation.state == "running"
             if not recovering:
-                claimed = session.execute(
+                claimed = session.scalar(
                     update(DeploymentOperation)
                     .where(
                         DeploymentOperation.id == operation.id,
                         DeploymentOperation.state == "queued",
                     )
                     .values(state="running", step="preflight", updated_at=int(time()))
+                    .returning(DeploymentOperation.id)
                 )
-                if claimed.rowcount != 1:
+                if claimed is None:
                     return None
-            deployment = session.get(Deployment, operation.deployment_id)
+            deployment = session.get_one(Deployment, operation.deployment_id)
             session.commit()
             return operation, deployment, recovering
 
@@ -115,7 +121,7 @@ class DeploymentWorker:
         restart_previous: bool | None = None,
     ) -> None:
         with Session(self.database) as session:
-            saved = session.get(DeploymentOperation, operation.id)
+            saved = session.get_one(DeploymentOperation, operation.id)
             saved.step = stage
             saved.updated_at = int(time())
             if restart_previous is not None:
@@ -198,10 +204,15 @@ class DeploymentWorker:
         if errors:
             raise DockerCommandError("\n".join(errors))
 
+        validate_plan_binds(
+            candidate, deployment.template_id, self.templates, self.allowed_bind_roots
+        )
         self.docker.compose(candidate, "config", "--quiet", timeout=15)
         self.step(operation, "pulling")
         self.docker.compose(candidate, "pull", "--policy", "missing", "--quiet")
 
+        # A missing binding must fail before stopping a working installation.
+        resolved_secrets = self.resolve_secrets(candidate)
         if is_update:
             if candidate.volumes.keys() != current.volumes.keys():
                 raise DockerCommandError(
@@ -233,7 +244,9 @@ class DeploymentWorker:
                     f"{candidate.project}-copy-{key}",
                 )
 
-        resolved_secrets = self.resolve_secrets(candidate)
+        validate_plan_binds(
+            candidate, deployment.template_id, self.templates, self.allowed_bind_roots
+        )
         self.step(operation, "starting")
         identity = self.docker.start(candidate, owner, secrets=resolved_secrets)
         if is_update:
@@ -262,6 +275,10 @@ class DeploymentWorker:
                     raise DockerCommandError(
                         f"Could not decrypt password entry bound to {env_key}."
                     )
+                if "\x00" in value:
+                    raise DockerCommandError(
+                        f"The password bound to {env_key} contains a NUL character."
+                    )
                 resolved[env_key] = value[len(prefix) :]
         return resolved
 
@@ -289,7 +306,15 @@ class DeploymentWorker:
         identity = None
         if operation.restart_previous:
             try:
-                identity = self.docker.start(current, deployment.id)
+                validate_plan_binds(
+                    current,
+                    deployment.template_id,
+                    self.templates,
+                    self.allowed_bind_roots,
+                )
+                identity = self.docker.start(
+                    current, deployment.id, secrets=self.resolve_secrets(current)
+                )
             except (DockerCommandError, ApiProblem) as error:
                 state = "failed"
                 issues.append(f"Previous version could not be restarted: {error}")
@@ -325,8 +350,8 @@ class DeploymentWorker:
     ) -> None:
         now = int(time())
         with Session(self.database) as session:
-            saved = session.get(DeploymentOperation, operation.id)
-            deployment = session.get(Deployment, operation.deployment_id)
+            saved = session.get_one(DeploymentOperation, operation.id)
+            deployment = session.get_one(Deployment, operation.deployment_id)
             app = session.get(Application, deployment.id)
             deployment.state = state
             deployment.plan = plan.model_dump(mode="json")

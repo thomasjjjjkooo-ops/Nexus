@@ -1,6 +1,8 @@
 import hashlib
 import hmac
 import json
+import ssl
+from unittest.mock import MagicMock
 
 import pytest
 from httpx2 import Client, MockTransport, Response
@@ -12,6 +14,106 @@ from nexus_server.adapters.notifications import (
     normalize_channel_target,
 )
 from nexus_server.problem import ApiProblem
+
+
+def _accepted(path):
+    if path.startswith("/bot"):
+        return Response(200, json={"ok": True, "result": {}})
+    if path in {"/dingtalk", "/robot/send"}:
+        return Response(200, json={"errcode": 0, "errmsg": "ok"})
+    if path == "/feishu":
+        return Response(200, json={"code": 0, "msg": "success"})
+    if path in {"/bark", "/push"}:
+        return Response(200, json={"code": 200, "message": "success"})
+    return Response(204)
+
+
+@pytest.mark.parametrize("port", [465, 587])
+def test_smtp_verifies_server_certificates(monkeypatch, port):
+    smtp = MagicMock()
+    smtp.return_value.__enter__.return_value.send_message.return_value = {}
+    cls = "SMTP_SSL" if port == 465 else "SMTP"
+    monkeypatch.setattr(f"smtplib.{cls}", smtp)
+    target = f"mail.example:{port}"
+    with Client() as http:
+        adapter = NotificationAdapter(http, frozenset(), frozenset({target}))
+        adapter.send(
+            kind="smtp",
+            target=target,
+            config={"from_addr": "ops@example.org", "to_addrs": "notify@example.org"},
+            secret_value=None,
+            payload=NotificationPayload(
+                event_type="channel_test",
+                severity="info",
+                subject="Test",
+                summary="Message",
+            ),
+        )
+        call = (
+            smtp.call_args
+            if port == 465
+            else smtp.return_value.__enter__.return_value.starttls.call_args
+        )
+        context = call.kwargs["context"]
+        assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+
+
+def test_smtp_does_not_report_partial_delivery_as_sent(monkeypatch):
+    smtp = MagicMock()
+    smtp.return_value.__enter__.return_value.send_message.return_value = {
+        "private@example.org": (550, b"Private rejection message")
+    }
+    monkeypatch.setattr("smtplib.SMTP_SSL", smtp)
+    target = "mail.example:465"
+    with Client() as http:
+        adapter = NotificationAdapter(http, frozenset(), frozenset({target}))
+        with pytest.raises(ApiProblem) as error:
+            adapter.send(
+                kind="smtp",
+                target=target,
+                config={
+                    "from_addr": "ops@example.org",
+                    "to_addrs": ["public@example.org", "private@example.org"],
+                },
+                secret_value=None,
+                payload=NotificationPayload("test", "info", "Test", "Message"),
+            )
+        assert error.value.code == "alert_delivery_failed"
+        assert "private" not in error.value.message.lower()
+
+
+@pytest.mark.parametrize(
+    ("kind", "body"),
+    [
+        ("telegram", b'{"ok":false, "description":"private"}'),
+        ("telegram", b'{"ok":1}'),
+        ("dingtalk", b'{"errcode":310000,"errmsg":"private"}'),
+        ("dingtalk", b'{"errcode":false}'),
+        ("feishu", b'{"code":9499,"msg":"private","StatusCode":0}'),
+        ("feishu", b'{"StatusCode":1}'),
+        ("bark", b'{"code":400}'),
+        ("bark", b'{"other":200}'),
+        ("dingtalk", b"<html>private</html>"),
+        ("telegram", b""),
+        pytest.param("feishu", b" " * 300_000 + b'{"code":0}', id="oversized"),
+    ],
+)
+def test_chat_services_must_confirm_delivery(kind, body):
+    base = "https://hooks.local"
+    transport = MockTransport(lambda _: Response(200, content=body))
+    with Client(transport=transport) as client:
+        adapter = NotificationAdapter(client, frozenset({base}))
+        credential = "private-fixture"
+        with pytest.raises(ApiProblem) as error:
+            adapter.send(
+                kind=kind,
+                target=base,
+                config={"chat_id": "1"},
+                secret_value=credential,
+                payload=NotificationPayload("test", "info", "Test", "Message"),
+            )
+        assert error.value.code == "alert_delivery_failed"
+        assert "private" not in error.value.message.lower()
 
 
 def test_normalize_and_allowlist_targets():
@@ -68,7 +170,7 @@ def test_webhook_hmac_bearer_telegram_and_redirect_blocked():
         )
         if request.url.path == "/redirect":
             return Response(302, headers={"Location": "http://hooks.local/other"})
-        return Response(200)
+        return _accepted(request.url.path)
 
     base = "http://hooks.local"
     with Client(transport=MockTransport(handler)) as client:
@@ -158,7 +260,7 @@ def test_channel_specific_options_dingtalk_telegram_discord_bark():
 
     def handler(request):
         seen.append((str(request.url), request.content))
-        return Response(200)
+        return _accepted(request.url.path)
 
     base = "http://hooks.local"
     with Client(transport=MockTransport(handler)) as client:

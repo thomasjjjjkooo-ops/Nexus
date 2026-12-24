@@ -1,9 +1,10 @@
 import base64
 import hashlib
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from time import time
+from typing import Never
 from uuid import uuid4
 
 from cryptography.exceptions import InvalidSignature
@@ -48,7 +49,7 @@ def decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def reject():
+def reject() -> Never:
     raise ApiProblem(
         401, "node_identity_invalid", "The node identity or invitation is invalid."
     )
@@ -321,7 +322,7 @@ def create_gateway(settings: Settings | None = None):
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.engine = build_engine(settings.database_url)
         try:
             yield

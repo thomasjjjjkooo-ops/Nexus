@@ -21,6 +21,5 @@ def upgrade():
 
 
 def downgrade():
-    with op.batch_alter_table("remote_nodes") as batch:
-        batch.drop_column("maintenance_reason")
-        batch.drop_column("maintenance_at")
+    op.drop_column("remote_nodes", "maintenance_reason")
+    op.drop_column("remote_nodes", "maintenance_at")

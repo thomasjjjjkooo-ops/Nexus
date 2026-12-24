@@ -26,7 +26,7 @@ const en = {
   baseHint: "Add the server root URL to NEXUS_AI_ALLOWED_BASES first.",
   token: "API token (optional)",
   tokenSaved: "Encrypted token",
-  keepToken: "Leave blank to keep the current token",
+  keepToken: "Leave blank to keep the token for the same server address.",
   defaultPreset: "Default load preset",
   contextLength: "Context length",
   evalBatchSize: "Eval batch size",
@@ -135,7 +135,7 @@ const zh: Record<keyof typeof en, string> = {
   baseHint: "请先将服务根地址加入 NEXUS_AI_ALLOWED_BASES 允许列表。",
   token: "API 令牌（可选）",
   tokenSaved: "令牌已加密",
-  keepToken: "留空保留当前令牌",
+  keepToken: "服务器地址不变时，留空可保留令牌。",
   defaultPreset: "默认加载预设",
   contextLength: "上下文长度",
   evalBatchSize: "评估批大小",
@@ -1635,12 +1635,12 @@ export function LmStudio() {
 
               <div className="ai-grid">
                 <DownloadsPanel
-                  key={selected.id}
+                  key={`downloads-${selected.id}`}
                   instanceId={selected.id}
                   enabled={status.data.capabilities.includes("download_model")}
                 />
                 <PlaygroundPanel
-                  key={selected.id}
+                  key={`chat-${selected.id}`}
                   instanceId={selected.id}
                   status={status.data}
                   selectedModel={chatModel}

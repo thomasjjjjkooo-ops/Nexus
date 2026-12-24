@@ -70,6 +70,7 @@ const en = {
   gallery: "Works gallery",
   galleryEmpty: "No completed artwork yet.",
   gallerySearch: "Search prompt, filename, or workflow…",
+  galleryWorkflowFilter: "Filter gallery by workflow",
   galleryAllWorkflows: "All workflows",
   galleryCount: "works",
   replay: "Replay parameters",
@@ -131,6 +132,7 @@ const zh: Record<keyof typeof en, string> = {
   gallery: "作品画廊",
   galleryEmpty: "暂无已生成的作品。",
   gallerySearch: "搜索提示词、文件名或工作流…",
+  galleryWorkflowFilter: "按工作流筛选作品",
   galleryAllWorkflows: "全部工作流",
   galleryCount: "幅作品",
   replay: "复现参数",
@@ -1087,7 +1089,7 @@ function GalleryPanel({
         </h2>
         <div className="actions-row">
           <select
-            aria-label={w("workflow")}
+            aria-label={w("galleryWorkflowFilter")}
             value={workflowFilter}
             onChange={(e) => setWorkflowFilter(e.target.value)}
           >
@@ -1287,8 +1289,11 @@ function RunDetail({ identity }: { identity: string }) {
   const row = query.data;
   const paramEntries = Object.entries(row.parameters ?? {});
   return (
-    <section className="panel editor">
-      <h2>{w("progress")}</h2>
+    <section
+      className="panel editor"
+      aria-labelledby="workflow-progress-heading"
+    >
+      <h2 id="workflow-progress-heading">{w("progress")}</h2>
       <div className="ai-progress" role="status">
         <Badge
           tone={

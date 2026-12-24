@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -12,6 +13,25 @@ import (
 	"testing"
 	"time"
 )
+
+func TestOversizedInventoryPreservesHeartbeatAndCommandResult(t *testing.T) {
+	current := report{Models: make([]modelAsset, maxReportedModels)}
+	for i := range current.Models {
+		current.Models[i] = modelAsset{RootLabel: "权重", RelPath: strings.Repeat("模", 490) + ".gguf", Name: strings.Repeat("型", 240) + ".gguf"}
+	}
+	previous := &result{ID: "pending", LogText: strings.Repeat("<", 16384)}
+	encoded, err := marshalHeartbeat(current, previous)
+	if err != nil || len(encoded) > maxHeartbeat {
+		t.Fatalf("invalid heartbeat size: %d, %v", len(encoded), err)
+	}
+	var payload struct {
+		Report report
+		Result result
+	}
+	if json.Unmarshal(encoded, &payload) != nil || payload.Result != *previous || len(payload.Report.Models) == 0 || len(payload.Report.Models) >= maxReportedModels || len(current.Models) != maxReportedModels {
+		t.Fatal("oversized report lost the result, inventory or changed the cached report")
+	}
+}
 
 func TestEncryptedStateAndExclusiveWriter(t *testing.T) {
 	directory := t.TempDir()
@@ -118,6 +138,25 @@ func TestDockerLifecycleQueryParameters(t *testing.T) {
 	for index := range want {
 		if posts[index] != want[index] {
 			t.Fatalf("POST %d = %q, want %q", index, posts[index], want[index])
+		}
+	}
+}
+
+func TestDockerIdleCPUAndCgroupMemory(t *testing.T) {
+	for fields, want := range map[string]uint64{
+		`{"total_inactive_file":30,"inactive_file":10,"cache":60}`: 70,
+		`{"inactive_file":0,"cache":60}`:                           100,
+		`{"cache":60}`:                                             40,
+	} {
+		engine := &dockerEngine{client: &http.Client{Transport: dockerTransport(func(request *http.Request) (*http.Response, error) {
+			body := `{"cpu_stats":{"cpu_usage":{"total_usage":2},"system_cpu_usage":100},
+				"precpu_stats":{"cpu_usage":{"total_usage":2},"system_cpu_usage":50},
+				"memory_stats":{"usage":100,"stats":` + fields + `},"pids_stats":{"current":0}}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}}
+		s, err := engine.containerStats(t.Context(), strings.Repeat("a", 64))
+		if err != nil || s.MemoryUsed == nil || *s.MemoryUsed != want || s.CPUPercent == nil || *s.CPUPercent != 0 || s.PIDs == nil || *s.PIDs != 0 {
+			t.Fatalf("unexpected metrics for %s: %+v, %v", fields, s, err)
 		}
 	}
 }

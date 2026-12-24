@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useState } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { api } from "./api";
 import type {
   Account,
@@ -9,13 +10,6 @@ import type {
 } from "./api";
 import { ApplicationTable } from "./apps";
 import type { StatusQueries } from "./apps";
-import { AiGateway } from "./ai";
-import { Alerts } from "./alerts";
-import { AppAuthConsole } from "./app_auth";
-import { Appearance } from "./appearance";
-import { AuditConsole } from "./audit";
-import { Backups } from "./backups";
-import { Catalog, Deployments } from "./catalog";
 import { CommandPalette, CommandPaletteTrigger } from "./command_palette";
 import { Brand, ErrorBanner, Timestamp } from "./common";
 import {
@@ -27,20 +21,89 @@ import {
   useTheme,
 } from "./copy";
 import type { Language, Theme } from "./copy";
-import { Compute } from "./compute";
-import { LmStudio } from "./lmstudio";
-import { McpConsole } from "./mcp";
 import { MetricHistoryPanel } from "./metric_charts";
-import { ModelInventory } from "./models";
-import { Network } from "./network";
-import { Nodes } from "./nodes";
-import { OllamaConsole } from "./ollama";
-import { OpenListConsole } from "./openlist";
-import { Passwords } from "./passwords";
-import { SecurityConsole } from "./security";
-import { StatusMonitor } from "./status";
-import { TavernSyncConsole } from "./tavern_sync";
-import { Workflows } from "./workflows";
+
+function lazyView<P extends object>(load: () => Promise<ComponentType<P>>) {
+  return lazy(async () => ({ default: await load() }));
+}
+
+const AiGateway = lazyView(async () => (await import("./ai")).AiGateway);
+const Alerts = lazyView(async () => (await import("./alerts")).Alerts);
+const AppAuthConsole = lazyView(
+  async () => (await import("./app_auth")).AppAuthConsole,
+);
+const Appearance = lazyView(
+  async () => (await import("./appearance")).Appearance,
+);
+const AuditConsole = lazyView(
+  async () => (await import("./audit")).AuditConsole,
+);
+const Backups = lazyView(async () => (await import("./backups")).Backups);
+const Catalog = lazyView(async () => (await import("./catalog")).Catalog);
+const Deployments = lazyView(
+  async () => (await import("./catalog")).Deployments,
+);
+const Compute = lazyView(async () => (await import("./compute")).Compute);
+const LmStudio = lazyView(async () => (await import("./lmstudio")).LmStudio);
+const McpConsole = lazyView(async () => (await import("./mcp")).McpConsole);
+const ModelInventory = lazyView(
+  async () => (await import("./models")).ModelInventory,
+);
+const Network = lazyView(async () => (await import("./network")).Network);
+const Nodes = lazyView(async () => (await import("./nodes")).Nodes);
+const OllamaConsole = lazyView(
+  async () => (await import("./ollama")).OllamaConsole,
+);
+const OpenListConsole = lazyView(
+  async () => (await import("./openlist")).OpenListConsole,
+);
+const Passwords = lazyView(async () => (await import("./passwords")).Passwords);
+const SecurityConsole = lazyView(
+  async () => (await import("./security")).SecurityConsole,
+);
+const StatusMonitor = lazyView(
+  async () => (await import("./status")).StatusMonitor,
+);
+const TavernSyncConsole = lazyView(
+  async () => (await import("./tavern_sync")).TavernSyncConsole,
+);
+const Workflows = lazyView(async () => (await import("./workflows")).Workflows);
+
+class ViewBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div role="alert" className="error-banner">
+          <p>{t("viewFailed")}</p>
+          <button
+            type="button"
+            className="button"
+            onClick={() => window.location.reload()}
+          >
+            {t("reloadPage")}
+          </button>
+        </div>
+      );
+    }
+    return (
+      <Suspense
+        fallback={
+          <p role="status" className="muted">
+            {t("loading")}
+          </p>
+        }
+      >
+        {this.props.children}
+      </Suspense>
+    );
+  }
+}
 
 export type View =
   | "overview"
@@ -411,37 +474,41 @@ export function Dashboard({
             )}
           </>
         )}
-        {view === "statusMonitor" && (
-          <StatusMonitor
-            operable={administrator || account.role === "operator"}
-          />
-        )}
-        {view === "alerts" && <Alerts administrator={administrator} />}
-        {view === "passwords" && <Passwords apps={apps} />}
-        {view === "catalog" && (
-          <Catalog onQueued={() => navigate("deployments")} />
-        )}
-        {view === "deployments" && <Deployments />}
-        {view === "aiGateway" && <AiGateway />}
-        {view === "lmstudio" && <LmStudio />}
-        {view === "ollama" && <OllamaConsole />}
-        {view === "workflows" && <Workflows />}
-        {view === "tavernSync" && <TavernSyncConsole />}
-        {view === "openlist" && <OpenListConsole />}
-        {view === "modelInventory" && (
-          <ModelInventory administrator={administrator} />
-        )}
-        {view === "mcpGateway" && <McpConsole />}
-        {view === "networkRules" && <Network />}
-        {view === "appAuth" && <AppAuthConsole administrator={administrator} />}
-        {view === "nodes" && <Nodes administrator={administrator} />}
-        {view === "compute" && <Compute administrator={administrator} />}
-        {view === "backups" && <Backups />}
-        {view === "appearance" && <Appearance />}
-        {view === "security" && (
-          <SecurityConsole administrator={administrator} />
-        )}
-        {view === "audit" && <AuditConsole />}
+        <ViewBoundary key={view}>
+          {view === "statusMonitor" && (
+            <StatusMonitor
+              operable={administrator || account.role === "operator"}
+            />
+          )}
+          {view === "alerts" && <Alerts administrator={administrator} />}
+          {view === "passwords" && <Passwords apps={apps} />}
+          {view === "catalog" && (
+            <Catalog onQueued={() => navigate("deployments")} />
+          )}
+          {view === "deployments" && <Deployments />}
+          {view === "aiGateway" && <AiGateway />}
+          {view === "lmstudio" && <LmStudio />}
+          {view === "ollama" && <OllamaConsole />}
+          {view === "workflows" && <Workflows />}
+          {view === "tavernSync" && <TavernSyncConsole />}
+          {view === "openlist" && <OpenListConsole />}
+          {view === "modelInventory" && (
+            <ModelInventory administrator={administrator} />
+          )}
+          {view === "mcpGateway" && <McpConsole />}
+          {view === "networkRules" && <Network />}
+          {view === "appAuth" && (
+            <AppAuthConsole administrator={administrator} />
+          )}
+          {view === "nodes" && <Nodes administrator={administrator} />}
+          {view === "compute" && <Compute administrator={administrator} />}
+          {view === "backups" && <Backups />}
+          {view === "appearance" && <Appearance />}
+          {view === "security" && (
+            <SecurityConsole administrator={administrator} />
+          )}
+          {view === "audit" && <AuditConsole />}
+        </ViewBoundary>
       </main>
       <CommandPalette
         open={paletteOpen}

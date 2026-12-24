@@ -123,6 +123,15 @@ def test_tavern_sync_access_and_configuration(tmp_path, monkeypatch):
                 == 204
             )
         assert len(config_updates) == 1
+        peers = config["folders"][0]["devices"]
+        config["folders"][0]["devices"] = None
+        assert client.get(SYNC).status_code == 409
+        assert (
+            client.post(SYNC + "/devices", json=payload, headers=WRITE).status_code
+            == 409
+        )
+        assert len(config_updates) == 1
+        config["folders"][0]["devices"] = peers
         assert {folder["path"] for folder in config["folders"]} == {
             "/var/syncthing/Sync/chats",
             "/var/syncthing/Sync/worlds",

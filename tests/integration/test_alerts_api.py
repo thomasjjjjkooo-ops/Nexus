@@ -22,6 +22,7 @@ from nexus_server.config import Settings
 from nexus_server.db import (
     AlertChannel,
     Application,
+    AuditEvent,
     GpuDevice,
     LoginSession,
     RemoteNode,
@@ -61,6 +62,7 @@ def test_alerts_crud_test_push_maintenance_silence_and_cooldown(tmp_path, monkey
     received: list[dict] = []
 
     def handler(request):
+        assert app.state.engine.pool.checkedout() == 0
         received.append(
             {
                 "path": request.url.path,
@@ -115,6 +117,11 @@ def test_alerts_crud_test_push_maintenance_silence_and_cooldown(tmp_path, monkey
         channel = created.json()
         assert channel["has_secret"] is True
         assert "webhook-signing-secret" not in json.dumps(channel)
+        with Session(app.state.engine) as db:
+            event = db.scalar(
+                select(AuditEvent).where(AuditEvent.action == "alert.channel.create")
+            )
+            assert (event.subject, event.outcome) == (channel["id"], "success")
 
         dup = client.post(
             API + "/alerts/channels",
@@ -265,6 +272,122 @@ def test_alerts_crud_test_push_maintenance_silence_and_cooldown(tmp_path, monkey
         assert suppressed_entry["error"] == "node_maintenance"
 
 
+def test_inflight_alert_reserves_cooldown_and_failure_allows_retry(
+    tmp_path, monkeypatch
+):
+    url, key = _setup_db(tmp_path, monkeypatch)
+    target = "https://hooks.example"
+    app = create_app(
+        Settings(
+            database_url=url, ai_encryption_key=key, alert_targets=frozenset({target})
+        )
+    )
+    attempts = []
+
+    def trigger():
+        return app.state.alerts.dispatch_event(
+            "backup_failed", subject="Backup failed", summary="Test", now=1000
+        )
+
+    def handler(request):
+        assert app.state.engine.pool.checkedout() == 0
+        attempts.append(request)
+        assert len(attempts) <= 2
+        assert trigger().triggered == 0
+        return Response(500 if len(attempts) == 1 else 200)
+
+    with (
+        TestClient(app, base_url="http://127.0.0.1") as client,
+        Client(transport=MockTransport(handler)) as mock,
+    ):
+        app.state.notifications.client = mock
+        _login_admin(client)
+        channel = client.post(
+            API + "/alerts/channels",
+            json={"name": "Ops", "kind": "webhook", "target": target},
+            headers=WRITE,
+        ).json()
+        result = client.post(
+            API + "/alerts/rules",
+            json={
+                "name": "Backup",
+                "channel_id": channel["id"],
+                "event_type": "backup_failed",
+                "cooldown_seconds": 60,
+            },
+            headers=WRITE,
+        )
+        assert result.status_code == 201
+        assert trigger().failed == 1
+        assert trigger().triggered == 1
+        assert trigger().triggered == 0
+        assert len(attempts) == 2
+
+
+def test_notification_tokens_are_private_bound_to_target_and_rotatable(
+    tmp_path, monkeypatch
+):
+    url, key = _setup_db(tmp_path, monkeypatch)
+    target = "https://hooks.example"
+    app = create_app(
+        Settings(
+            database_url=url, ai_encryption_key=key, alert_targets=frozenset({target})
+        )
+    )
+    received = []
+
+    def handler(request):
+        assert app.state.engine.pool.checkedout() == 0
+        received.append(request)
+        if len(received) == 2:
+            return Response(200, json={"errcode": 310000, "errmsg": str(request.url)})
+        return Response(200, json={"errcode": 0})
+
+    with (
+        TestClient(app, base_url="http://127.0.0.1") as client,
+        Client(transport=MockTransport(handler)) as mock,
+    ):
+        app.state.notifications.client = mock
+        _login_admin(client)
+        data = {"name": "DingTalk", "kind": "dingtalk", "target": target + "/ops"}
+        token = token_urlsafe(24)
+        created = client.post(
+            API + "/alerts/channels",
+            headers=WRITE,
+            json={**data, "config": {"access_token": token}, "secret": "sign-key"},
+        )
+        assert created.status_code == 201
+        assert (
+            token not in created.text and token not in client.get(API + "/alerts").text
+        )
+        channel_id = created.json()["id"]
+        endpoint = API + "/alerts/channels/" + channel_id
+        assert created.json()["config"]["has_access_token"] is True
+        with Session(app.state.engine) as db:
+            row = db.get(AlertChannel, channel_id)
+            assert token not in json.dumps(row.config)
+            next_key = Fernet.generate_key().decode()
+            rewrap(db, Vault(next_key, key), Vault(next_key, key, scope="password"))
+            db.commit()
+        app.state.ai_vault = app.state.alerts.vault = Vault(next_key)
+        renamed = client.put(endpoint, json={**data, "name": "Renamed"}, headers=WRITE)
+        assert renamed.json()["config"]["has_access_token"] is True
+        assert client.post(endpoint + "/test", headers=WRITE).json()["status"] == "sent"
+        assert (
+            received[-1].url.params["access_token"] == token
+            and "sign" in received[-1].url.params
+        )
+        rejected = client.post(endpoint + "/test", headers=WRITE)
+        assert rejected.json()["status"] == "failed"
+        assert token not in rejected.text
+        assert token not in client.get(API + "/alerts").text
+        changed = client.put(
+            endpoint, json={**data, "target": target + "/new"}, headers=WRITE
+        ).json()
+        assert not changed["has_secret"]
+        assert not changed["config"].get("has_access_token")
+
+
 def test_alerts_rbac_secret_rotation_and_backup_restore(tmp_path, monkeypatch):
     base_url = "http://hooks.local"
     db_url, old_key = _setup_db(tmp_path, monkeypatch, "alerts-rot.db")
@@ -306,7 +429,11 @@ def test_alerts_rbac_secret_rotation_and_backup_restore(tmp_path, monkeypatch):
 
         client.cookies.clear()
         client.cookies.set(COOKIE, raw_token)
-        assert client.get(API + "/alerts").status_code == 200
+        overview = client.get(API + "/alerts")
+        assert overview.status_code == 200
+        assert overview.json()["allowed_targets"] == []
+        assert base_url not in overview.text
+        assert overview.json()["channels"][0]["config"] == {}
         assert (
             client.post(
                 API + "/alerts/channels",

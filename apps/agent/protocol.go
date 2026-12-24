@@ -22,9 +22,10 @@ import (
 )
 
 const (
-	gatewayPath = "/agent/v1"
-	maxResponse = 64 * 1024
-	version     = "1.1.0"
+	gatewayPath  = "/agent/v1"
+	maxResponse  = 64 * 1024
+	maxHeartbeat = 512 * 1024
+	version      = "1.1.0"
 )
 
 type resources struct {
@@ -145,11 +146,7 @@ func newGateway(origin, caPath string, key ed25519.PrivateKey) (*gateway, error)
 	}, nil
 }
 
-func (gateway *gateway) post(ctx context.Context, path string, payload any, signed bool, target any) error {
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
+func (gateway *gateway) post(ctx context.Context, path string, data []byte, signed bool, target any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, gateway.origin+path, bytes.NewReader(data))
 	if err != nil {
 		return err
@@ -186,16 +183,50 @@ func (gateway *gateway) enroll(ctx context.Context, token string) error {
 		"invitation": token, "public_key": gateway.public,
 		"proof": base64url(ed25519.Sign(gateway.key, []byte(message))),
 	}
-	return gateway.post(ctx, gatewayPath+"/enroll", payload, false, nil)
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return gateway.post(ctx, gatewayPath+"/enroll", data, false, nil)
 }
 
-func (gateway *gateway) heartbeat(ctx context.Context, current report, previous *result) (reply, error) {
+func marshalHeartbeat(current report, previous *result) ([]byte, error) {
 	payload := struct {
 		Report report  `json:"report"`
 		Result *result `json:"result,omitempty"`
 	}{current, previous}
+	data, err := json.Marshal(payload)
+	if err != nil || len(data) <= maxHeartbeat {
+		return data, err
+	}
+	// The gateway limits the encoded request, not just the number of models.
+	// Retain the command result and the largest inventory prefix that fits.
+	remaining := len(data)
+	for remaining > maxHeartbeat && len(payload.Report.Models) > 0 {
+		last := len(payload.Report.Models) - 1
+		item, err := json.Marshal(payload.Report.Models[last])
+		if err != nil {
+			return nil, err
+		}
+		payload.Report.Models = payload.Report.Models[:last]
+		remaining -= len(item) + 1
+	}
+	if remaining > maxHeartbeat {
+		payload.Report.GPUs = append([]gpuDevice{}, current.GPUs...)
+		for i := range payload.Report.GPUs {
+			payload.Report.GPUs[i].Processes = nil
+		}
+	}
+	return json.Marshal(payload)
+}
+
+func (gateway *gateway) heartbeat(ctx context.Context, current report, previous *result) (reply, error) {
+	data, err := marshalHeartbeat(current, previous)
+	if err != nil {
+		return reply{}, err
+	}
 	var response reply
-	err := gateway.post(ctx, gatewayPath+"/heartbeat", payload, true, &response)
+	err = gateway.post(ctx, gatewayPath+"/heartbeat", data, true, &response)
 	return response, err
 }
 

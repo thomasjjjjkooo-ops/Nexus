@@ -2,6 +2,7 @@ import base64
 import os
 from pathlib import Path
 from time import time
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -179,3 +180,111 @@ def test_backups_lifecycle_schedules_retention_and_rotation(backups_app):
     by_id = {item["id"]: item for item in all_records}
     assert by_id[r1.json()["id"]]["status"] == "pruned"
     assert sum(1 for item in all_records if item["status"] == "ready") == 2
+
+
+def test_retention_keeps_newest_and_last_good_remote(backups_app, monkeypatch):
+    client, app, bdir, _, _ = backups_app
+    schedule = client.post(
+        "/api/v1/backups/schedules",
+        json={
+            "name": "Hourly",
+            "retention_count": 1,
+            "remote_kind": "webdav",
+            "remote_url": "https://dav.local/nexus",
+            "remote_prune": True,
+        },
+        headers=WRITE,
+    ).json()
+    run = f"/api/v1/backups/schedules/{schedule['id']}/run"
+    # Make the newer snapshot sort before the previous UUID in the same second.
+    ids = iter(UUID(int=n << 96) for n in (3, 2, 1))
+    monkeypatch.setattr("nexus_server.backups_api.uuid4", lambda: next(ids))
+    monkeypatch.setattr("nexus_server.backups_api.time", lambda: 1800000000)
+    deleted = []
+    attempts = iter([201, 503, 201])
+
+    def remote(request):
+        if request.method == "DELETE":
+            deleted.append(request.url.path.rsplit("/", 1)[1])
+            return httpx2.Response(204)
+        return httpx2.Response(next(attempts))
+
+    app.state.backups.storage.client = httpx2.Client(
+        transport=httpx2.MockTransport(remote)
+    )
+    first = client.post(run, headers=WRITE).json()
+    second = client.post(run, headers=WRITE).json()
+    assert second["remote_status"] == "failed"
+    assert (bdir / second["filename"]).is_file()
+    assert not (bdir / first["filename"]).exists()
+    assert not deleted
+    third = client.post(run, headers=WRITE).json()
+    assert third["remote_status"] == "synced"
+    assert (bdir / third["filename"]).is_file()
+    assert client.get("/api/v1/backups").json()[0]["id"] == third["id"]
+    assert deleted == [first["filename"]]
+
+
+def test_remote_credentials_stay_with_their_target(backups_app):
+    client, app, _, _, _ = backups_app
+    path = "/api/v1/backups/schedules"
+    settings = {
+        "name": "remote",
+        "remote_kind": "webdav",
+        "remote_url": "https://dav.local/nexus",
+    }
+    created = client.post(
+        path,
+        json={
+            **settings,
+            "remote_username": "backup-user",
+            "remote_secret": "fixture-value",
+        },
+        headers=WRITE,
+    ).json()
+    schedule_id = created["id"]
+    settings["remote_url"] = "https://other.local/backups"
+    adapter = app.state.backups.storage
+    adapter.allowed_targets = adapter.allowed_targets | {settings["remote_url"]}
+    sent = []
+
+    def remote(request):
+        sent.append(request.headers.get("authorization"))
+        return httpx2.Response(207)
+
+    adapter.client = httpx2.Client(transport=httpx2.MockTransport(remote))
+    result = client.post(
+        "/api/v1/backups/remote/test",
+        json={"schedule_id": schedule_id, "remote_url": settings["remote_url"]},
+        headers=WRITE,
+    )
+    assert result.status_code == 200
+    assert sent == [None]
+    updated = client.put(f"{path}/{schedule_id}", json=settings, headers=WRITE)
+    assert updated.json()["has_remote_secret"] is False
+
+
+def test_remote_key_failure_keeps_local_archive_registered(backups_app):
+    client, app, bdir, _, _ = backups_app
+    schedule = client.post(
+        "/api/v1/backups/schedules",
+        json={
+            "name": "scheduled",
+            "remote_kind": "webdav",
+            "remote_url": "https://dav.local/nexus",
+            "remote_secret": "fixture-value",
+            "remote_prune": True,
+        },
+        headers=WRITE,
+    ).json()
+    app.state.backups.vault = Vault(Fernet.generate_key().decode())
+    result = client.post(
+        f"/api/v1/backups/schedules/{schedule['id']}/run", headers=WRITE
+    )
+    assert result.status_code == 201
+    record = result.json()
+    assert record["status"] == "ready"
+    assert record["remote_status"] == "failed"
+    assert (bdir / record["filename"]).is_file()
+    assert "fixture-value" not in result.text
+    assert client.get("/api/v1/backups").json()[0]["id"] == record["id"]

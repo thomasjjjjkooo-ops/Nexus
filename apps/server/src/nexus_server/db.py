@@ -16,6 +16,17 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from nexus_server.access import RoleName
+from nexus_server.domain_types import (
+    BackupStatus,
+    BackupTrigger,
+    OpenListAuthMode,
+    ProviderKind,
+    RemoteStorageKind,
+    RemoteSyncStatus,
+    VerificationStatus,
+)
+
 
 class Base(DeclarativeBase):
     pass
@@ -33,7 +44,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String(256))
-    role: Mapped[str] = mapped_column(ForeignKey(Role.name))
+    role: Mapped[RoleName] = mapped_column(String(32), ForeignKey(Role.name))
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -173,7 +184,7 @@ class AiProvider(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
-    kind: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[ProviderKind] = mapped_column(String(32))
     api_base: Mapped[str | None] = mapped_column(String(2048))
     credential: Mapped[str | None] = mapped_column(Text)
 
@@ -533,7 +544,7 @@ class BackupSchedule(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     interval_hours: Mapped[int] = mapped_column()
     retention_count: Mapped[int] = mapped_column()
-    remote_kind: Mapped[str | None] = mapped_column(String(24))
+    remote_kind: Mapped[RemoteStorageKind | None] = mapped_column(String(24))
     remote_url: Mapped[str | None] = mapped_column(String(2048))
     remote_username: Mapped[str | None] = mapped_column(String(200))
     remote_secret_encrypted: Mapped[str | None] = mapped_column(Text)
@@ -558,12 +569,12 @@ class BackupRecord(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64))
     db_revision: Mapped[str] = mapped_column(String(32))
-    trigger: Mapped[str] = mapped_column(String(24))
-    status: Mapped[str] = mapped_column(String(24))
+    trigger: Mapped[BackupTrigger] = mapped_column(String(24))
+    status: Mapped[BackupStatus] = mapped_column(String(24))
     verified_at: Mapped[int | None] = mapped_column(BigInteger)
-    verify_status: Mapped[str | None] = mapped_column(String(24))
+    verify_status: Mapped[VerificationStatus | None] = mapped_column(String(24))
     remote_synced_at: Mapped[int | None] = mapped_column(BigInteger)
-    remote_status: Mapped[str | None] = mapped_column(String(24))
+    remote_status: Mapped[RemoteSyncStatus | None] = mapped_column(String(24))
     error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[int] = mapped_column(BigInteger)
@@ -665,7 +676,9 @@ class AppAuthApp(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str | None] = mapped_column(String(240), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    allowed_roles: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    allowed_roles: Mapped[list[RoleName]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
     session_ttl_seconds: Mapped[int] = mapped_column(default=28800, nullable=False)
     ingress_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -695,7 +708,9 @@ class OpenListInstance(Base):
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     base_url: Mapped[str] = mapped_column(String(2048), nullable=False)
     webdav_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
-    auth_mode: Mapped[str] = mapped_column(String(16), default="token", nullable=False)
+    auth_mode: Mapped[OpenListAuthMode] = mapped_column(
+        String(16), default="token", nullable=False
+    )
     username: Mapped[str | None] = mapped_column(String(160), nullable=True)
     token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     poll_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

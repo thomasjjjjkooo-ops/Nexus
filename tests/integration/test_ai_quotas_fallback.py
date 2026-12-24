@@ -6,9 +6,12 @@ from alembic import command
 from alembic.config import Config
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from nexus_server.admin import create_admin
 from nexus_server.config import Settings
+from nexus_server.db import AuditEvent
 from nexus_server.main import create_app
 
 SERVER_DIR = Path(__file__).resolve().parents[2] / "apps" / "server"
@@ -72,7 +75,9 @@ def ai_client(tmp_path, monkeypatch):
     settings = Settings(
         url,
         ai_encryption_key=Fernet.generate_key().decode(),
-        ai_targets=frozenset({"http://127.0.0.1:18080/v1"}),
+        ai_targets=frozenset(
+            {"http://127.0.0.1:18080/v1", "http://127.0.0.1:18081/v1"}
+        ),
     )
     app = create_app(settings)
     fake = FakeLiteLLM()
@@ -86,6 +91,53 @@ def ai_client(tmp_path, monkeypatch):
         )
         assert login.status_code == 200
         yield client, fake
+
+
+@pytest.mark.parametrize(
+    "path, field, credential, flag",
+    [
+        ("providers", "api_base", "api_key", "has_api_key"),
+        ("ollama/instances", "base_url", "api_token", "has_token"),
+        ("lmstudio/instances", "base_url", "api_key", "has_api_key"),
+    ],
+)
+def test_changing_ai_destination_does_not_forward_stored_keys(
+    ai_client, monkeypatch, path, field, credential, flag
+):
+    client, _ = ai_client
+    engine = client.app.state.engine
+    probes = []
+
+    def inspect(base, *, token):
+        assert engine.pool.checkedout() == 0
+        probes.append((base, token))
+
+    monkeypatch.setattr(client.app.state.lmstudio, "inspect", inspect)
+    endpoint = "/api/v1/ai/" + path
+    original = {"name": "First", field: "http://127.0.0.1:18080/v1"}
+    if path == "providers":
+        original["kind"] = "openai_compatible"
+    result = client.post(
+        endpoint, json={**original, credential: "test-token"}, headers=WRITE
+    )
+    assert result.status_code == 201 and result.json()[flag]
+    item = endpoint + "/" + result.json()["id"]
+    assert client.put(item, json={**original, "name": "Renamed"}, headers=WRITE).json()[
+        flag
+    ]
+    second = {**original, field: "http://127.0.0.1:18081/v1"}
+    changed = client.put(item, json=second, headers=WRITE)
+    assert changed.status_code == 200 and not changed.json()[flag]
+    if path == "lmstudio/instances":
+        assert probes[-1] == (second[field], None)
+    if path == "ollama/instances":
+        with Session(engine) as db:
+            event = db.scalar(
+                select(AuditEvent).where(
+                    AuditEvent.action == "ai.ollama.instance.create"
+                )
+            )
+            assert (event.subject, event.outcome) == ("First", "success")
 
 
 def test_ai_gateway_pricing_fallback_quotas_and_trends(ai_client):
@@ -169,6 +221,15 @@ def test_ai_gateway_pricing_fallback_quotas_and_trends(ai_client):
     assert issued.status_code == 201
     key_id = issued.json()["id"]
     bearer = {"Authorization": f"Bearer {issued.json()['key']}"}
+
+    for invalid in (b"NaN", b"1e999", b'"\\ud800"', b"[" * 10_000 + b"]" * 10_000):
+        response = client.post(
+            "/llm/v1/chat/completions",
+            content=b'{"model":"primary-pro","messages":[' + invalid + b"]}",
+            headers=bearer,
+        )
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "invalid_chat"
 
     # 1) Primary fails -> automatic fallback to backup-fast (1000 in + 500 out @ $1/$2 = $0.002)
     fake.fail_models.add("primary-pro")

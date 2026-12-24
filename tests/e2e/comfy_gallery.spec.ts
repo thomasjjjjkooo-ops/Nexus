@@ -13,6 +13,12 @@ test("edits ComfyUI workflow parameter schema, filters gallery, opens lightbox, 
 
   await page.getByRole("button", { name: "Workflows", exact: true }).click();
   await expect(page).toHaveURL(/\/workflows$/);
+  await expect(
+    page.getByRole("combobox", { name: "Workflow", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Filter gallery by workflow" }),
+  ).toBeVisible();
 
   // Open parameter schema editor on seeded workflow and auto-detect parameters
   await page.getByRole("button", { name: "Parameters", exact: true }).click();
@@ -47,6 +53,9 @@ test("edits ComfyUI workflow parameter schema, filters gallery, opens lightbox, 
 
   // Switch to Chinese and verify gallery & parameter headings
   await page.getByLabel("Language").selectOption("zh-CN");
+  await expect(
+    page.getByRole("combobox", { name: "按工作流筛选作品" }),
+  ).toBeVisible();
   await expect(page.getByRole("heading", { name: /作品画廊/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "运行参数" })).toBeVisible();
 });

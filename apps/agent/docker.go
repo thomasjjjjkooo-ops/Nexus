@@ -159,14 +159,14 @@ func (engine *dockerEngine) containerStats(ctx context.Context, id string) (*con
 			TxBytes uint64 `json:"tx_bytes"`
 		} `json:"networks"`
 		PidsStats struct {
-			Current uint64 `json:"current"`
+			Current *uint64 `json:"current"`
 		} `json:"pids_stats"`
 	}
 	if err := engine.get(ctx, "/containers/"+id+"/stats?stream=false", &raw); err != nil {
 		return nil, err
 	}
 	out := &containerStats{}
-	if raw.CPUStats.CPUUsage.TotalUsage > raw.PreCPUStats.CPUUsage.TotalUsage &&
+	if raw.CPUStats.CPUUsage.TotalUsage >= raw.PreCPUStats.CPUUsage.TotalUsage &&
 		raw.CPUStats.SystemCPUUsage > raw.PreCPUStats.SystemCPUUsage {
 		cpuDelta := float64(raw.CPUStats.CPUUsage.TotalUsage - raw.PreCPUStats.CPUUsage.TotalUsage)
 		sysDelta := float64(raw.CPUStats.SystemCPUUsage - raw.PreCPUStats.SystemCPUUsage)
@@ -183,13 +183,12 @@ func (engine *dockerEngine) containerStats(ctx context.Context, id string) (*con
 		}
 	}
 	if raw.MemoryStats.Limit > 0 || raw.MemoryStats.Usage > 0 {
-		cache := raw.MemoryStats.Stats["inactive_file"]
-		if cache == 0 {
-			cache = raw.MemoryStats.Stats["cache"]
-		}
 		used := raw.MemoryStats.Usage
-		if used > cache {
-			used -= cache
+		for _, field := range []string{"total_inactive_file", "inactive_file", "cache"} {
+			if cache, ok := raw.MemoryStats.Stats[field]; ok && cache < used {
+				used -= cache
+				break
+			}
 		}
 		out.MemoryUsed = &used
 		if raw.MemoryStats.Limit > 0 {
@@ -206,9 +205,8 @@ func (engine *dockerEngine) containerStats(ctx context.Context, id string) (*con
 		out.NetworkRxBytes = &rx
 		out.NetworkTxBytes = &tx
 	}
-	if raw.PidsStats.Current > 0 {
-		pids := raw.PidsStats.Current
-		out.PIDs = &pids
+	if pids := raw.PidsStats.Current; pids != nil && *pids <= math.MaxInt32 {
+		out.PIDs = pids
 	}
 	return out, nil
 }

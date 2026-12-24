@@ -22,13 +22,19 @@
 
 通用应用登录网关（`/__nexus_auth/*` 与 `/api/v1/app-auth/*`）为 ComfyUI、Qdrant、SearXNG 等缺少原生登录界面的应用提供前置账号密码与 TOTP MFA 登录保护。应用登录会话（`nexus_portal_session`，`HttpOnly`、`SameSite=Lax`、`Path=/`，在 HTTPS 或生产模式下启用 `Secure`）独立持久化在 `app_auth_sessions` 表中并绑定签发时的 `Host`，与控制平面 `login_sessions` 严格权限隔离（应用会话令牌永不可用于访问 `/api/v1/*` 管理接口）；登录与退出表单通过双提交 CSRF Cookie（`nexus_portal_csrf`）校验，`next` 重定向仅接受同源相对路径并阻断开放重定向与循环跳转，登录页采用无内联脚本与无内联样式的严格 CSP（`default-src 'none'; style-src 'self'; frame-ancestors 'none'`）。Caddy 入站 `forward_auth` 会在转发前剥离客户端伪造的 `X-Nexus-User` / `X-Nexus-Role` 头并仅在验证通过后注入服务端签发头；停用用户、变更角色、修改密码、强制吊销会话或加密备份恢复（`quarantine_restored_work`）均会立即撤销所有对应应用会话。
 
+应用会话限定在签发时的应用和主机。切换应用或端口时可能需要重新登录。Caddy 转发给业务应用前会移除 Nexus 控制台、OIDC 和登录门户的 Cookie，并保留业务应用自身的 Cookie。免登录路径仅接受明确的路径前缀和末尾的 `/*`，例如 `/dav/*`。这些路径由上游应用自行认证。
+
 应用密码只对管理员开放。密码管理器在 SQLite 中存储密文，列表只读取应用名、账号和时间。查看密码需要独立的 POST 和写入请求头，响应禁止缓存。创建、修改、查看和删除事件仅记录操作者、条目 ID 和结果。浏览器在 30 秒后或离开页面时收起已显示的密码。
 
 界面自定义 CSS 仅允许管理员修改和重置，写入需要 `X-Nexus-Request: 1` 请求头并记入审计日志。服务端对 CSS 做大小上限（64 KiB）与安全校验，禁止 `@import`、外部 `url()` / `image-set()` 地址、旧版脚本绑定（`expression()`、`behavior`、`-moz-binding`、`javascript:`）以及 `</style` 标签，并解码 CSS 转义序列以防绕过。生效样式经同源 `/api/v1/appearance/custom.css`（`text/css`、`X-Content-Type-Options: nosniff`）加载，编辑期实时预览使用 Constructable Stylesheets（`adoptedStyleSheets`），无需放宽生产环境 `Content-Security-Policy: default-src 'self'`；任意页面附带 `?safe-css=1` 可临时绕过自定义样式以便恢复。
 
-告警通知渠道与规则仅允许管理员创建、编辑、删除、测试发送与触发评估（观察者仅可只读查看脱敏列表与推送历史），写入需携带 `X-Nexus-Request: 1` 并写入审计日志。HTTP(S) 通知渠道目标必须命中部署者显式配置的 `NEXUS_ALERT_TARGETS` 白名单（禁用环境代理与 HTTP 重定向），SMTP 目标必须命中 `NEXUS_ALERT_SMTP_HOSTS` 白名单。Webhook 签名密钥、Telegram Bot 令牌与 SMTP 密码经加密后保存在 SQLite，参与主密钥轮换（`rotate_secrets`）与加密备份，不返回明文且不写入日志或错误详情。节点处于维护模式时，启用静默策略的规则会自动拦截外发通知并记录 `suppressed` 投递历史。
+告警通知渠道与规则仅允许管理员创建、编辑、删除、测试发送与触发评估（观察者仅可只读查看脱敏列表与推送历史），写入需携带 `X-Nexus-Request: 1` 并写入审计日志。HTTP(S) 通知渠道目标必须命中部署者显式配置的 `NEXUS_ALERT_TARGETS` 白名单（禁用环境代理与 HTTP 重定向），SMTP 目标必须命中 `NEXUS_ALERT_SMTP_HOSTS` 白名单。Webhook 签名密钥、Telegram Bot 令牌、钉钉访问令牌与 SMTP 密码经加密后保存在 SQLite，参与主密钥轮换（`rotate_secrets`）与加密备份，不返回明文且不写入日志或错误详情。节点处于维护模式时，启用静默策略的规则会自动拦截外发通知并记录 `suppressed` 投递历史。
 
-Web 端加密备份管理（`/api/v1/backups/*`）仅对管理员开放，所有变更与校验操作需携带 `X-Nexus-Request: 1` 并写入审计日志。归档文件严格限定在部署者配置的 `NEXUS_BACKUP_DIR`（默认数据库同级 `backups/` 目录）下，文件名经过正则校验并防止路径穿越；备份内容始终在落盘与远程上传前经 32 字节 `NEXUS_BACKUP_KEY` 以 AES-256-GCM 加密。定时策略的可选远程同步目标（WebDAV / OpenList / HTTP PUT）必须命中 `NEXUS_BACKUP_TARGETS` 白名单（禁用重定向与环境代理），远程访问凭据经加密保存并参与 `rotate_secrets` 主密钥轮换。
+旧版钉钉渠道可能仍有明文 `access_token`。配置加密密钥后重新保存该渠道或执行[密钥轮换](../deployment/production.md#密钥文件和轮换)，将令牌转为密文。管理员可见的完整 Webhook URL 仍可能包含敏感路径，分享诊断信息前请先脱敏。SMTP 的 TLS 和 STARTTLS 连接会校验证书和主机名。
+
+通用 Webhook 和 Discord 接受 HTTP 2xx 回执。机器人渠道还会校验服务返回的成功标志，具体见 [Telegram](https://core.telegram.org/bots/api#making-requests)、[飞书](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot?lang=zh-CN)、[钉钉](https://help.aliyun.com/zh/iot-studio/user-guide/dingtalk-chatbot) 和 [Bark](https://github.com/Finb/Bark/blob/master/docs/faq.md)。代转服务必须保留对应的 JSON 回执。SMTP 部分收件人被拒收时，整次投递标为失败，已经接收的地址在重试时可能收到重复邮件。投递成功表示服务端已接受请求，无法保证收件人已读。
+
+Web 端加密备份管理（`/api/v1/backups/*`）仅对管理员开放，所有变更与校验操作需携带 `X-Nexus-Request: 1` 并写入审计日志。归档文件严格限定在部署者配置的 `NEXUS_BACKUP_DIR`（默认数据库同级 `backups/` 目录）下，文件名经过正则校验并防止路径穿越；生成归档时，明文 SQLite 快照暂存在受限的本地临时目录。使用 32 字节 `NEXUS_BACKUP_KEY` 以 AES-256-GCM 加密后才发布归档或上传到远端。定时策略的可选远程同步目标（WebDAV / OpenList / HTTP PUT）必须命中 `NEXUS_BACKUP_TARGETS` 白名单（禁用重定向与环境代理），远程访问凭据经加密保存并参与 `rotate_secrets` 主密钥轮换。
 
 ## Docker 管理边界
 
@@ -40,9 +46,9 @@ Docker Socket 是高权限入口，显式启用的 Compose 叠加文件会把本
 
 ## AI 服务边界
 
-- 管理员配置 LiteLLM、LM Studio、Ollama 与 ComfyUI。自定义供应商、LM Studio、Ollama 与 ComfyUI 的基础地址必须匹配部署者的完整地址允许列表（`NEXUS_AI_TARGETS`）。LiteLLM 管理接口仅通过内部 Docker 网络访问。
+- 管理员配置 LiteLLM、LM Studio、Ollama 与 ComfyUI。自定义供应商、LM Studio、Ollama 与 ComfyUI 的基础地址必须匹配部署者的完整地址允许列表（`NEXUS_AI_ALLOWED_BASES`）。LiteLLM 管理接口仅通过内部 Docker 网络访问。
 - LM Studio 与 Ollama 的可选 API / Bearer 令牌加密保存在 SQLite 并参与主密钥轮换；原生推理与测速工作台的审计事件仅记录操作者与模型标识，不落盘提示词或模型输出；备份恢复时自动将进行中的 LM Studio 下载任务与 Ollama 模型拉取任务标记为失败。
-- 应用凭据与管理会话相互独立。网关只接受单独签发的 Bearer 应用密钥，每个密钥每分钟最多发起 60 个模型请求，并支持按密钥设置日/月 Token 配额与 USD 费用预算熔断（超限返回 `429 ai_quota_exceeded` 或 `402 ai_budget_exceeded`）。模型回退链路仅允许路由到已注册且符合 `NEXUS_AI_TARGETS` 白名单的备选模型，禁止自引用。令牌用量与费用记录只包含应用、模型、时间、计数与估算费用，不记录提示词与回复。供应商密钥加密保存在 SQLite，应用密钥只保存摘要。
+- 应用凭据与管理会话相互独立。网关只接受单独签发的 Bearer 应用密钥，每个密钥每分钟最多发起 60 个模型请求，并支持按密钥设置日/月 Token 配额与 USD 费用预算熔断（超限返回 `429 ai_quota_exceeded` 或 `402 ai_budget_exceeded`）。模型回退链路仅允许路由到已注册且符合 `NEXUS_AI_ALLOWED_BASES` 白名单的备选模型，禁止自引用。令牌用量与费用记录只包含应用、模型、时间、计数与估算费用，不记录提示词与回复。供应商密钥加密保存在 SQLite，应用密钥只保存摘要。
 - ComfyUI 实时事件使用管理员会话和短期票据。票据通过 WebSocket 首条消息传输。工作流参数映射在服务端严格校验目标节点与输入字段，禁止绑定节点连线（`[node_id, slot]`），提交运行时对未知参数、非法类型与超范围数值返回 `422 comfy_invalid_parameter`。结果与作品画廊读取只接受该任务历史列出的图像路径与受支持的图片类型。
 
 ## 网络管理边界
@@ -66,6 +72,7 @@ Docker Socket 是高权限入口，显式启用的 Compose 叠加文件会把本
 
 ## MCP 网关边界
 
-- MCP 服务器注册、探测与转发强制受 `NEXUS_MCP_TARGETS` 显式目标白名单约束，所有上游 HTTP 请求禁用自动重定向（拦截 `3xx`），并限制单次响应体积上限（2 MiB）与合法 HTTP 请求头字符集。
+- MCP 服务器注册、探测与转发均受 `NEXUS_MCP_TARGETS` 允许列表约束。代理禁止上游重定向，限制单次请求和响应各为 2 MiB，并拒绝覆盖 Host、消息长度、传输编码和 MCP 协议头的认证配置。探测结束后会尝试关闭本次探测创建的会话。 [MCP HTTP 传输和会话管理](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+- 请求 ID 只接受字符串或整数。代理按请求 ID 匹配 JSON 或 SSE 中的响应，拒绝同时包含结果和错误的响应，避免把通知或其他请求的内容当作当前结果。 [MCP 消息格式](https://modelcontextprotocol.io/specification/2025-11-25/basic#messages)
 - 上游 MCP 认证凭据通过 `ai_vault` 加密持久化并纳入 `rotate_secrets` 主密钥轮换，列表与接口永不回传明文。
 - 应用客户端令牌（`nxm_`）仅在签发时展示一次，数据库中仅保存摘要与授权的 `allowed_server_ids` 列表；`/mcp/v1/{server_id}` 严格校验令牌有效性与目标服务器授权范围，加密备份恢复时 `quarantine_restored_work()` 自动吊销所有活跃 MCP 客户端令牌。

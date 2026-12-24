@@ -9,8 +9,9 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from nexus_server.adapters.mcp import HEADER_NAME_PATTERN
+from nexus_server.adapters.mcp import is_mcp_message, validate_auth_header
 from nexus_server.applications import audit_event
 from nexus_server.auth import (
     AUTH_ERRORS,
@@ -19,12 +20,13 @@ from nexus_server.auth import (
     token_digest,
 )
 from nexus_server.db import McpClient, McpServer
-from nexus_server.network import WebURL
+from nexus_server.network import WebURL, gateway_json
 from nexus_server.problem import ApiProblem
 
 router = APIRouter(prefix="/api/v1/mcp", responses=AUTH_ERRORS)
 gateway_router = APIRouter(prefix="/mcp/v1")
 WRITE = [Depends(require_write_header)]
+MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 Name = StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
 Transport = Literal["streamable_http", "sse"]
@@ -138,19 +140,6 @@ def _client_view(row: McpClient) -> McpClientView:
     )
 
 
-def _validate_auth_header(header_name: str | None) -> str | None:
-    if header_name is None:
-        return None
-    cleaned = header_name.strip()
-    if not cleaned:
-        return None
-    if not HEADER_NAME_PATTERN.fullmatch(cleaned):
-        raise ApiProblem(
-            422, "invalid_request", "Invalid HTTP authentication header name."
-        )
-    return cleaned
-
-
 def _find_server(db: Session, identity: UUID) -> McpServer:
     row = db.get(McpServer, str(identity))
     if row is None:
@@ -188,7 +177,7 @@ def create_server(
     if not name:
         raise ApiProblem(422, "invalid_request", "MCP server name is required.")
     url = request.app.state.mcp.ensure(str(payload.url))
-    header_name = _validate_auth_header(payload.auth_header_name)
+    header_name = validate_auth_header(payload.auth_header_name, payload.auth_secret)
     encrypted = None
     if payload.auth_secret:
         if not header_name:
@@ -224,9 +213,20 @@ def update_server(
     if not name:
         raise ApiProblem(422, "invalid_request", "MCP server name is required.")
     url = request.app.state.mcp.ensure(str(payload.url))
-    header_name = _validate_auth_header(payload.auth_header_name)
+    header_name = validate_auth_header(payload.auth_header_name, payload.auth_secret)
     with Session(request.app.state.engine, expire_on_commit=False) as db:
         row = _find_server(db, identity)
+        changed = row.url != url
+        reset_status = (
+            changed
+            or row.transport != payload.transport
+            or bool(payload.auth_secret)
+            or payload.clear_auth_secret
+            or (
+                "auth_header_name" in payload.model_fields_set
+                and header_name != row.auth_header_name
+            )
+        )
         row.name = name
         row.transport = payload.transport
         row.url = url
@@ -242,7 +242,17 @@ def update_server(
                 payload.auth_secret
             )
         else:
-            row.auth_header_name = header_name
+            if changed:
+                row.auth_secret_encrypted = None
+            if changed or "auth_header_name" in payload.model_fields_set:
+                row.auth_header_name = header_name
+        if reset_status:
+            row.status = "unknown"
+            row.protocol_version = row.last_error = row.last_checked_at = (
+                row.last_latency_ms
+            ) = None
+            row.server_info = {}
+            row.tools = []
         row.updated_at = int(time())
         db.add(audit_event(admin.username, "mcp.server.update", row.name))
         _commit(db, "mcp_server_conflict", "An MCP server already uses this name.")
@@ -308,6 +318,17 @@ def probe_server(identity: UUID, request: Request, admin: Admin) -> McpServerVie
 
     with Session(request.app.state.engine, expire_on_commit=False) as db:
         row = _find_server(db, identity)
+        if (
+            row.url,
+            row.transport,
+            row.auth_header_name,
+            row.auth_secret_encrypted,
+        ) != (url, transport, header_name, secret_encrypted):
+            raise ApiProblem(
+                409,
+                "mcp_server_changed",
+                "The server changed during the probe. Retry the probe.",
+            )
         row.status = status
         row.protocol_version = protocol_version
         row.server_info = server_info
@@ -429,8 +450,9 @@ def delete_client(identity: UUID, request: Request, admin: Admin) -> Response:
     return Response(status_code=204)
 
 
-@gateway_router.post("/{server_id}", include_in_schema=False)
-async def mcp_gateway_proxy(server_id: UUID, request: Request) -> JSONResponse:
+def _gateway_target(
+    server_id: UUID, request: Request
+) -> tuple[str, str | None, str | None]:
     auth_header = request.headers.get("authorization", "")
     scheme, _, token = auth_header.partition(" ")
     if scheme.lower() != "bearer" or not token.startswith("nxm_"):
@@ -468,23 +490,40 @@ async def mcp_gateway_proxy(server_id: UUID, request: Request) -> JSONResponse:
         header_name = server_row.auth_header_name
         encrypted = server_row.auth_secret_encrypted
         db.commit()
+    return url, header_name, request.app.state.ai_vault.open(encrypted)
 
+
+@gateway_router.post("/{server_id}", include_in_schema=False)
+async def mcp_gateway_proxy(server_id: UUID, request: Request) -> Response:
+    url, header_name, decrypted = await run_in_threadpool(
+        _gateway_target, server_id, request
+    )
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_REQUEST_BYTES:
+            raise ApiProblem(
+                413, "mcp_request_too_large", "MCP requests are limited to 2 MiB."
+            )
+        data.extend(chunk)
     try:
-        body = await request.json()
-    except ValueError as error:
+        body = gateway_json(data)
+    except (ValueError, RecursionError) as error:
         raise ApiProblem(
             400, "invalid_request", "Expected a JSON-RPC 2.0 object."
         ) from error
-    if not isinstance(body, dict):
+    if not is_mcp_message(body):
         raise ApiProblem(400, "invalid_request", "Expected a JSON-RPC 2.0 object.")
 
-    decrypted = request.app.state.ai_vault.open(encrypted) if encrypted else None
-    result, next_session = request.app.state.mcp.forward_jsonrpc(
+    result, next_session = await run_in_threadpool(
+        request.app.state.mcp.forward_jsonrpc,
         url,
         body,
         header_name,
         decrypted,
         session_id=request.headers.get("mcp-session-id"),
+        protocol_version=request.headers.get("mcp-protocol-version"),
     )
     headers = {"Mcp-Session-Id": next_session} if next_session else None
+    if result is None:
+        return Response(status_code=202, headers=headers)
     return JSONResponse(result, headers=headers)

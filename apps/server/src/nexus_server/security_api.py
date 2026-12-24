@@ -390,6 +390,12 @@ def setup_mfa(request: Request, principal: SignedIn) -> MfaSetupView:
     with Session(request.app.state.engine) as session:
         existing = session.get(UserMfa, principal.id)
         if existing is not None:
+            if existing.enabled_at is not None:
+                raise ApiProblem(
+                    409,
+                    "mfa_already_enabled",
+                    "Disable the current authenticator before starting a new setup.",
+                )
             existing.secret_encrypted = sealed
             existing.recovery_hashes = hashes
             existing.enabled_at = None

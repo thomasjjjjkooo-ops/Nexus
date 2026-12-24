@@ -72,8 +72,9 @@ try {
   await nexus
     .getByRole("button", { name: "Submit workflow", exact: true })
     .click();
-  await nexus.getByText(/Upstream events [1-9]/).waitFor({ timeout: 45000 });
-  const preview = nexus.getByRole("img", { name: /^NexusSmoke/ });
+  const progress = nexus.getByRole("region", { name: "Live progress" });
+  await progress.getByText(/Upstream events [1-9]/).waitFor({ timeout: 45000 });
+  const preview = progress.getByRole("img", { name: /^NexusSmoke/ });
   await preview.scrollIntoViewIfNeeded({ timeout: 45000 });
   const dimensions = await preview.evaluate(async (image) => {
     await image.decode();

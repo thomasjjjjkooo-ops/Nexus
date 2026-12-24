@@ -2,6 +2,7 @@ services:
   api:
     environment:
       NEXUS_DOCKER_SOCKET: /run/nexus-docker.sock
+      NEXUS_STORAGE_BIND_ROOTS: ${NEXUS_STORAGE_BIND_ROOTS:-}
     group_add:
       - "${NEXUS_DOCKER_GID:-0}"
     volumes:

@@ -12,6 +12,7 @@ from sqlalchemy import case, delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.datastructures import State
 
 from nexus_server.adapters.base import Health, Runtime, ServiceAdapter, ServiceStatus
 from nexus_server.applications import Kind, get_app
@@ -237,7 +238,7 @@ class ServiceMonitorWorker:
     def __init__(
         self,
         engine: Engine,
-        state: object,
+        state: State,
         interval_seconds: int = 30,
         retention_days: int = 30,
     ) -> None:

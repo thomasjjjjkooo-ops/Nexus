@@ -28,7 +28,9 @@ def test_openlist_full_lifecycle_alerts_tasks_files_and_rotation(tmp_path, monke
     settings = Settings(
         database_url=url,
         ai_encryption_key=ai_key,
-        openlist_targets=frozenset({"http://openlist.local:5244"}),
+        openlist_targets=frozenset(
+            {"http://openlist.local:5244", "https://other.local"}
+        ),
         openlist_poll_interval_seconds=0,
         alert_targets=frozenset({"https://hooks.local/alerts"}),
     )
@@ -90,6 +92,8 @@ def test_openlist_full_lifecycle_alerts_tasks_files_and_rotation(tmp_path, monke
     webhook_events: list[dict] = []
 
     def openlist_handler(request: httpx2.Request) -> httpx2.Response:
+        # All sessions use BEGIN IMMEDIATE. A slow server must not block local writes.
+        assert app.state.engine.pool.checkedout() == 0
         path = request.url.path
         query = str(
             request.url.query.decode()
@@ -413,3 +417,22 @@ def test_openlist_full_lifecycle_alerts_tasks_files_and_rotation(tmp_path, monke
         storages_after = client.get(f"/api/v1/openlist/instances/{inst_id}/storages")
         assert storages_after.status_code == 200
         assert len(storages_after.json()) == 2
+
+        changed = client.put(
+            f"/api/v1/openlist/instances/{inst_id}",
+            json={
+                "name": "Home OpenList",
+                "base_url": "https://other.local",
+                "auth_mode": "password",
+                "username": "admin",
+            },
+            headers=WRITE,
+        )
+        assert changed.status_code == 200
+        assert changed.json()["has_secret"] is False
+        assert changed.json()["last_checked_at"] is None
+        assert changed.json()["storage_total"] == 0
+        assert (
+            client.get(f"/api/v1/openlist/instances/{inst_id}/storages").status_code
+            == 422
+        )

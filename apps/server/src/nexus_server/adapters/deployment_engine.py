@@ -36,10 +36,15 @@ def error_detail(output: str) -> str:
 
 
 def _format_dotenv_value(value: str) -> str:
-    cleaned = value.replace("\r", "").replace("\n", " ")
-    if "'" not in cleaned:
-        return f"'{cleaned}'"
-    escaped = cleaned.replace("\\", "\\\\").replace('"', '\\"').replace("$", "$$")
+    if not any(char in value for char in "'\r\n") and not value.endswith("\\"):
+        return f"'{value}'"
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("$", "$$")
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+    )
     return f'"{escaped}"'
 
 
@@ -94,7 +99,9 @@ class DeploymentEngine:
             )
         return path
 
-    def run(self, *arguments: str, timeout: int = 900) -> str:
+    def run(
+        self, *arguments: str, timeout: int = 900, private_input: bytes | None = None
+    ) -> str:
         if self.closing.is_set():
             raise InterruptedError("Deployment worker is shutting down.")
         # The deployment CLI uses the same explicit Unix socket as status and capability checks.
@@ -108,26 +115,26 @@ class DeploymentEngine:
                 "DOCKER_CERT_PATH",
                 "DOCKER_API_VERSION",
             }
-            and not key.startswith("COMPOSE_")
+            and not key.startswith(("COMPOSE_", "NEXUS_"))
         }
         environment["DOCKER_HOST"] = "unix://" + str(self.socket)
         command = [self.executable(), *arguments]
+        private = private_input is not None
         with subprocess.Popen(  # noqa: S603
             command,
             env=environment,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            stdin=subprocess.PIPE if private else subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL if private else subprocess.PIPE,
+            stderr=subprocess.DEVNULL if private else subprocess.PIPE,
             start_new_session=os.name == "posix",
         ) as process:
             deadline = monotonic() + timeout
             while True:
                 try:
-                    stdout, stderr = process.communicate(timeout=1)
+                    stdout, stderr = process.communicate(input=private_input, timeout=1)
                     break
                 except subprocess.TimeoutExpired:
+                    private_input = None
                     if self.closing.is_set() or monotonic() >= deadline:
                         if os.name == "posix":
                             with suppress(ProcessLookupError):
@@ -144,10 +151,53 @@ class DeploymentEngine:
                         ) from None
             if process.returncode:
                 raise DockerCommandError(
-                    error_detail(stderr or stdout)
+                    error_detail((stderr or stdout or b"").decode("utf-8", "replace"))
                     or f"Docker exited with status {process.returncode}."
                 )
-            return stdout.strip()
+            return (stdout or b"").decode("utf-8", "replace").strip()
+
+    def reset_openlist_password(
+        self, container_id: str, owner: str, password: str
+    ) -> None:
+        container = self.docker.inspect(container_id)
+        if (
+            container["Config"]["Labels"].get(OWNER_LABEL) != owner
+            or not container["State"]["Running"]
+        ):
+            raise ApiProblem(
+                409,
+                "container_missing",
+                "The active OpenList container is unavailable.",
+            )
+        if "\x00" in password:
+            raise ApiProblem(
+                422, "invalid_password", "OpenList passwords cannot contain NUL."
+            )
+        # OpenList echoes passwords and may exit zero on database errors.
+        # Check the success line without returning the output or passing the
+        # password in Docker arguments. Preserve trailing newlines from stdin.
+        script = (
+            "set -o pipefail; password=$(cat; printf .); "
+            './openlist admin set -- "${password%.}" 2>/dev/null '
+            '| grep -Fx "admin user has been updated:" >/dev/null'
+        )
+        try:
+            self.run(
+                "exec",
+                "-i",
+                container_id,
+                "sh",
+                "-c",
+                script,
+                timeout=30,
+                private_input=password.encode(),
+            )
+        except DockerCommandError:
+            raise ApiProblem(
+                502,
+                "openlist_password_reset_failed",
+                "OpenList did not confirm the admin password change.",
+            ) from None
 
     def compose(
         self,

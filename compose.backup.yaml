@@ -2,6 +2,9 @@ services:
   api:
     environment:
       NEXUS_BACKUP_KEY_FILE: /run/secrets/backup-key
+      NEXUS_BACKUP_DIR: /backups
+      NEXUS_BACKUP_TARGETS: ${NEXUS_BACKUP_TARGETS:-}
+      NEXUS_BACKUP_CHECK_INTERVAL_SECONDS: ${NEXUS_BACKUP_CHECK_INTERVAL_SECONDS:-60}
     secrets:
       - backup-key
     volumes:

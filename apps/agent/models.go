@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -145,6 +146,7 @@ func scanModelDirs(roots []string, limit int) []modelAsset {
 		limit = maxReportedModels
 	}
 	var assets []modelAsset
+	labels := make(map[string]bool)
 	for idx, root := range roots {
 		resolvedRoot, err := filepath.EvalSymlinks(root)
 		if err != nil {
@@ -154,13 +156,16 @@ func scanModelDirs(roots []string, limit int) []modelAsset {
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		label := filepath.Base(resolvedRoot)
-		if label == "" || label == "." || label == string(os.PathSeparator) {
-			label = fmt.Sprintf("root-%d", idx+1)
+		base := clip(filepath.Base(resolvedRoot), 100)
+		if base == "" || base == "." || base == string(os.PathSeparator) {
+			base = fmt.Sprintf("root-%d", idx+1)
 		}
-		if len(label) > 100 {
-			label = label[:100]
+		label := base
+		for number := 2; labels[label]; number++ {
+			suffix := fmt.Sprintf(" (%d)", number)
+			label = clip(base, 100-len(suffix)) + suffix
 		}
+		labels[label] = true
 		_ = filepath.WalkDir(resolvedRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return nil
@@ -187,7 +192,7 @@ func scanModelDirs(roots []string, limit int) []modelAsset {
 				return nil
 			}
 			relSlash := filepath.ToSlash(rel)
-			if strings.HasPrefix(relSlash, "/") || strings.HasPrefix(relSlash, "..") || strings.Contains(relSlash, "/../") || len(relSlash) > 500 {
+			if strings.Contains(relSlash, "\\") || !utf8.ValidString(relSlash) || utf8.RuneCountInString(relSlash) > 500 {
 				return nil
 			}
 			fi, err := entry.Info()
@@ -198,18 +203,14 @@ func scanModelDirs(roots []string, limit int) []modelAsset {
 			if err != nil {
 				return nil
 			}
-			name := entry.Name()
-			if len(name) > 255 {
-				name = name[:255]
-			}
 			assets = append(assets, modelAsset{
 				RootLabel:   label,
 				RelPath:     relSlash,
-				Name:        name,
+				Name:        clip(entry.Name(), 255),
 				Extension:   ext,
 				Category:    classifyModel(ext, relSlash),
 				SizeBytes:   fi.Size(),
-				ModifiedAt:  fi.ModTime().Unix(),
+				ModifiedAt:  max(0, fi.ModTime().Unix()),
 				Fingerprint: fp,
 			})
 			return nil

@@ -91,7 +91,7 @@ class NetworkManager:
 
     def snapshot(self):
         with Session(self.engine) as db:
-            row = db.get(NetworkConfiguration, 1)
+            row = db.get_one(NetworkConfiguration, 1)
             return row.revision, self.policy(row), row.pending, row.result
 
     def check_policy(self, policy):
@@ -219,7 +219,7 @@ class NetworkManager:
 
     def record(self, revision, policy, *, pending, result, actor=None):
         with Session(self.engine) as db:
-            row = db.get(NetworkConfiguration, 1)
+            row = db.get_one(NetworkConfiguration, 1)
             row.revision = revision
             row.policy = policy.model_dump(mode="json")
             row.pending = pending

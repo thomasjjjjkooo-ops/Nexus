@@ -34,11 +34,26 @@ test("MCP gateway registers server, probes tools, issues scoped token, and revok
   await page.getByRole("button", { name: "Issue client token" }).click();
 
   await expect(page.getByText(/nxm_/).first()).toBeVisible();
-  await expect(page.getByText(/"mcpServers"/)).toBeVisible();
+  const config = page.getByText(/"mcpServers"/);
+  await expect(config).toBeVisible();
   await expect(page.getByText("Cursor E2E")).toBeVisible();
+
+  const { url, headers } = JSON.parse(await config.innerText()).mcpServers[
+    "E2E Docs MCP"
+  ];
+  expect(new URL(url).origin).toBe(new URL(page.url()).origin);
+  const listTools = () =>
+    page.request.post(url, {
+      headers,
+      data: { jsonrpc: "2.0", id: 7, method: "tools/list", params: {} },
+    });
+  const tools = await listTools();
+  expect(tools.status()).toBe(200);
+  expect((await tools.json()).result.tools[0].name).toBe("query_docs");
 
   await page.getByRole("button", { name: "Revoke" }).click();
   await expect(page.getByText("Revoked")).toBeVisible();
+  expect((await listTools()).status()).toBe(401);
 
   // Switch to Simplified Chinese
   await page.getByLabel("Language").selectOption("zh-CN");

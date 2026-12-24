@@ -65,7 +65,7 @@ docker compose -f compose.yaml -f compose.ai-clients.yaml -f compose.compute.yam
 
 ## 复验
 
-Docker Desktop 验收用真实 llama.cpp、ComfyUI 和原生 macOS Agent。为 Agent 和验收 GGUF 提供路径。模型与第 3 阶段复验使用的 SmolLM2 GGUF 相同。 [模型下载与校验说明](ai-services.md)
+Docker Desktop 验收使用真实 llama.cpp、ComfyUI 和宿主机原生 Agent。脚本默认检查 macOS 的 Metal 上报。使用 NVIDIA 节点时，设置 `NEXUS_SMOKE_GPU_BACKEND=cuda`，确认宿主机的 `nvidia-smi` 可以读取显存总量、用量和空闲量。两种模式均验证签名心跳、CPU 推理和图像任务。CUDA 模式只验证 GPU 指标上报，推理仍在 CPU 上运行。按[模型下载与校验说明](ai-services.md)准备 SmolLM2 GGUF。
 
 ```sh
 (cd apps/agent && go build -o /tmp/nexus-gpu-agent .)
@@ -75,5 +75,7 @@ NEXUS_SMOKE_GPU_AGENT=/tmp/nexus-gpu-agent \
 NEXUS_SMOKE_MODEL_FILE=/tmp/nexus-smollm2-135m-q4_0.gguf \
   uv run --locked --directory apps/server python ../../tests/integration/smoke_compute.py
 ```
+
+在 Windows 上，脚本通过标准输入将模型写入项目专用的临时卷，再次校验 SHA-256，并将该卷以只读方式挂载到 Router。正常部署仍使用 `NEXUS_GPU_MODEL_DIR` 指定的目录。
 
 有支持 Metal 的原生 `llama-server` 时，设置 `NEXUS_SMOKE_METAL_ROUTER` 为可执行文件路径，可增加 Apple M3 的真实模型运行、显存策略等待和节点掉线恢复验收。脚本用私有 HTTPS 节点网关与临时 Docker 资源，结束时清理验收项目。

@@ -1,9 +1,14 @@
-import json
 from time import monotonic
 from urllib.parse import quote
 
 from httpx2 import AsyncClient, Client, HTTPError
 
+from nexus_server.adapters.model_responses import (
+    completion_text,
+    embedding_vectors,
+    optional_object,
+)
+from nexus_server.network import gateway_json
 from nexus_server.problem import ApiProblem
 
 RESPONSE_LIMIT = 4 * 1024**2
@@ -314,8 +319,8 @@ class LmStudio:
         if not data:
             return status, {}
         try:
-            parsed = json.loads(data)
-        except ValueError as error:
+            parsed = gateway_json(data)
+        except (ValueError, RecursionError) as error:
             raise ApiProblem(
                 502,
                 "lmstudio_response",
@@ -543,7 +548,7 @@ class LmStudio:
                             ),
                         }
                     )
-            stats = body.get("stats") if isinstance(body.get("stats"), dict) else {}
+            stats = optional_object(body.get("stats"))
             return {
                 "api_version": "v1",
                 "model_instance_id": _str_or_none(body.get("model_instance_id"))
@@ -595,20 +600,9 @@ class LmStudio:
             payload=v0_payload,
         )
         duration_ms = round((monotonic() - started) * 1000)
-        choices = body.get("choices") if isinstance(body, dict) else None
-        content = (
-            (choices[0].get("message") or {}).get("content")
-            if isinstance(choices, list) and choices and isinstance(choices[0], dict)
-            else None
-        )
-        if not isinstance(content, str):
-            raise ApiProblem(
-                502,
-                "lmstudio_response",
-                "LM Studio returned no usable completion text.",
-            )
-        usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
-        stats = body.get("stats") if isinstance(body.get("stats"), dict) else {}
+        content = completion_text(body, error_code="lmstudio_response")
+        usage = optional_object(body.get("usage"))
+        stats = optional_object(body.get("stats"))
         return {
             "api_version": "v0",
             "model_instance_id": _str_or_none(body.get("model")) or model,
@@ -677,8 +671,8 @@ class LmStudioRouter:
         if not data:
             return {}
         try:
-            return json.loads(data)
-        except ValueError as error:
+            return gateway_json(data)
+        except (ValueError, RecursionError) as error:
             raise ApiProblem(
                 502, "compute_backend_response", "The backend returned invalid JSON."
             ) from error
@@ -739,21 +733,7 @@ class LmStudioRouter:
                 "/v1/embeddings",
                 payload={"model": spec.model, "input": spec.inputs},
             )
-            data = value.get("data") if isinstance(value, dict) else None
-            if (
-                not isinstance(data, list)
-                or len(data) != len(spec.inputs)
-                or not all(
-                    isinstance(row, dict) and isinstance(row.get("embedding"), list)
-                    for row in data
-                )
-            ):
-                raise ApiProblem(
-                    502,
-                    "compute_backend_response",
-                    "The model returned no usable embeddings.",
-                )
-            return {"embeddings": [row["embedding"] for row in data]}
+            return {"embeddings": embedding_vectors(value, len(spec.inputs))}
         outputs = []
         for prompt in spec.inputs:
             value = await self.call(
@@ -766,14 +746,5 @@ class LmStudioRouter:
                     "stream": False,
                 },
             )
-            choices = value.get("choices") if isinstance(value, dict) else None
-            if not choices or not isinstance(
-                (choices[0].get("message") or {}).get("content"), str
-            ):
-                raise ApiProblem(
-                    502,
-                    "compute_backend_response",
-                    "The model returned no usable completion.",
-                )
-            outputs.append(choices[0]["message"]["content"][:24000])
+            outputs.append(completion_text(value)[:24000])
         return {"outputs": outputs}

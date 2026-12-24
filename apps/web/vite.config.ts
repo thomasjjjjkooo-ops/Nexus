@@ -18,6 +18,10 @@ export default defineConfig({
         target: process.env.NEXUS_API_TARGET ?? "http://127.0.0.1:8000",
         changeOrigin: true,
       },
+      "/mcp/v1/": {
+        target: process.env.NEXUS_API_TARGET ?? "http://127.0.0.1:8000",
+        changeOrigin: true,
+      },
       "/__nexus_auth/": {
         target: process.env.NEXUS_API_TARGET ?? "http://127.0.0.1:8000",
         changeOrigin: true,

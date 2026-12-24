@@ -65,18 +65,13 @@ def upgrade():
 
 
 def downgrade():
-    with op.batch_alter_table("ai_usage") as batch:
-        batch.drop_column("estimated_cost_usd")
-        batch.drop_column("fallback_used")
-        batch.drop_column("served_model")
-
-    with op.batch_alter_table("ai_client_keys") as batch:
-        batch.drop_column("monthly_budget_usd")
-        batch.drop_column("daily_budget_usd")
-        batch.drop_column("monthly_token_limit")
-        batch.drop_column("daily_token_limit")
-
-    with op.batch_alter_table("ai_models") as batch:
-        batch.drop_column("fallback_models")
-        batch.drop_column("output_price_per_1m")
-        batch.drop_column("input_price_per_1m")
+    op.drop_column("ai_usage", "estimated_cost_usd")
+    op.drop_column("ai_usage", "fallback_used")
+    op.drop_column("ai_usage", "served_model")
+    op.drop_column("ai_client_keys", "monthly_budget_usd")
+    op.drop_column("ai_client_keys", "daily_budget_usd")
+    op.drop_column("ai_client_keys", "monthly_token_limit")
+    op.drop_column("ai_client_keys", "daily_token_limit")
+    op.drop_column("ai_models", "fallback_models")
+    op.drop_column("ai_models", "output_price_per_1m")
+    op.drop_column("ai_models", "input_price_per_1m")

@@ -73,7 +73,8 @@ const en = {
   edit: "Edit",
   remove: "Remove",
   ready: "Connection succeeded",
-  keepKey: "Leave blank to keep the current key",
+  keepKey:
+    "Leave blank to keep the key for the same provider type and API base.",
   noUsage: "No model requests recorded.",
   noModels: "No model routes registered.",
   noProviders: "No providers registered.",
@@ -187,7 +188,7 @@ const zh: typeof en = {
   edit: "编辑",
   remove: "移除",
   ready: "连接成功",
-  keepKey: "留空保留当前密钥",
+  keepKey: "供应商类型和 API 地址不变时，留空可保留密钥。",
   noUsage: "暂无模型请求记录。",
   noModels: "暂无模型路由。",
   noProviders: "暂无服务商。",

@@ -108,7 +108,7 @@ Nexus keeps privileges opt-in via composable overlays:
 
 ## Native Development
 
-Toolchain versions are recorded in `.python-version`, `.node-version`, and `apps/agent/go.mod` (Python 3.12+, `uv 0.11.6`, Node.js 24, Go 1.24+).
+Toolchain versions are recorded in `.python-version`, `.node-version`, and `apps/agent/go.mod` (Python 3.12+, `uv 0.11.6`, Node.js 24, Go 1.26.12+).
 
 Start the FastAPI control plane from the repository root:
 

@@ -8,15 +8,14 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 from time import monotonic
-from typing import Literal
 from urllib.parse import unquote, urlsplit
 
 from httpx2 import Client, HTTPError
 from pydantic import BaseModel
 
+from nexus_server.domain_types import RemoteStorageKind
 from nexus_server.problem import ApiProblem
 
-RemoteStorageKind = Literal["webdav", "http_put"]
 STREAM_CHUNK_BYTES = 64 * 1024
 MAX_PROPFIND_BYTES = 2 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
@@ -55,13 +54,13 @@ def _local_tag(tag: str) -> str:
     return tag.lower()
 
 
-def _parse_propfind_files(xml_text: str) -> list[RemoteFileItem]:
-    if len(xml_text.encode("utf-8")) > MAX_PROPFIND_BYTES:
+def _parse_propfind_files(data: bytearray) -> list[RemoteFileItem]:
+    try:
+        xml_text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
         raise ApiProblem(
-            502,
-            "backup_remote_invalid",
-            "Remote WebDAV listing response exceeded size limit.",
-        )
+            502, "backup_remote_invalid", "WebDAV listing is not valid UTF-8."
+        ) from error
     if "<!DOCTYPE" in xml_text.upper() or "<!ENTITY" in xml_text.upper():
         raise ApiProblem(
             502,
@@ -100,7 +99,12 @@ def _parse_propfind_files(xml_text: str) -> list[RemoteFileItem]:
                 last_modified = child.text.strip()
         if is_collection or not href:
             continue
-        parsed_path = unquote(urlsplit(href).path).rstrip("/")
+        try:
+            parsed_path = unquote(urlsplit(href).path).rstrip("/")
+        except ValueError as error:
+            raise ApiProblem(
+                502, "backup_remote_invalid", "WebDAV listing contains an invalid URL."
+            ) from error
         filename = parsed_path.rsplit("/", 1)[-1] if "/" in parsed_path else parsed_path
         if not SAFE_ARCHIVE_RE.fullmatch(filename):
             continue
@@ -158,30 +162,18 @@ class BackupStorageAdapter:
             headers["Authorization"] = f"Bearer {secret_value}"
         return headers
 
-    def _put_stream(
+    def _request_status(
         self,
-        upload_url: str,
-        archive_path: Path,
+        method: str,
+        url: str,
         headers: dict[str, str],
-    ):
+        content: str | Iterator[bytes] | None = None,
+    ) -> int:
         try:
-            size = archive_path.stat().st_size
-        except OSError as error:
-            raise ApiProblem(
-                500, "backup_io_failed", "The local backup archive could not be read."
-            ) from error
-        req_headers = {**headers, "Content-Length": str(size)}
-        try:
-            return self.client.put(
-                upload_url,
-                content=_file_chunks(archive_path),
-                headers=req_headers,
-                follow_redirects=False,
-            )
-        except OSError as error:
-            raise ApiProblem(
-                500, "backup_io_failed", "The local backup archive could not be read."
-            ) from error
+            with self.client.stream(
+                method, url, headers=headers, content=content, follow_redirects=False
+            ) as response:
+                return response.status_code
         except HTTPError as error:
             raise ApiProblem(
                 502,
@@ -189,21 +181,24 @@ class BackupStorageAdapter:
                 "Could not reach the remote backup storage target.",
             ) from error
 
-    def _ensure_webdav_collection(
+    def _put_stream(
         self,
-        target_base: str,
-        auth_headers: dict[str, str],
-    ) -> bool:
+        upload_url: str,
+        archive_path: Path,
+        headers: dict[str, str],
+    ) -> int:
         try:
-            res = self.client.request(
-                "MKCOL",
-                f"{target_base}/",
-                headers=auth_headers,
-                follow_redirects=False,
+            size = archive_path.stat().st_size
+            return self._request_status(
+                "PUT",
+                upload_url,
+                {**headers, "Content-Length": str(size)},
+                _file_chunks(archive_path),
             )
-        except HTTPError:
-            return False
-        return res.status_code in (200, 201, 204, 405)
+        except OSError as error:
+            raise ApiProblem(
+                500, "backup_io_failed", "The local backup archive could not be read."
+            ) from error
 
     def upload(
         self,
@@ -225,22 +220,27 @@ class BackupStorageAdapter:
             **auth_headers,
         }
 
-        response = self._put_stream(upload_url, archive_path, headers)
-        if kind == "webdav" and response.status_code in (404, 409):
-            if self._ensure_webdav_collection(target_base, auth_headers):
-                response = self._put_stream(upload_url, archive_path, headers)
+        status = self._put_stream(upload_url, archive_path, headers)
+        if kind == "webdav" and status in (404, 409):
+            if self._request_status("MKCOL", f"{target_base}/", auth_headers) in (
+                200,
+                201,
+                204,
+                405,
+            ):
+                status = self._put_stream(upload_url, archive_path, headers)
 
-        if 300 <= response.status_code < 400:
+        if 300 <= status < 400:
             raise ApiProblem(
                 502,
                 "backup_remote_redirect",
                 "Remote backup upload rejected an HTTP redirect.",
             )
-        if response.status_code not in (200, 201, 204):
+        if status not in (200, 201, 204):
             raise ApiProblem(
                 502,
                 "backup_remote_rejected",
-                f"Remote backup target rejected upload (HTTP {response.status_code}).",
+                f"Remote backup target rejected upload (HTTP {status}).",
             )
 
     def test_connection(
@@ -254,64 +254,51 @@ class BackupStorageAdapter:
         target_base = self.check_target(base_url)
         headers = self._auth_headers(kind, username, secret_value)
         started = monotonic()
-        try:
-            if kind == "webdav":
-                res = self.client.request(
-                    "PROPFIND",
-                    f"{target_base}/",
-                    headers={
-                        **headers,
-                        "Depth": "0",
-                        "Content-Type": "application/xml; charset=utf-8",
-                    },
-                    content=PROPFIND_BODY,
-                    follow_redirects=False,
-                )
-            else:
-                res = self.client.request(
-                    "OPTIONS",
-                    f"{target_base}/",
-                    headers=headers,
-                    follow_redirects=False,
-                )
-        except HTTPError as error:
-            raise ApiProblem(
-                502,
-                "backup_remote_unreachable",
-                "Could not reach the remote backup storage target.",
-            ) from error
+        if kind == "webdav":
+            status = self._request_status(
+                "PROPFIND",
+                f"{target_base}/",
+                {
+                    **headers,
+                    "Depth": "0",
+                    "Content-Type": "application/xml; charset=utf-8",
+                },
+                PROPFIND_BODY,
+            )
+        else:
+            status = self._request_status("OPTIONS", f"{target_base}/", headers)
 
         elapsed_ms = int((monotonic() - started) * 1000)
-        if 300 <= res.status_code < 400:
+        if 300 <= status < 400:
             return RemoteTestResult(
                 ok=False,
-                status_code=res.status_code,
+                status_code=status,
                 duration_ms=elapsed_ms,
                 collection_exists=False,
                 detail="Remote endpoint responded with an HTTP redirect (disallowed).",
             )
-        if res.status_code in (200, 204, 207):
+        if status in (200, 204, 207):
             return RemoteTestResult(
                 ok=True,
-                status_code=res.status_code,
+                status_code=status,
                 duration_ms=elapsed_ms,
                 collection_exists=True,
                 detail="Remote storage endpoint is reachable and authorized.",
             )
-        if kind == "webdav" and res.status_code == 404:
+        if kind == "webdav" and status == 404:
             return RemoteTestResult(
                 ok=True,
-                status_code=res.status_code,
+                status_code=status,
                 duration_ms=elapsed_ms,
                 collection_exists=False,
                 detail="Server is reachable; directory does not exist yet and will be created via MKCOL on first upload.",
             )
         return RemoteTestResult(
             ok=False,
-            status_code=res.status_code,
+            status_code=status,
             duration_ms=elapsed_ms,
             collection_exists=False,
-            detail=f"Remote endpoint returned HTTP {res.status_code}.",
+            detail=f"Remote endpoint returned HTTP {status}.",
         )
 
     def list_remote(
@@ -333,36 +320,46 @@ class BackupStorageAdapter:
             **self._auth_headers(kind, username, secret_value),
             "Depth": "1",
             "Content-Type": "application/xml; charset=utf-8",
+            "Accept-Encoding": "identity",
         }
         try:
-            res = self.client.request(
+            with self.client.stream(
                 "PROPFIND",
                 f"{target_base}/",
                 headers=headers,
                 content=PROPFIND_BODY,
                 follow_redirects=False,
-            )
+            ) as res:
+                if res.status_code == 404:
+                    return []
+                if 300 <= res.status_code < 400:
+                    raise ApiProblem(
+                        502,
+                        "backup_remote_redirect",
+                        "Remote WebDAV listing rejected an HTTP redirect.",
+                    )
+                if res.status_code not in (200, 207):
+                    raise ApiProblem(
+                        502,
+                        "backup_remote_rejected",
+                        f"Remote WebDAV listing failed (HTTP {res.status_code}).",
+                    )
+                data = bytearray()
+                for chunk in res.iter_bytes():
+                    if len(data) + len(chunk) > MAX_PROPFIND_BYTES:
+                        raise ApiProblem(
+                            502,
+                            "backup_remote_invalid",
+                            "Remote WebDAV listing response exceeded size limit.",
+                        )
+                    data.extend(chunk)
         except HTTPError as error:
             raise ApiProblem(
                 502,
                 "backup_remote_unreachable",
                 "Could not reach the remote WebDAV storage target.",
             ) from error
-        if res.status_code == 404:
-            return []
-        if 300 <= res.status_code < 400:
-            raise ApiProblem(
-                502,
-                "backup_remote_redirect",
-                "Remote WebDAV listing rejected an HTTP redirect.",
-            )
-        if res.status_code not in (200, 207):
-            raise ApiProblem(
-                502,
-                "backup_remote_rejected",
-                f"Remote WebDAV listing failed (HTTP {res.status_code}).",
-            )
-        return _parse_propfind_files(res.text)
+        return _parse_propfind_files(data)
 
     def delete_remote(
         self,
@@ -376,29 +373,18 @@ class BackupStorageAdapter:
         target_base = self.check_target(base_url)
         self._validate_filename(filename)
         headers = self._auth_headers(kind, username, secret_value)
-        try:
-            res = self.client.delete(
-                f"{target_base}/{filename}",
-                headers=headers,
-                follow_redirects=False,
-            )
-        except HTTPError as error:
-            raise ApiProblem(
-                502,
-                "backup_remote_unreachable",
-                "Could not reach the remote backup storage target.",
-            ) from error
-        if 300 <= res.status_code < 400:
+        status = self._request_status("DELETE", f"{target_base}/{filename}", headers)
+        if 300 <= status < 400:
             raise ApiProblem(
                 502,
                 "backup_remote_redirect",
                 "Remote backup delete rejected an HTTP redirect.",
             )
-        if res.status_code not in (200, 202, 204, 404):
+        if status not in (200, 202, 204, 404):
             raise ApiProblem(
                 502,
                 "backup_remote_rejected",
-                f"Remote backup delete failed (HTTP {res.status_code}).",
+                f"Remote backup delete failed (HTTP {status}).",
             )
 
     def download_remote(
@@ -415,6 +401,8 @@ class BackupStorageAdapter:
         self._validate_filename(filename)
         headers = self._auth_headers(kind, username, secret_value)
         written = 0
+        created = False
+        completed = False
         try:
             with self.client.stream(
                 "GET",
@@ -434,7 +422,8 @@ class BackupStorageAdapter:
                         "backup_remote_rejected",
                         f"Remote backup download failed (HTTP {res.status_code}).",
                     )
-                with destination.open("wb") as handle:
+                with destination.open("xb") as handle:
+                    created = True
                     for chunk in res.iter_bytes(STREAM_CHUNK_BYTES):
                         written += len(chunk)
                         if written > MAX_DOWNLOAD_BYTES:
@@ -444,21 +433,26 @@ class BackupStorageAdapter:
                                 "Remote backup archive exceeded maximum download size.",
                             )
                         handle.write(chunk)
+            completed = True
         except HTTPError as error:
-            destination.unlink(missing_ok=True)
             raise ApiProblem(
                 502,
                 "backup_remote_unreachable",
                 "Could not reach the remote backup storage target.",
             ) from error
-        except ApiProblem:
-            destination.unlink(missing_ok=True)
-            raise
+        except FileExistsError as error:
+            raise ApiProblem(
+                409,
+                "backup_already_local",
+                "A local backup with this filename already exists.",
+            ) from error
         except OSError as error:
-            destination.unlink(missing_ok=True)
             raise ApiProblem(
                 500,
                 "backup_io_failed",
                 "Could not write downloaded backup archive to disk.",
             ) from error
+        finally:
+            if created and not completed:
+                destination.unlink(missing_ok=True)
         return written

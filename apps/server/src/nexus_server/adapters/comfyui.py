@@ -191,15 +191,15 @@ class ComfyUI:
             )
 
     def image(self, base: str, entry: dict) -> tuple[bytes, str]:
-        entry = image_entry(entry)
-        if entry is None:
+        params = image_entry(entry)
+        if params is None:
             raise ApiProblem(
                 404, "comfy_image_missing", "The result image is unavailable."
             )
         data = bytearray()
         try:
             with self.client.stream(
-                "GET", self.ensure(base) + "/view", params=entry
+                "GET", self.ensure(base) + "/view", params=params
             ) as response:
                 if not response.is_success:
                     raise ApiProblem(

@@ -48,14 +48,19 @@ def verify_totp(
 ) -> bool:
     """Verify a TOTP code within +/- `window` time steps using constant-time comparison."""
     normalized = code.strip().replace(" ", "").replace("-", "")
-    if len(normalized) != digits or not normalized.isdigit():
+    if (
+        len(normalized) != digits
+        or not normalized.isascii()
+        or not normalized.isdigit()
+    ):
         return False
     base_time = int(time()) if for_time is None else int(for_time)
     matched = False
     for offset in range(-window, window + 1):
-        expected = totp_code(
-            secret, for_time=base_time + offset * step, step=step, digits=digits
-        )
+        timestamp = base_time + offset * step
+        if timestamp < 0:
+            continue
+        expected = totp_code(secret, for_time=timestamp, step=step, digits=digits)
         if hmac.compare_digest(expected, normalized):
             matched = True
     return matched

@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import shutil
+import ssl
 import subprocess
 from http.client import HTTPConnection
 from http.cookiejar import CookieJar
@@ -13,6 +14,7 @@ from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
+from httpx2 import Client
 from smoke_compose import ROOT, wait_for
 
 DOMAIN = "nexus-ingress.test"
@@ -63,9 +65,8 @@ def fixture(directory, credential):
 def run(directory):
     docker = shutil.which("docker")
     node = shutil.which("node")
-    curl = shutil.which("curl")
-    if not docker or not node or not curl:
-        raise RuntimeError("Docker CLI, curl and Node.js are required.")
+    if not docker or not node:
+        raise RuntimeError("Docker CLI and Node.js are required.")
     project = "nexus-net-smoke-" + secrets.token_hex(4)
     credential = {
         "username": "fixture-" + secrets.token_hex(8),
@@ -316,53 +317,27 @@ def run(directory):
             )
             + "\n"
         )
-        tls = subprocess.run(  # noqa: S603 - fixed curl request to the fixture
-            [
-                curl,
-                "--noproxy",
-                "*",
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--cacert",
-                str(authority),
-                "--resolve",
-                f"{TLS_DOMAIN}:{port}:127.0.0.1",
-                f"https://{TLS_DOMAIN}:{port}/probe",
-            ],
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        assert tls.returncode == 0 and tls.stdout, tls.stderr
-        preset_https = subprocess.run(  # noqa: S603 - fixed curl request to the fixture
-            [
-                curl,
-                "--noproxy",
-                "*",
-                "--silent",
-                "--show-error",
-                "--cacert",
-                str(authority),
-                "--resolve",
-                f"{COMFY_PRESET_DOMAIN}:{port}:127.0.0.1",
-                "--header",
-                "Accept: text/html",
-                "--output",
-                os.devnull,
-                "--write-out",
-                "%{http_code} %{redirect_url}",
-                f"https://{COMFY_PRESET_DOMAIN}:{port}/system_stats",
-            ],
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        assert preset_https.returncode == 0, preset_https.stderr
-        assert preset_https.stdout.startswith("302 "), preset_https.stdout
-        assert "/__nexus_auth/login?app=comfy&" in preset_https.stdout
+
+        def tls_probe(host, path):
+            # Use a fresh connection for each SNI name even on the same
+            # loopback port. Verify the local Caddy CA and the requested host.
+            with Client(
+                verify=ssl.create_default_context(cafile=authority),
+                trust_env=False,
+                follow_redirects=False,
+                timeout=15,
+            ) as client:
+                return client.get(
+                    f"https://127.0.0.1:{port}{path}",
+                    headers={"Host": f"{host}:{port}", "Accept": "text/html"},
+                    extensions={"sni_hostname": host},
+                )
+
+        tls = tls_probe(TLS_DOMAIN, "/probe")
+        assert tls.status_code == 200 and tls.content, tls.status_code
+        preset_https = tls_probe(COMFY_PRESET_DOMAIN, "/system_stats")
+        assert preset_https.status_code == 302
+        assert "/__nexus_auth/login?app=comfy&" in preset_https.headers["location"]
         connection = HTTPConnection(ingress.removeprefix("http://"), timeout=8)
         try:
             connection.request(

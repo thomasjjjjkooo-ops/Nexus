@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from nexus_server.adapters.openlist import (
     OPENLIST_TASK_KINDS,
     OpenListAdapter,
-    OpenListAuthMode,
     OpenListFileItem,
     OpenListStorageView,
     OpenListTaskKind,
@@ -29,6 +28,7 @@ from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
 from nexus_server.config import Settings
 from nexus_server.db import ApplicationPassword, OpenListInstance
+from nexus_server.domain_types import OpenListAuthMode
 from nexus_server.network import WebURL
 from nexus_server.problem import ApiProblem, ErrorResponse
 from nexus_server.secrets import Vault
@@ -128,7 +128,7 @@ def _instance_view(row: OpenListInstance) -> OpenListInstanceView:
         name=row.name,
         base_url=row.base_url,
         webdav_url=_resolved_webdav_url(row),
-        auth_mode=row.auth_mode,  # type: ignore[arg-type]
+        auth_mode=row.auth_mode,
         username=row.username,
         has_secret=bool(row.token_encrypted),
         poll_enabled=bool(row.poll_enabled),
@@ -230,127 +230,109 @@ class OpenListManager:
         secret_value = self._open_secret(row)
         return self.adapter.resolve_token(
             base_url=row.base_url,
-            auth_mode=row.auth_mode,  # type: ignore[arg-type]
+            auth_mode=row.auth_mode,
             username=row.username,
             secret_value=secret_value,
         )
 
     def check_instance(self, instance_id: str) -> OpenListCheckResult:
         with self._lock:
-            with Session(self.engine, expire_on_commit=False) as db:
-                row = db.get(OpenListInstance, instance_id)
-                if row is None:
+            with Session(self.engine) as db:
+                original = _get_instance(db, instance_id)
+
+            latency_ms: int | None = None
+            storages: list[OpenListStorageView] = []
+            failure: str | None = None
+            try:
+                reachable, latency_ms = self.adapter.ping(original.base_url)
+                if not reachable:
                     raise ApiProblem(
-                        404, "openlist_missing", "OpenList instance not found."
+                        502,
+                        "openlist_unreachable",
+                        "OpenList /ping did not return HTTP 200.",
+                    )
+                token = self.resolve_instance_token(original)
+                storages = self.adapter.list_storages(original.base_url, token)
+            except ApiProblem as error:
+                failure = error.message[:400]
+
+            unhealthy = sorted(
+                s.mount_path for s in storages if not s.disabled and not s.healthy
+            )
+            now = int(time())
+            with Session(self.engine, expire_on_commit=False) as db:
+                row = _get_instance(db, instance_id)
+                if _connection(row) != _connection(original):
+                    raise ApiProblem(
+                        409,
+                        "openlist_changed",
+                        "OpenList configuration changed during the check.",
                     )
                 prev_status = row.last_status
-                prev_unhealthy = set(row.unhealthy_mounts or [])
-                now = int(time())
-                latency_ms: int | None = None
-                storages: list[OpenListStorageView] = []
-                alerts_triggered = 0
-
-                try:
-                    reachable, latency_ms = self.adapter.ping(row.base_url)
-                    if not reachable:
-                        raise ApiProblem(
-                            502,
-                            "openlist_unreachable",
-                            "OpenList /ping did not return HTTP 200.",
-                        )
-                    token = self.resolve_instance_token(row)
-                    storages = self.adapter.list_storages(row.base_url, token)
-                    enabled_storages = [s for s in storages if not s.disabled]
-                    healthy_storages = [s for s in enabled_storages if s.healthy]
-                    unhealthy_storages = [s for s in enabled_storages if not s.healthy]
-                    unhealthy_paths = sorted(s.mount_path for s in unhealthy_storages)
-                    new_status = "degraded" if unhealthy_paths else "ok"
-                    error_summary = (
-                        "; ".join(
-                            f"{s.mount_path}: {s.status}"
-                            for s in unhealthy_storages[:5]
-                        )
-                        if unhealthy_storages
+                previous = set(row.unhealthy_mounts or [])
+                row.last_checked_at = now
+                row.updated_at = now
+                if failure:
+                    row.last_status = "offline"
+                    row.last_error = failure
+                else:
+                    row.last_status = "degraded" if unhealthy else "ok"
+                    row.last_error = (
+                        ("Unhealthy mounts: " + ", ".join(unhealthy))[:400]
+                        if unhealthy
                         else None
                     )
-
-                    row.last_checked_at = now
-                    row.last_status = new_status
-                    row.last_error = error_summary[:400] if error_summary else None
                     row.storage_total = len(storages)
-                    row.storage_healthy = len(healthy_storages)
-                    row.storage_unhealthy = len(unhealthy_storages)
-                    row.unhealthy_mounts = unhealthy_paths
-                    row.updated_at = now
-                    db.commit()
+                    row.storage_healthy = sum(s.healthy for s in storages)
+                    row.storage_unhealthy = len(unhealthy)
+                    row.unhealthy_mounts = unhealthy
+                db.commit()
 
-                    newly_broken = set(unhealthy_paths) - prev_unhealthy
-                    recovered_mounts = prev_unhealthy - set(unhealthy_paths)
-                    if self.alerts is not None:
-                        if newly_broken:
-                            details = ", ".join(
-                                f"{s.mount_path} ({s.driver}: {s.status})"
-                                for s in unhealthy_storages
-                                if s.mount_path in newly_broken
-                            )
-                            self.alerts.dispatch_event(
-                                "storage_unhealthy",
-                                subject=f"OpenList storage degraded: {row.name}",
-                                summary=(
-                                    f"OpenList instance '{row.name}' detected unhealthy mounts: {details}"
-                                ),
-                                severity="critical",
-                                target_id=row.id,
-                                target_name=row.name,
-                            )
-                            alerts_triggered += 1
-                        elif not unhealthy_paths and (
-                            recovered_mounts or prev_status == "offline"
-                        ):
-                            self.alerts.dispatch_event(
-                                "storage_recovered",
-                                subject=f"OpenList storage recovered: {row.name}",
-                                summary=(
-                                    f"All enabled mounts on OpenList instance '{row.name}' are healthy again."
-                                ),
-                                severity="info",
-                                target_id=row.id,
-                                target_name=row.name,
-                            )
-                            alerts_triggered += 1
+            triggered = 0
+            if self.alerts is not None:
+                broken = set(unhealthy) - previous
+                if failure and prev_status != "offline":
+                    self.alerts.dispatch_event(
+                        "storage_unhealthy",
+                        subject=f"OpenList instance unreachable: {row.name}",
+                        summary=f"Failed to poll OpenList instance '{row.name}': {failure}",
+                        severity="critical",
+                        target_id=row.id,
+                        target_name=row.name,
+                    )
+                    triggered = 1
+                elif broken:
+                    self.alerts.dispatch_event(
+                        "storage_unhealthy",
+                        subject=f"OpenList storage degraded: {row.name}",
+                        summary=f"Unhealthy mounts on '{row.name}': {', '.join(sorted(broken))[:400]}",
+                        severity="critical",
+                        target_id=row.id,
+                        target_name=row.name,
+                    )
+                    triggered = 1
+                elif (
+                    not failure
+                    and not unhealthy
+                    and (previous or prev_status == "offline")
+                ):
+                    self.alerts.dispatch_event(
+                        "storage_recovered",
+                        subject=f"OpenList storage recovered: {row.name}",
+                        summary=f"All enabled mounts on OpenList instance '{row.name}' are healthy again.",
+                        severity="info",
+                        target_id=row.id,
+                        target_name=row.name,
+                    )
+                    triggered = 1
 
-                    return OpenListCheckResult(
-                        instance=_instance_view(row),
-                        reachable=True,
-                        latency_ms=latency_ms,
-                        storages=storages,
-                        alerts_triggered=alerts_triggered,
-                    )
-                except ApiProblem as error:
-                    row.last_checked_at = now
-                    row.last_status = "offline"
-                    row.last_error = error.message[:400]
-                    row.updated_at = now
-                    db.commit()
-                    if self.alerts is not None and prev_status != "offline":
-                        self.alerts.dispatch_event(
-                            "storage_unhealthy",
-                            subject=f"OpenList instance unreachable: {row.name}",
-                            summary=(
-                                f"Failed to poll OpenList instance '{row.name}': {error.message}"
-                            ),
-                            severity="critical",
-                            target_id=row.id,
-                            target_name=row.name,
-                        )
-                        alerts_triggered += 1
-                    return OpenListCheckResult(
-                        instance=_instance_view(row),
-                        reachable=False,
-                        latency_ms=latency_ms,
-                        storages=[],
-                        alerts_triggered=alerts_triggered,
-                    )
+            return OpenListCheckResult(
+                instance=_instance_view(row),
+                reachable=failure is None,
+                latency_ms=latency_ms,
+                storages=storages,
+                alerts_triggered=triggered,
+            )
 
     def poll_all(self) -> int:
         try:
@@ -399,11 +381,24 @@ def _manager(request: Request) -> OpenListManager:
     return request.app.state.openlist
 
 
-def _get_instance(db: Session, identity: UUID) -> OpenListInstance:
+def _get_instance(db: Session, identity: UUID | str) -> OpenListInstance:
     row = db.get(OpenListInstance, str(identity))
     if row is None:
         raise ApiProblem(404, "openlist_missing", "OpenList instance not found.")
     return row
+
+
+def _connection(row: OpenListInstance) -> tuple[str, str, str | None, str | None]:
+    return row.base_url, row.auth_mode, row.username, row.token_encrypted
+
+
+def _connected_instance(
+    request: Request, identity: UUID
+) -> tuple[OpenListInstance, str]:
+    # Password mode does a network login. End the SQLite transaction first.
+    with Session(request.app.state.engine) as db:
+        row = _get_instance(db, identity)
+    return row, _manager(request).resolve_instance_token(row)
 
 
 def _apply_instance_fields(
@@ -432,6 +427,17 @@ def _apply_instance_fields(
         secret_update = payload.secret.get_secret_value()
         has_secret_update = True
 
+    if (row.base_url, row.auth_mode, row.username) != (
+        base_url,
+        payload.auth_mode,
+        resolved_user,
+    ):
+        # Credentials must never follow a change of server, login mode or account.
+        has_secret_update = True
+    if has_secret_update:
+        row.last_checked_at = row.last_status = row.last_error = None
+        row.storage_total = row.storage_healthy = row.storage_unhealthy = 0
+        row.unhealthy_mounts = []
     row.name = payload.name
     row.base_url = base_url
     row.webdav_url = webdav_url
@@ -546,10 +552,8 @@ def list_storages(
     identity: UUID, request: Request, _admin: Admin
 ) -> list[OpenListStorageView]:
     mgr = _manager(request)
-    with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        return mgr.adapter.list_storages(row.base_url, token)
+    row, token = _connected_instance(request, identity)
+    return mgr.adapter.list_storages(row.base_url, token)
 
 
 @router.post(
@@ -562,10 +566,9 @@ def enable_storage(
     identity: UUID, storage_id: int, request: Request, admin: Admin
 ) -> Response:
     mgr = _manager(request)
+    row, token = _connected_instance(request, identity)
+    mgr.adapter.toggle_storage(row.base_url, token, storage_id, enable=True)
     with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        mgr.adapter.toggle_storage(row.base_url, token, storage_id, enable=True)
         db.add(
             audit_event(
                 admin.username,
@@ -587,10 +590,9 @@ def disable_storage(
     identity: UUID, storage_id: int, request: Request, admin: Admin
 ) -> Response:
     mgr = _manager(request)
+    row, token = _connected_instance(request, identity)
+    mgr.adapter.toggle_storage(row.base_url, token, storage_id, enable=False)
     with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        mgr.adapter.toggle_storage(row.base_url, token, storage_id, enable=False)
         db.add(
             audit_event(
                 admin.username,
@@ -610,10 +612,9 @@ def disable_storage(
 )
 def reload_storages(identity: UUID, request: Request, admin: Admin) -> Response:
     mgr = _manager(request)
+    row, token = _connected_instance(request, identity)
+    mgr.adapter.reload_storages(row.base_url, token)
     with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        mgr.adapter.reload_storages(row.base_url, token)
         db.add(audit_event(admin.username, "openlist.storage.reload", row.name))
         db.commit()
     return Response(status_code=204)
@@ -630,16 +631,14 @@ def list_tasks(
     kind: Annotated[OpenListTaskKind | None, Query()] = None,
 ) -> list[OpenListTaskView]:
     mgr = _manager(request)
-    with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        kinds: tuple[OpenListTaskKind, ...] = (
-            (kind,) if kind is not None else OPENLIST_TASK_KINDS
-        )
-        results: list[OpenListTaskView] = []
-        for item_kind in kinds:
-            results.extend(mgr.adapter.list_tasks(row.base_url, token, item_kind))
-        return results
+    row, token = _connected_instance(request, identity)
+    kinds: tuple[OpenListTaskKind, ...] = (
+        (kind,) if kind is not None else OPENLIST_TASK_KINDS
+    )
+    results: list[OpenListTaskView] = []
+    for item_kind in kinds:
+        results.extend(mgr.adapter.list_tasks(row.base_url, token, item_kind))
+    return results
 
 
 @router.post(
@@ -656,10 +655,9 @@ def retry_task(
     admin: Admin,
 ) -> Response:
     mgr = _manager(request)
+    row, token = _connected_instance(request, identity)
+    mgr.adapter.task_action(row.base_url, token, kind, "retry", task_id)
     with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        mgr.adapter.task_action(row.base_url, token, kind, "retry", task_id)
         db.add(
             audit_event(admin.username, "openlist.task.retry", f"{row.name}:{task_id}")
         )
@@ -681,10 +679,9 @@ def cancel_task(
     admin: Admin,
 ) -> Response:
     mgr = _manager(request)
+    row, token = _connected_instance(request, identity)
+    mgr.adapter.task_action(row.base_url, token, kind, "cancel", task_id)
     with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        mgr.adapter.task_action(row.base_url, token, kind, "cancel", task_id)
         db.add(
             audit_event(admin.username, "openlist.task.cancel", f"{row.name}:{task_id}")
         )
@@ -705,10 +702,9 @@ def clear_done_tasks(
     admin: Admin,
 ) -> Response:
     mgr = _manager(request)
+    row, token = _connected_instance(request, identity)
+    mgr.adapter.clear_done_tasks(row.base_url, token, kind)
     with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        mgr.adapter.clear_done_tasks(row.base_url, token, kind)
         db.add(
             audit_event(
                 admin.username, "openlist.task.clear_done", f"{row.name}:{kind}"
@@ -741,10 +737,8 @@ def list_files(
     path: Annotated[str, Query(max_length=1024)] = "/",
 ) -> list[OpenListFileItem]:
     mgr = _manager(request)
-    with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        return mgr.adapter.list_files(row.base_url, token, path=path)
+    row, token = _connected_instance(request, identity)
+    return mgr.adapter.list_files(row.base_url, token, path=path)
 
 
 @router.post(
@@ -756,10 +750,9 @@ def export_config(
     identity: UUID, request: Request, admin: Admin
 ) -> OpenListConfigExport:
     mgr = _manager(request)
+    row, token = _connected_instance(request, identity)
+    snapshot = mgr.adapter.export_sanitized_config(row.base_url, token)
     with Session(request.app.state.engine) as db:
-        row = _get_instance(db, identity)
-        token = mgr.resolve_instance_token(row)
-        snapshot = mgr.adapter.export_sanitized_config(row.base_url, token)
         db.add(audit_event(admin.username, "openlist.config.export", row.name))
         db.commit()
     return OpenListConfigExport(

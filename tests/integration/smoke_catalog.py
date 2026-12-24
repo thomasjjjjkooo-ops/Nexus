@@ -1,5 +1,6 @@
 """Run the catalog acceptance path with real Compose projects and disposable volumes."""
 
+import base64
 import io
 import json
 import os
@@ -37,8 +38,12 @@ def fixture_catalog(directory: Path, volume_name: str) -> tuple[Path, bytes]:
 """
     original = caddy.read_text(encoding="utf-8")
     assert original.count("\nruntime:") == 1
+    assert original.count("\nenvironment:") == 1
     caddy.write_text(
-        original.replace("\nruntime:", "\n" + fixture + "runtime:"),
+        original.replace("\nruntime:", "\n" + fixture + "runtime:").replace(
+            "\nenvironment:",
+            "\nenvironment:\n  - {key: CATALOG_TEST_SECRET, secret: true}",
+        ),
         encoding="utf-8",
         newline="\n",
     )
@@ -84,7 +89,14 @@ def run_smoke(directory: Path) -> None:
     port_conflict_name = project + "-port"
     catalog_volume = project + "-catalog"
     fixture, catalog_archive = fixture_catalog(directory, catalog_volume)
-    environment = {**os.environ, "NEXUS_API_PORT": "0", "NEXUS_WEB_PORT": "0"}
+    environment = {
+        **os.environ,
+        "NEXUS_API_PORT": "0",
+        "NEXUS_WEB_PORT": "0",
+        "NEXUS_AI_ENCRYPTION_KEY": base64.urlsafe_b64encode(
+            secrets.token_bytes(32)
+        ).decode(),
+    }
     owner = None
 
     def docker(*arguments, input_text=None, capture=False, check=True):
@@ -220,11 +232,19 @@ def run_smoke(directory: Path) -> None:
             .strip()
             .rsplit(":", 1)[1]
         )
+        test_password = secrets.token_urlsafe(24) + "'$TEST\\"
+        credential = api(
+            "/passwords",
+            "POST",
+            {"application": "Caddy", "username": "fixture", "password": test_password},
+            201,
+        )
         payload = {
             "template_id": "caddy",
             "name": "Caddy catalog fixture",
             "version": "2.10.2",
             "ports": {"http": blocked_port},
+            "environment": {"CATALOG_TEST_SECRET": f"secret:{credential['id']}"},
         }
         bad = api("/catalog/preview", "POST", payload)
         assert any(str(blocked_port) in blocker for blocker in bad["blockers"]), bad
@@ -271,6 +291,19 @@ def run_smoke(directory: Path) -> None:
             ) as response:  # noqa: S310
                 return response.read().decode()
 
+        def verify_binding():
+            app = next(row for row in api("/apps") if row["id"] == owner)
+            docker(
+                "exec",
+                "-i",
+                app["container_id"],
+                "sh",
+                "-c",
+                'test "$CATALOG_TEST_SECRET" = "$(cat)"',
+                input_text=test_password,
+            )
+
+        verify_binding()
         assert marker() == MARKER
         failure = api(
             path + "/update",
@@ -286,6 +319,7 @@ def run_smoke(directory: Path) -> None:
         current = api("/catalog/deployments")[0]
         assert current["state"] == "active" and current["plan"]["version"] == "2.10.2"
         assert marker() == MARKER
+        verify_binding()
 
         new = api(path + "/update", "POST", {"version": "2.11.2", "confirm": True}, 202)
         wait_operation(new)
@@ -313,6 +347,7 @@ def run_smoke(directory: Path) -> None:
         restore = api(path + "/restore", "POST", {"confirm": True}, 202)
         wait_operation(restore)
         assert marker() == MARKER
+        verify_binding()
         erase = api(
             path + "/remove", "POST", {"retain_data": False, "confirm": True}, 202
         )
@@ -345,6 +380,28 @@ def run_smoke(directory: Path) -> None:
             f"http://127.0.0.1:{openlist_port}/ping", timeout=10
         ) as response:  # noqa: S310
             assert response.status == 200
+        # Include a leading dash and shell metacharacters in a disposable secret.
+        replacement = "--quoted '$ " + secrets.token_urlsafe(20)
+        binding = api(
+            "/passwords",
+            "POST",
+            {"application": "OpenList", "username": "admin", "password": replacement},
+            201,
+        )
+        assert api(
+            f"/catalog/deployments/{owner}/openlist-password",
+            "POST",
+            {"password_id": binding["id"]},
+        )["updated"]
+        request = Request(  # noqa: S310 - disposable OpenList on loopback
+            f"http://127.0.0.1:{openlist_port}/api/auth/login",
+            data=json.dumps({"username": "admin", "password": replacement}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with opener.open(request, timeout=10) as response:
+            assert json.load(response)["code"] == 200
+        api_logs = compose("logs", "--no-color", "api", capture=True)
+        assert replacement not in api_logs and test_password not in api_logs
         erase_openlist = api(
             "/catalog/deployments/" + owner + "/remove",
             "POST",

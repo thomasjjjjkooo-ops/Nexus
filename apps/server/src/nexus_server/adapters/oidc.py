@@ -112,7 +112,16 @@ class OidcProvider:
         token = tokens.get("id_token")
         if not isinstance(token, str) or len(token) > 16384 or token.count(".") != 2:
             raise ValueError("Missing or invalid OIDC ID token.")
-        keys = KeySet.import_key_set(self.json_object("GET", metadata["jwks_uri"]))
+        entries = self.json_object("GET", metadata["jwks_uri"]).get("keys")
+        if (
+            not isinstance(entries, list)
+            or not entries
+            or not all(isinstance(entry, dict) for entry in entries)
+        ):
+            raise ValueError(
+                "The identity provider returned an invalid signing key set."
+            )
+        keys = KeySet.import_key_set({"keys": entries})
         claims = jwt.decode(token, keys, algorithms=["RS256"]).claims
         return verify_claims(settings, claims, nonce)
 

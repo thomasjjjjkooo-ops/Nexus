@@ -70,13 +70,14 @@ class ComfyWorker:
 
     def save(self, identity: str, *, expected=ACTIVE, **fields) -> bool:
         with Session(self.engine) as db:
-            changed = db.execute(
+            changed = db.scalar(
                 update(ComfyRun)
                 .where(ComfyRun.id == identity, ComfyRun.state.in_(expected))
                 .values(updated_at=int(time()), **fields)
+                .returning(ComfyRun.id)
             )
             db.commit()
-            return changed.rowcount == 1
+            return changed is not None
 
     def active(self, identity: str) -> bool:
         with Session(self.engine) as db:

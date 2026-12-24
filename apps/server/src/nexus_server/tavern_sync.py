@@ -117,18 +117,39 @@ class TavernSync:
         self.lock = Lock()
 
     def _hub_config(self):
-        hub_id = self.hub.request("GET", "system/status").get("myID", "")
-        if not re.fullmatch(DEVICE_PATTERN, hub_id):
+        status = self.hub.request("GET", "system/status")
+        hub_id = status.get("myID") if isinstance(status, dict) else None
+        if not isinstance(hub_id, str) or not re.fullmatch(DEVICE_PATTERN, hub_id):
             raise _incompatible_hub()
         config = self.hub.request("GET", "config")
-        folders = {}
+        if (
+            not isinstance(config, dict)
+            or not isinstance(config.get("folders"), list)
+            or not isinstance(config.get("devices"), list)
+            or not isinstance(config.get("options"), dict)
+            or not all(
+                isinstance(peer, dict) and isinstance(peer.get("deviceID"), str)
+                for peer in config["devices"]
+            )
+        ):
+            raise _incompatible_hub()
+        folders: dict[str, dict] = {}
         for folder in config["folders"]:
-            dataset = folder["id"]
+            if not isinstance(folder, dict):
+                raise _incompatible_hub()
+            dataset = folder.get("id")
             if (
-                dataset not in DATASETS
+                not isinstance(dataset, str)
+                or dataset not in DATASETS
                 or dataset in folders
+                or not isinstance(folder.get("path"), str)
                 or PurePosixPath(folder["path"]) != self.root / DATASETS[dataset]
-                or folder["type"] != "sendreceive"
+                or folder.get("type") != "sendreceive"
+                or not isinstance(folder.get("devices"), list)
+                or not all(
+                    isinstance(peer, dict) and isinstance(peer.get("deviceID"), str)
+                    for peer in folder["devices"]
+                )
             ):
                 raise _incompatible_hub()
             folders[dataset] = folder
@@ -231,7 +252,7 @@ class TavernSync:
                 self.hub.request("GET", "config/defaults/folder") if missing else {}
             )
             for dataset in input.datasets:
-                folder = folders.get(dataset)
+                folder: dict | None = folders.get(dataset)
                 if folder is None:
                     folder = {
                         **defaults,

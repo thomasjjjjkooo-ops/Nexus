@@ -128,9 +128,18 @@ def decrypt(archive: Path, path: Path, key: bytes) -> None:
             output.write(cipher.finalize())
 
 
+def snapshot_directory(source: Path) -> TemporaryDirectory:
+    # Keep plaintext SQLite work off the archive mount. Prefer the database
+    # volume, since /tmp may be a small tmpfs in production containers.
+    parent = source.absolute().parent
+    return TemporaryDirectory(
+        prefix=".nexus-snapshot-", dir=parent if os.access(parent, os.W_OK) else None
+    )
+
+
 def create(source: Path, target: Path, key: bytes) -> str:
-    with workspace(target) as directory:
-        snapshot, archive = directory / "snapshot.db", directory / "archive"
+    with workspace(target) as directory, snapshot_directory(source) as local:
+        snapshot, archive = Path(local) / "snapshot.db", directory / "archive"
         with (
             closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as live,
             closing(sqlite3.connect(snapshot)) as copy,
@@ -185,7 +194,10 @@ def quarantine_restored_work(path: Path) -> None:
             ("DELETE FROM login_session_meta", "login_session_meta"),
             ("DELETE FROM login_sessions", "login_sessions"),
             ("DELETE FROM oidc_transactions", "oidc_transactions"),
-            ("UPDATE users SET disabled=1 WHERE id <> 1", "oidc_accounts"),
+            (
+                "UPDATE users SET disabled=1 WHERE id IN (SELECT user_id FROM oidc_accounts)",
+                "oidc_accounts",
+            ),
             (
                 "UPDATE ai_client_keys SET revoked_at=unixepoch() WHERE revoked_at IS NULL",
                 "ai_client_keys",

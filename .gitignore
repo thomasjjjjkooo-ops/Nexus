@@ -9,6 +9,7 @@ __pycache__/
 *.py[cod]
 *.db
 *.db-*
+*.db.bak*
 *.sqlite*
 node_modules/
 dist/
@@ -20,6 +21,9 @@ test-results/
 /nexus-agent.exe
 /models/
 .nexus-secrets/
+/.nexus-logs/
+/.nexus-tools/
 *.backup
+*.nxsbak
 AGENTS.md
 ROADMAP.md

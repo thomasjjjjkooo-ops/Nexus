@@ -104,7 +104,7 @@ docker compose exec api python -m nexus_server.admin admin
 
 ## 原生开发
 
-需要 Python 3.12+、`uv 0.11.6`、Node.js 24 与 Go 1.24+（版本记录在 `.python-version`、`.node-version` 与 `apps/agent/go.mod`）。
+需要 Python 3.12+、`uv 0.11.6`、Node.js 24 与 Go 1.26.12+（版本记录在 `.python-version`、`.node-version` 与 `apps/agent/go.mod`）。
 
 在仓库根目录启动 API：
 

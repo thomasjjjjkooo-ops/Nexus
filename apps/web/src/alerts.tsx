@@ -303,7 +303,7 @@ function channelSummary(channel: AlertChannelView, isZh: boolean): string {
       parts.push(`topic ${String(cfg.message_thread_id)}`);
   } else if (channel.kind === "discord" && cfg.username) {
     parts.push(String(cfg.username));
-  } else if (channel.kind === "dingtalk" && cfg.access_token) {
+  } else if (channel.kind === "dingtalk" && cfg.has_access_token) {
     parts.push(isZh ? "已填 Token" : "Token set");
   } else if (channel.kind === "bark") {
     if (cfg.group)
@@ -395,6 +395,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
       setChannelOpen(false);
       setEditingChannel(null);
       setChSecret("");
+      setChDingTalkToken("");
       void invalidate();
     },
   });
@@ -475,8 +476,9 @@ export function Alerts({ administrator }: { administrator: boolean }) {
         setChTarget(suggestedTargetFor(nextKind));
       }
     }
-    if (!CHANNEL_META[nextKind].usesSecret) {
+    if (nextKind !== chKind) {
       setChSecret("");
+      setChDingTalkToken("");
       setChClearSecret(false);
     }
   }
@@ -535,7 +537,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
       cfg.message_thread_id != null ? String(cfg.message_thread_id) : "",
     );
     setChDiscordUser(String(cfg.username ?? ""));
-    setChDingTalkToken(String(cfg.access_token ?? ""));
+    setChDingTalkToken("");
     setChGroup(String(cfg.group ?? "Nexus"));
     setChBarkLevel(String(cfg.level ?? ""));
     setChSmtpFrom(String(cfg.from_addr ?? ""));
@@ -678,9 +680,14 @@ export function Alerts({ administrator }: { administrator: boolean }) {
     data.allowed_targets,
     data.allowed_smtp_hosts,
   );
+  const sameTarget =
+    editingChannel?.kind === chKind &&
+    editingChannel.target === chTarget.trim().replace(/\/+$/, "") &&
+    (chKind !== "smtp" ||
+      String(editingChannel.config.username ?? "") === chSmtpUser.trim());
   const secretRequired =
     Boolean(activeMeta.secretRequiredOnCreate) &&
-    (!editingChannel || !editingChannel.has_secret || chClearSecret);
+    (!sameTarget || !editingChannel?.has_secret || chClearSecret);
 
   return (
     <div className="stack">
@@ -932,9 +939,15 @@ export function Alerts({ administrator }: { administrator: boolean }) {
               <label>
                 {isZh ? "机器人 Access Token" : "Robot access token"}
                 <input
+                  type="password"
+                  autoComplete="new-password"
                   value={chDingTalkToken}
                   onChange={(event) => setChDingTalkToken(event.target.value)}
-                  placeholder="xxxxxxxxxxxxxxxxxxxxxxxx"
+                  placeholder={
+                    sameTarget && editingChannel?.config.has_access_token
+                      ? t("alertsChannelKeepSecret")
+                      : "xxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
                   maxLength={256}
                 />
                 <small className="muted">
@@ -1045,7 +1058,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                   value={chSecret}
                   onChange={(event) => setChSecret(event.target.value)}
                   placeholder={
-                    editingChannel?.has_secret
+                    sameTarget && editingChannel?.has_secret
                       ? t("alertsChannelKeepSecret")
                       : activeMeta.secretPlaceholder
                   }
@@ -1115,7 +1128,7 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                 <tr>
                   <th>{t("alertsChannelName")}</th>
                   <th>{t("alertsChannelKind")}</th>
-                  <th>{t("alertsChannelTarget")}</th>
+                  {administrator && <th>{t("alertsChannelTarget")}</th>}
                   <th>{t("status")}</th>
                   {administrator && <th>{t("actions")}</th>}
                 </tr>
@@ -1125,9 +1138,11 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                   <tr key={channel.id}>
                     <td>
                       <strong>{channel.name}</strong>
-                      <div className="muted">
-                        {channelSummary(channel, isZh)}
-                      </div>
+                      {administrator && (
+                        <div className="muted">
+                          {channelSummary(channel, isZh)}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <Badge tone="muted">
@@ -1136,9 +1151,11 @@ export function Alerts({ administrator }: { administrator: boolean }) {
                           : CHANNEL_META[channel.kind].label}
                       </Badge>
                     </td>
-                    <td>
-                      <code>{channel.target}</code>
-                    </td>
+                    {administrator && (
+                      <td>
+                        <code>{channel.target}</code>
+                      </td>
+                    )}
                     <td>
                       <Badge tone={channel.enabled ? "good" : "muted"}>
                         {channel.enabled ? t("online") : t("offline")}

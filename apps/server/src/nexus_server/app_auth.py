@@ -19,16 +19,15 @@ from typing import Annotated, Literal
 from urllib.parse import parse_qs, quote, urlencode
 from uuid import UUID, uuid4
 
-from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from nexus_server.access import ROLE_CAPABILITIES, ROLES, RoleName
-from nexus_server.admin import PASSWORD_HASHER
 from nexus_server.applications import audit_event
 from nexus_server.auth import (
     AUTH_ERRORS,
@@ -36,13 +35,15 @@ from nexus_server.auth import (
     Admin,
     Observe,
     SignedIn,
+    consume_mfa_code,
+    current_local_user,
     require_write_header,
     token_digest,
+    verify_local_password,
 )
 from nexus_server.db import AppAuthApp, AppAuthSession, AuditEvent, User, UserMfa
-from nexus_server.network_policy import Label, hostname
+from nexus_server.network_policy import CADDY_FILTER_COOKIES, Label, hostname
 from nexus_server.problem import ApiProblem, ErrorResponse
-from nexus_server.totp import hash_recovery_code, verify_totp
 
 PORTAL_PREFIX = "/__nexus_auth"
 PORTAL_COOKIE = "nexus_portal_session"
@@ -479,11 +480,23 @@ def is_browser_navigation(request: Request) -> bool:
     return "text/html" in accept or "application/xhtml+xml" in accept
 
 
+def _challenge_binding(key: bytes, user: User, mfa: UserMfa) -> str:
+    state = f"{user.password_hash}:{mfa.secret_encrypted}:{mfa.enabled_at}"
+    return hmac.digest(key, state.encode(), "sha256").hex()
+
+
 def _sign_mfa_challenge(
-    key: bytes, *, user_id: int, csrf_token: str, app_slug: str | None, host: str | None
+    key: bytes,
+    *,
+    user: User,
+    mfa: UserMfa,
+    csrf_token: str,
+    app_slug: str | None,
+    host: str,
 ) -> str:
     payload = {
-        "u": user_id,
+        "u": user.id,
+        "v": _challenge_binding(key, user, mfa),
         "c": hashlib.sha256(csrf_token.encode()).hexdigest()[:16],
         "a": app_slug or "",
         "h": host or "",
@@ -500,12 +513,13 @@ def _verify_mfa_challenge(
     key: bytes,
     token: str,
     *,
+    database: Session,
     csrf_token: str,
     app_slug: str | None,
     host: str | None,
     now: int,
-) -> int | None:
-    if "." not in token or len(token) > 1024:
+) -> tuple[User, UserMfa] | None:
+    if "." not in token or len(token) > 1024 or not token.isascii():
         return None
     raw, sig = token.rsplit(".", 1)
     expected = hmac.new(key, raw.encode(), hashlib.sha256).hexdigest()
@@ -528,18 +542,35 @@ def _verify_mfa_challenge(
         or payload.get("h", "") != (host or "")
     ):
         return None
-    return payload["u"]
+    user = database.get(User, payload["u"])
+    mfa = database.get(UserMfa, payload["u"])
+    if (
+        user is None
+        or user.disabled
+        or user.role not in ROLE_CAPABILITIES
+        or mfa is None
+        or mfa.enabled_at is None
+        or not hmac.compare_digest(
+            payload.get("v", ""), _challenge_binding(key, user, mfa)
+        )
+    ):
+        return None
+    return user, mfa
 
 
 async def _parse_form(request: Request) -> dict[str, str]:
-    body = await request.body()
-    if len(body) > MAX_FORM_BYTES:
-        raise ApiProblem(413, "payload_too_large", "Form payload exceeds limit.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_FORM_BYTES:
+            raise ApiProblem(413, "payload_too_large", "Form payload exceeds limit.")
+        body.extend(chunk)
     try:
         decoded = body.decode("utf-8")
-    except UnicodeDecodeError as error:
+        parsed = parse_qs(
+            decoded, keep_blank_values=True, max_num_fields=32, errors="strict"
+        )
+    except ValueError as error:
         raise ApiProblem(400, "invalid_request", "Invalid form encoding.") from error
-    parsed = parse_qs(decoded, keep_blank_values=True, max_num_fields=32)
     return {key: values[0] if values else "" for key, values in parsed.items()}
 
 
@@ -577,7 +608,7 @@ def _check_policy_access(
 
 
 def _lookup_portal_session(
-    request: Request, database: Session, now: int
+    request: Request, database: Session, now: int, app_slug: str | None
 ) -> tuple[AppAuthSession, User] | None:
     token = request.cookies.get(PORTAL_COOKIE, "")
     if not TOKEN.fullmatch(token):
@@ -598,7 +629,7 @@ def _lookup_portal_session(
     if user.role not in ROLE_CAPABILITIES:
         return None
     req_host = extract_forwarded_host(request)
-    if session_row.host and req_host and session_row.host != req_host:
+    if not req_host or session_row.host != req_host or session_row.app_slug != app_slug:
         return None
     return session_row, user
 
@@ -702,7 +733,7 @@ def render_proxy_snippets(
         f"\t\thandle {PORTAL_PREFIX}/* {{\n"
         f"\t\t\treverse_proxy {upstream_api} {{\n"
         f"\t\t\t\theader_up Host api\n"
-        f"\t\t\t\theader_up X-Forwarded-Host {{http.request.host}}\n"
+        f"\t\t\t\theader_up X-Forwarded-Host {{http.request.hostport}}\n"
         f"\t\t\t\theader_up X-Forwarded-Proto {{http.request.scheme}}\n"
         f"\t\t\t}}\n"
         f"\t\t}}\n"
@@ -716,7 +747,9 @@ def render_proxy_snippets(
         f"\t\t\t\theader_up -Upgrade\n"
         f"\t\t\t\tcopy_headers X-Nexus-User X-Nexus-Role\n"
         f"\t\t\t}}\n"
-        f"\t\t\treverse_proxy {upstream_app}\n"
+        f"\t\t\treverse_proxy {upstream_app} {{\n"
+        f"\t\t\t\t{CADDY_FILTER_COOKIES}\n"
+        f"\t\t\t}}\n"
         f"\t\t}}\n"
         f"\t}}\n"
         f"}}\n"
@@ -811,7 +844,7 @@ def portal_verify(
     now = int(time())
     engine = request.app.state.engine
     with Session(engine) as database:
-        found = _lookup_portal_session(request, database, now)
+        found = _lookup_portal_session(request, database, now, app_slug)
         app_record, app_name, _ = _resolve_app_context(
             request, database, app_slug, detect_lang(request)
         )
@@ -1059,7 +1092,7 @@ def portal_login_get(
         _, app_name, app_desc = _resolve_app_context(
             request, database, app_slug, resolved_lang
         )
-        found = _lookup_portal_session(request, database, now)
+        found = _lookup_portal_session(request, database, now, app_slug)
         signed_user = found[1] if found else None
 
     notice_key = None
@@ -1095,7 +1128,10 @@ def portal_login_get(
 
 @portal_router.post("/login")
 async def portal_login_post(request: Request) -> Response:
-    form = await _parse_form(request)
+    return await run_in_threadpool(_portal_login, request, await _parse_form(request))
+
+
+def _portal_login(request: Request, form: dict[str, str]) -> Response:
     resolved_lang = detect_lang(request, form.get("lang") or None)
     app_slug = normalize_slug(form.get("app"))
     raw_next = form.get("next", "")
@@ -1106,10 +1142,12 @@ async def portal_login_post(request: Request) -> Response:
     submitted_csrf = form.get("csrf_token", "")
     cookie_csrf = request.cookies.get(CSRF_COOKIE, "")
     req_host = extract_forwarded_host(request)
+    if not req_host:
+        raise ApiProblem(400, "invalid_request", "Invalid portal host.")
 
     engine = request.app.state.engine
     with Session(engine) as database:
-        app_record, app_name, app_desc = _resolve_app_context(
+        _, app_name, app_desc = _resolve_app_context(
             request, database, app_slug, resolved_lang
         )
 
@@ -1151,7 +1189,7 @@ async def portal_login_post(request: Request) -> Response:
 
     if (
         not TOKEN.fullmatch(cookie_csrf)
-        or not submitted_csrf
+        or not TOKEN.fullmatch(submitted_csrf)
         or not hmac.compare_digest(cookie_csrf, submitted_csrf)
     ):
         return render_error("err_csrf", status_code=403)
@@ -1161,173 +1199,98 @@ async def portal_login_post(request: Request) -> Response:
     except ApiProblem:
         return render_error("err_rate_limited", status_code=429)
 
-    now = int(time())
     mfa_token = form.get("mfa_token", "").strip()
     totp_code = form.get("totp_code", "").strip()
     recovery_code = form.get("recovery_code", "").strip()
     portal_mfa_key: bytes = request.app.state.portal_mfa_key
-
-    candidate: User | None = None
-    mfa_row: UserMfa | None = None
-
-    if mfa_token:
-        user_id = _verify_mfa_challenge(
-            portal_mfa_key,
-            mfa_token,
-            csrf_token=cookie_csrf,
-            app_slug=app_slug,
-            host=req_host,
-            now=now,
-        )
-        if user_id is None:
-            return render_error("err_mfa_expired", status_code=401)
-        with Session(engine, expire_on_commit=False) as database:
-            candidate = database.get(User, user_id)
-            mfa_row = (
-                database.get(UserMfa, candidate.id)
-                if candidate is not None and not candidate.disabled
-                else None
-            )
-        if (
-            candidate is None
-            or candidate.disabled
-            or candidate.role not in ROLE_CAPABILITIES
-        ):
-            return render_error("err_credentials", status_code=401)
-    else:
-        username = form.get("username", "").strip()
+    username = form.get("username", "").strip()
+    verified = None
+    if not mfa_token:
         password = form.get("password", "")
         if not username or not password or len(username) > 64 or len(password) > 256:
             return render_error(
                 "err_credentials", status_code=401, username_value=username[:64]
             )
-        with Session(engine, expire_on_commit=False) as database:
-            primary_admin = database.get(User, 1)
-            if primary_admin is None:
-                return render_error("err_not_initialized", status_code=503)
-            candidate = database.scalar(select(User).where(User.username == username))
-            mfa_row = (
-                database.get(UserMfa, candidate.id)
-                if candidate is not None and not candidate.disabled
-                else None
-            )
-        target_hash = (
-            candidate.password_hash if candidate else primary_admin.password_hash
-        )
-        slots = request.app.state.password_slots
-        if not slots.acquire(timeout=2):
-            return render_error(
-                "err_rate_limited", status_code=429, username_value=username
-            )
         try:
-            valid_password = PASSWORD_HASHER.verify(target_hash, password)
-        except (VerificationError, InvalidHashError):
-            valid_password = False
-        finally:
-            slots.release()
+            verified = verify_local_password(request, username, password)
+        except ApiProblem as error:
+            if error.code == "admin_not_initialized":
+                return render_error("err_not_initialized", status_code=503)
+            if error.code == "login_rate_limited":
+                return render_error(
+                    "err_rate_limited", status_code=429, username_value=username
+                )
+            raise
 
-        if (
-            not valid_password
-            or candidate is None
-            or candidate.disabled
-            or candidate.role not in ROLE_CAPABILITIES
-        ):
-            with Session(engine) as database:
+    with Session(engine) as database:
+        now = int(time())
+        if mfa_token:
+            current = _verify_mfa_challenge(
+                portal_mfa_key,
+                mfa_token,
+                database=database,
+                csrf_token=cookie_csrf,
+                app_slug=app_slug,
+                host=req_host,
+                now=now,
+            )
+            if current is None:
+                return render_error("err_mfa_expired", status_code=401)
+            candidate, mfa_row = current
+        else:
+            candidate = current_local_user(database, verified)
+            if candidate is None:
                 database.add(
                     AuditEvent(
                         at=now,
-                        actor=None,
                         action="portal.login",
                         subject=app_slug or req_host,
                         outcome="denied",
                     )
                 )
                 database.commit()
-            return render_error(
-                "err_credentials", status_code=401, username_value=username
-            )
+                return render_error(
+                    "err_credentials", status_code=401, username_value=username
+                )
+            mfa_row = database.get(UserMfa, candidate.id)
 
-    # Verify TOTP MFA if enabled on the account
-    if mfa_row is not None and mfa_row.enabled_at is not None:
-        if not totp_code and not recovery_code:
-            challenge = _sign_mfa_challenge(
-                portal_mfa_key,
-                user_id=candidate.id,
-                csrf_token=cookie_csrf,
-                app_slug=app_slug,
-                host=req_host,
-            )
-            with Session(engine) as database:
+        if mfa_row is not None and mfa_row.enabled_at is not None:
+            submitted = bool(totp_code or recovery_code)
+            if not submitted or not consume_mfa_code(
+                mfa_row, request.app.state.ai_vault, totp_code, recovery_code, now
+            ):
+                challenge = mfa_token or _sign_mfa_challenge(
+                    portal_mfa_key,
+                    user=candidate,
+                    mfa=mfa_row,
+                    csrf_token=cookie_csrf,
+                    app_slug=app_slug,
+                    host=req_host,
+                )
                 database.add(
                     AuditEvent(
                         at=now,
                         actor=candidate.username,
-                        action="portal.mfa.challenge",
+                        action="portal.login" if submitted else "portal.mfa.challenge",
                         subject=app_slug or req_host,
-                        outcome="pending",
+                        outcome="denied" if submitted else "pending",
                     )
                 )
                 database.commit()
-            return render_error(
-                "",
-                status_code=200,
-                mfa_token=challenge,
-                mfa_username=candidate.username,
-                preserve_csrf=cookie_csrf,
-            )
-        mfa_ok = False
-        used_recovery_hash: str | None = None
-        if totp_code:
-            secret_value = request.app.state.ai_vault.open(mfa_row.secret_encrypted)
-            if secret_value and verify_totp(secret_value, totp_code, for_time=now):
-                mfa_ok = True
-        if not mfa_ok and (recovery_code or totp_code):
-            probe = recovery_code or totp_code
-            digest = hash_recovery_code(probe)
-            if digest in (mfa_row.recovery_hashes or []):
-                mfa_ok = True
-                used_recovery_hash = digest
-        if not mfa_ok:
-            with Session(engine) as database:
-                database.add(
-                    AuditEvent(
-                        at=now,
-                        actor=candidate.username,
-                        action="portal.login",
-                        subject=app_slug or req_host,
-                        outcome="denied",
-                    )
+                return render_error(
+                    "err_mfa_invalid" if submitted else "",
+                    status_code=401 if submitted else 200,
+                    mfa_token=challenge,
+                    mfa_username=candidate.username,
+                    preserve_csrf=cookie_csrf,
                 )
-                database.commit()
-            challenge = mfa_token or _sign_mfa_challenge(
-                portal_mfa_key,
-                user_id=candidate.id,
-                csrf_token=cookie_csrf,
-                app_slug=app_slug,
-                host=req_host,
-            )
-            return render_error(
-                "err_mfa_invalid",
-                status_code=401,
-                mfa_token=challenge,
-                mfa_username=candidate.username,
-                preserve_csrf=cookie_csrf,
-            )
-        if used_recovery_hash is not None:
-            with Session(engine) as database:
-                row = database.get(UserMfa, candidate.id)
-                if row is not None:
-                    row.recovery_hashes = [
-                        item
-                        for item in (row.recovery_hashes or [])
-                        if item != used_recovery_hash
-                    ]
-                    database.commit()
 
-    # Enforce app policy and role allowlist before issuing session
-    allowed, reason = _check_policy_access(candidate.role, app_record, parsed_roles)
-    if not allowed:
-        with Session(engine) as database:
+        # Read the current application policy after the password check.
+        app_record, _, _ = _resolve_app_context(
+            request, database, app_slug, resolved_lang
+        )
+        allowed, reason = _check_policy_access(candidate.role, app_record, parsed_roles)
+        if not allowed:
             database.add(
                 AuditEvent(
                     at=now,
@@ -1338,15 +1301,18 @@ async def portal_login_post(request: Request) -> Response:
                 )
             )
             database.commit()
-        err_key = (
-            "err_app_disabled" if reason == "app_auth_disabled" else "err_role_denied"
-        )
-        return render_error(err_key, status_code=403, username_value=candidate.username)
+            err_key = (
+                "err_app_disabled"
+                if reason == "app_auth_disabled"
+                else "err_role_denied"
+            )
+            return render_error(
+                err_key, status_code=403, username_value=candidate.username
+            )
 
-    ttl = app_record.session_ttl_seconds if app_record else DEFAULT_TTL
-    raw_token = secrets.token_urlsafe(32)
-    digest = token_digest(raw_token)
-    with Session(engine) as database:
+        ttl = app_record.session_ttl_seconds if app_record else DEFAULT_TTL
+        raw_token = secrets.token_urlsafe(32)
+        digest = token_digest(raw_token)
         database.execute(delete(AppAuthSession).where(AppAuthSession.expires_at <= now))
         database.add(
             AppAuthSession(
@@ -1451,14 +1417,17 @@ def portal_logout_get(
 
 @portal_router.post("/logout")
 async def portal_logout_post(request: Request) -> Response:
-    form = await _parse_form(request)
+    return await run_in_threadpool(_portal_logout, request, await _parse_form(request))
+
+
+def _portal_logout(request: Request, form: dict[str, str]) -> Response:
     resolved_lang = detect_lang(request, form.get("lang") or None)
     app_slug = normalize_slug(form.get("app"))
     submitted_csrf = form.get("csrf_token", "")
     cookie_csrf = request.cookies.get(CSRF_COOKIE, "")
     if (
         not TOKEN.fullmatch(cookie_csrf)
-        or not submitted_csrf
+        or not TOKEN.fullmatch(submitted_csrf)
         or not hmac.compare_digest(cookie_csrf, submitted_csrf)
     ):
         raise ApiProblem(403, "csrf_invalid", "The sign-out form expired.")
@@ -1602,7 +1571,7 @@ def _app_auth_view(database: Session, row: AppAuthApp, now: int) -> AppAuthAppVi
         name=row.name,
         description=row.description,
         enabled=row.enabled,
-        allowed_roles=list(row.allowed_roles),  # type: ignore[arg-type]
+        allowed_roles=list(row.allowed_roles),
         session_ttl_seconds=row.session_ttl_seconds,
         ingress_host=row.ingress_host,
         active_sessions=int(count),
@@ -1784,7 +1753,7 @@ def list_app_auth_sessions(
                 id=_session_public_id(item.token_hash),
                 user_id=user.id,
                 username=user.username,
-                role=user.role,  # type: ignore[arg-type]
+                role=user.role,
                 app_slug=item.app_slug,
                 host=item.host,
                 created_at=datetime.fromtimestamp(item.created_at, UTC),

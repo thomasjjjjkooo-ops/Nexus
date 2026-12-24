@@ -59,8 +59,16 @@ def test_mcp_registry_probe_gateway_rotate_and_quarantine(
 
     def fake_mcp(request: httpx.Request) -> httpx.Response:
         seen_upstream_auth.append(request.headers.get("authorization"))
+        if request.method == "DELETE":
+            assert request.headers["mcp-session-id"] == "mcp-s-1"
+            return httpx.Response(204)
         body = json.loads(request.content.decode("utf-8"))
         method = body.get("method")
+        if method == "tools/call":
+            assert request.headers["mcp-protocol-version"] == "2025-11-25"
+        if method == "notifications/initialized":
+            assert request.headers["mcp-session-id"] == "mcp-s-1"
+            return httpx.Response(202)
         if method == "initialize":
             return httpx.Response(
                 200,
@@ -119,6 +127,26 @@ def test_mcp_registry_probe_gateway_rotate_and_quarantine(
         assert rejected.status_code == 403
         assert rejected.json()["error"]["code"] == "mcp_target_not_allowed"
 
+        for header, value in (
+            ("Host", "fixture"),
+            ("Content-Length", "fixture"),
+            ("Mcp-Session-Id", "fixture"),
+            ("X-Key", "abc\nvalue"),
+            ("X-Key", "凭据"),
+        ):
+            invalid = client.post(
+                "/api/v1/mcp/servers",
+                json={
+                    "name": "Invalid header",
+                    "url": "http://127.0.0.1:18931/mcp",
+                    "auth_header_name": header,
+                    "auth_secret": value,
+                },
+                headers=WRITE,
+            )
+            assert invalid.status_code == 422
+            assert value not in invalid.text
+
         # Register allowlisted server with encrypted auth header
         upstream_cred = "Bearer upstream-lab-credential"
         created = client.post(
@@ -169,13 +197,54 @@ def test_mcp_registry_probe_gateway_rotate_and_quarantine(
         assert no_auth.status_code == 401
 
         # Gateway forwards JSON-RPC for authorized server
-        proxied = client.post(
+        invalid = client.post(
             f"/mcp/v1/{server_id}",
             headers={"Authorization": f"Bearer {bearer_val}"},
+            content=b'{"jsonrpc":"2.0","method":"tools/call","id":NaN}',
+        )
+        assert invalid.status_code == 400
+        calls = len(seen_upstream_auth)
+        for fields in (
+            {"method": "ping", "id": True},
+            {"method": "ping", "id": None},
+            {"method": "ping", "id": [1]},
+            {"method": "ping", "params": 5},
+            {"method": "ping", "result": {}},
+            {"id": 1, "result": {}, "error": {}},
+        ):
+            invalid = client.post(
+                f"/mcp/v1/{server_id}",
+                headers={"Authorization": f"Bearer {bearer_val}"},
+                json={"jsonrpc": "2.0", **fields},
+            )
+            assert invalid.status_code == 400
+        assert len(seen_upstream_auth) == calls
+        proxied = client.post(
+            f"/mcp/v1/{server_id}",
+            headers={
+                "Authorization": f"Bearer {bearer_val}",
+                "Mcp-Protocol-Version": "2025-11-25",
+            },
             json={"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {}},
         )
         assert proxied.status_code == 200
         assert proxied.json()["result"] == {"echo_method": "tools/call"}
+        notify = client.post(
+            f"/mcp/v1/{server_id}",
+            headers={
+                "Authorization": f"Bearer {bearer_val}",
+                "Mcp-Session-Id": "mcp-s-1",
+            },
+            json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+        )
+        assert notify.status_code == 202
+        assert notify.content == b""
+        oversized = client.post(
+            f"/mcp/v1/{server_id}",
+            headers={"Authorization": f"Bearer {bearer_val}"},
+            content=b"x" * (2 * 1024 * 1024 + 1),
+        )
+        assert oversized.status_code == 413
 
         # Gateway rejects unauthorized server scope
         other_server_id = "99999999-9999-4999-8999-999999999999"

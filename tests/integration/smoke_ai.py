@@ -38,7 +38,8 @@ GRAPH = {
 
 def fixture(directory: Path, model: Path, inference_key: str) -> Path:
     key = directory / "upstream.key"
-    key.write_text(inference_key + "\n")
+    # The Linux router reads each line verbatim, including a Windows CR.
+    key.write_text(inference_key + "\n", encoding="ascii", newline="\n")
     key.chmod(0o444)
     override = directory / "compose.fixture.yaml"
     override.write_text(

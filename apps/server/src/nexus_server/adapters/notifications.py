@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import smtplib
+import ssl
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.message import EmailMessage
@@ -12,10 +13,10 @@ from time import time
 from typing import Literal
 from urllib.parse import quote_plus
 
-from httpx2 import Client, HTTPError
+from httpx2 import Client, HTTPError, Response
 from pydantic import TypeAdapter, ValidationError
 
-from nexus_server.network import WebURL
+from nexus_server.network import WebURL, gateway_json
 from nexus_server.network_policy import hostname
 from nexus_server.problem import ApiProblem
 
@@ -34,6 +35,33 @@ HTTP_CHANNEL_KINDS: frozenset[str] = frozenset(
     {"webhook", "telegram", "discord", "feishu", "dingtalk", "bark"}
 )
 _URL_ADAPTER = TypeAdapter(WebURL)
+MAX_RECEIPT_BYTES = 256 * 1024
+
+
+def _delivery_confirmed(kind: ChannelKind, response: Response) -> bool:
+    # Generic webhooks and Discord can acknowledge with an empty 204 response.
+    if kind in {"webhook", "discord"}:
+        return True
+    content = bytearray()
+    for chunk in response.iter_bytes():
+        if len(content) + len(chunk) > MAX_RECEIPT_BYTES:
+            return False
+        content.extend(chunk)
+    try:
+        result = gateway_json(content)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(result, dict):
+        return False
+    if kind == "telegram":
+        return result.get("ok") is True
+    if kind == "dingtalk":
+        code = result.get("errcode")
+    elif kind == "feishu":
+        code = result.get("code", result.get("StatusCode"))
+    else:
+        code = result.get("code")
+    return type(code) is int and code == (200 if kind == "bark" else 0)
 
 
 @dataclass(frozen=True)
@@ -177,7 +205,7 @@ class NotificationAdapter:
                         secret_value.encode(), raw_body, hashlib.sha256
                     ).hexdigest()
                     headers["X-Nexus-Signature"] = f"sha256={sig}"
-            self._post(url, content=raw_body, headers=headers)
+            self._post(kind, url, content=raw_body, headers=headers)
             return
 
         if kind == "telegram":
@@ -259,25 +287,33 @@ class NotificationAdapter:
             )
 
         raw_body = json.dumps(body, separators=(",", ":")).encode()
-        self._post(url, content=raw_body, headers=headers)
+        self._post(kind, url, content=raw_body, headers=headers)
 
-    def _post(self, url: str, *, content: bytes, headers: dict[str, str]) -> None:
+    def _post(
+        self, kind: ChannelKind, url: str, *, content: bytes, headers: dict[str, str]
+    ) -> None:
         try:
-            response = self.client.post(
-                url, content=content, headers=headers, follow_redirects=False
-            )
-        except HTTPError:
+            with self.client.stream(
+                "POST", url, content=content, headers=headers, follow_redirects=False
+            ) as response:
+                if not response.is_success:
+                    raise ApiProblem(
+                        502,
+                        "alert_delivery_failed",
+                        f"Notification endpoint returned HTTP {response.status_code}.",
+                    )
+                if not _delivery_confirmed(kind, response):
+                    raise ApiProblem(
+                        502,
+                        "alert_delivery_failed",
+                        "The notification service did not confirm delivery.",
+                    )
+        except (HTTPError, ValueError):
             raise ApiProblem(
                 502,
                 "alert_delivery_failed",
                 "Could not reach the notification endpoint.",
             ) from None
-        if response.status_code >= 300:
-            raise ApiProblem(
-                502,
-                "alert_delivery_failed",
-                f"Notification endpoint returned HTTP {response.status_code}.",
-            )
 
     def _send_smtp(
         self,
@@ -302,23 +338,41 @@ class NotificationAdapter:
                 "alert_channel_misconfigured",
                 "SMTP channels require from_addr and at least one recipient.",
             )
-        message = EmailMessage()
-        message["Subject"] = f"[Nexus · {payload.severity.upper()}] {payload.subject}"
-        message["From"] = from_addr
-        message["To"] = ", ".join(recipients)
-        message.set_content(_format_text(payload))
+        if any(
+            "\r" in address or "\n" in address for address in [from_addr, *recipients]
+        ):
+            raise ApiProblem(
+                422, "alert_channel_misconfigured", "Invalid email address."
+            )
         use_ssl = bool(config.get("use_ssl", port == 465))
         use_starttls = bool(config.get("use_starttls", not use_ssl))
         username = str(config.get("username") or "").strip()
         try:
-            smtp_cls = smtplib.SMTP_SSL if use_ssl else smtplib.SMTP
-            with smtp_cls(host, port, timeout=8) as client:
+            message = EmailMessage()
+            subject = " ".join(payload.subject.splitlines())
+            message["Subject"] = f"[Nexus · {payload.severity.upper()}] {subject}"
+            message["From"] = from_addr
+            message["To"] = ", ".join(recipients)
+            message.set_content(_format_text(payload))
+            connection = (
+                smtplib.SMTP_SSL(
+                    host, port, timeout=8, context=ssl.create_default_context()
+                )
+                if use_ssl
+                else smtplib.SMTP(host, port, timeout=8)
+            )
+            with connection as client:
                 if not use_ssl and use_starttls:
-                    client.starttls()
+                    client.starttls(context=ssl.create_default_context())
                 if username and secret_value:
                     client.login(username, secret_value)
-                client.send_message(message)
-        except (OSError, smtplib.SMTPException):
+                if client.send_message(message):
+                    raise ApiProblem(
+                        502,
+                        "alert_delivery_failed",
+                        "The SMTP server rejected some recipients.",
+                    )
+        except (OSError, ValueError, smtplib.SMTPException):
             raise ApiProblem(
                 502,
                 "alert_delivery_failed",

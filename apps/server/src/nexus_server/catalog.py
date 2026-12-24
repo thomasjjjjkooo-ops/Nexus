@@ -321,6 +321,24 @@ def load_all_templates(
     return merged
 
 
+def _existing_bind_directory(path: Path) -> Path | None:
+    try:
+        if not path.is_absolute():
+            return None
+        resolved = path.resolve(strict=True)
+        if resolved.is_dir() and not any(
+            token in resolved.as_posix().lower() for token in FORBIDDEN_PATH_TOKENS
+        ):
+            return resolved
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def resolved_bind_roots(roots: tuple[Path, ...]) -> list[Path]:
+    return [resolved for root in roots if (resolved := _existing_bind_directory(root))]
+
+
 def _resolve_host_binds(
     template: CatalogTemplate,
     binds: list[HostBindMount],
@@ -340,12 +358,7 @@ def _resolve_host_binds(
             "host_bind_not_allowed",
             "Configure NEXUS_STORAGE_BIND_ROOTS before mounting host directories.",
         )
-    resolved_roots = []
-    for root in allowed_bind_roots:
-        candidate_root = root.expanduser().resolve()
-        if not candidate_root.is_absolute():
-            continue
-        resolved_roots.append(candidate_root)
+    resolved_roots = resolved_bind_roots(allowed_bind_roots)
     if not resolved_roots:
         raise ApiProblem(
             422,
@@ -366,21 +379,14 @@ def _resolve_host_binds(
                 "host_bind_not_allowed",
                 f"Host bind path '{raw_source}' is disallowed by catalog security policy.",
             )
-        source_path = Path(raw_source)
-        if not source_path.is_absolute():
+        resolved = _existing_bind_directory(Path(raw_source))
+        if resolved is None or not any(
+            resolved.is_relative_to(root) for root in resolved_roots
+        ):
             raise ApiProblem(
                 422,
                 "host_bind_not_allowed",
-                "Host bind source paths must be absolute.",
-            )
-        resolved = source_path.resolve()
-        if any(
-            token in resolved.as_posix().lower() for token in FORBIDDEN_PATH_TOKENS
-        ) or not any(resolved.is_relative_to(root) for root in resolved_roots):
-            raise ApiProblem(
-                422,
-                "host_bind_not_allowed",
-                f"Host bind path '{raw_source}' is outside NEXUS_STORAGE_BIND_ROOTS.",
+                "Host binds require an existing absolute directory under NEXUS_STORAGE_BIND_ROOTS.",
             )
         target = f"{prefix}/{item.target_name}"
         if target in seen_targets or target in reserved_targets:
@@ -401,12 +407,41 @@ def _resolve_host_binds(
         compose_entries.append(
             {
                 "type": "bind",
-                "source": clean_source,
+                "source": clean_source.replace("$", "$$"),
+                "bind": {"create_host_path": False},
                 "target": target,
                 "read_only": item.read_only,
             }
         )
     return normalized, compose_entries
+
+
+def validate_plan_binds(
+    plan: DeploymentPlan,
+    template_id: str,
+    templates: dict[str, CatalogTemplate],
+    allowed_bind_roots: tuple[Path, ...],
+) -> None:
+    if not plan.host_binds:
+        return
+    normalized, entries = _resolve_host_binds(
+        catalog_template(templates, template_id), plan.host_binds, allowed_bind_roots
+    )
+    # Only refresh mount options on an older plan. Never silently follow a
+    # changed symlink or move a mount when restoring a retained deployment.
+    manifest = safe_load(plan.compose_yaml)
+    mounts = manifest["services"]["app"]["volumes"]
+    saved_binds = [mount for mount in mounts if mount["type"] == "bind"]
+    if normalized != plan.host_binds or [item["target"] for item in saved_binds] != [
+        entry["target"] for entry in entries
+    ]:
+        raise ApiProblem(
+            422, "host_bind_not_allowed", "The saved host mount layout has changed."
+        )
+    if saved_binds != entries:
+        for mount, entry in zip(saved_binds, entries, strict=True):
+            mount.update(entry)
+        plan.compose_yaml = safe_dump(manifest, allow_unicode=True, sort_keys=False)
 
 
 def make_plan(
@@ -503,12 +538,14 @@ def make_plan(
             key: {"name": name, "external": True} for key, name in volumes.items()
         }
     if template.runtime.entrypoint:
-        service["entrypoint"] = template.runtime.entrypoint
+        service["entrypoint"] = [
+            arg.replace("$", "$$") for arg in template.runtime.entrypoint
+        ]
     command = (
         release.command if release.command is not None else template.runtime.command
     )
     if command:
-        service["command"] = command
+        service["command"] = [arg.replace("$", "$$") for arg in command]
     if template.runtime.configs:
         configs = {
             f"config{index}": {"content": content.replace("$", "$$")}
@@ -516,12 +553,15 @@ def make_plan(
         }
         compose["configs"] = configs
         service["configs"] = [
-            {"source": source, "target": path}
+            {"source": source, "target": path.replace("$", "$$")}
             for source, path in zip(configs, template.runtime.configs, strict=True)
         ]
     if template.healthcheck.type != "process":
         service["healthcheck"] = {
-            "test": ["CMD", *template.healthcheck.command],
+            "test": [
+                "CMD",
+                *(arg.replace("$", "$$") for arg in template.healthcheck.command),
+            ],
             "interval": "3s",
             "timeout": "3s",
             "retries": 12,

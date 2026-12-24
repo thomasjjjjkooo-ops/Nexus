@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -143,11 +145,13 @@ func gpuMetric(text string, maximum float64) *float64 {
 	return nil
 }
 
+var nvidiaID = regexp.MustCompile("^[A-Za-z0-9_.-]{1,100}$")
+
 func nvidiaDevices(data string, at int64) []gpuDevice {
 	devices := []gpuDevice{}
 	for _, row := range gpuRows(data, 9) {
 		id, name := strings.TrimSpace(row[0]), clip(row[1], 100)
-		if !strings.HasPrefix(id, "GPU-") || len(id) > 100 || name == "" || len(devices) == 16 {
+		if !strings.HasPrefix(id, "GPU-") || !nvidiaID.MatchString(id) || name == "" || len(devices) == 16 {
 			continue
 		}
 		device := gpuDevice{
@@ -173,7 +177,7 @@ func nvidiaProcesses(rows [][]string, identity string) []gpuProcess {
 		}
 		pid, err := strconv.Atoi(strings.TrimSpace(row[1]))
 		name := clip(row[2], 120)
-		if err == nil && pid > 0 && name != "" {
+		if err == nil && pid > 0 && pid <= 1<<31-1 && name != "" {
 			processes = append(processes, gpuProcess{pid, name, gpuMetric(row[3], 1<<30)})
 		}
 	}
@@ -206,14 +210,7 @@ func rocmDevices(data []byte, at int64) []gpuDevice {
 			keys = append(keys, key)
 		}
 	}
-	// Deterministic ordering
-	for i := 0; i < len(keys); i++ {
-		for j := i + 1; j < len(keys); j++ {
-			if keys[j] < keys[i] {
-				keys[i], keys[j] = keys[j], keys[i]
-			}
-		}
-	}
+	sort.Strings(keys)
 	devices := []gpuDevice{}
 	for _, card := range keys {
 		if len(devices) == 16 {
@@ -222,7 +219,7 @@ func rocmDevices(data []byte, at int64) []gpuDevice {
 		fields := cards[card]
 		name := clip(firstString(fields, "Card Series", "Card Model", "Card series", "Product Name"), 100)
 		if name == "" {
-			name = "AMD ROCm GPU (" + card + ")"
+			name = clip("AMD ROCm GPU ("+card+")", 100)
 		}
 		id := "rocm-" + strings.Map(func(r rune) rune {
 			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
@@ -232,19 +229,7 @@ func rocmDevices(data []byte, at int64) []gpuDevice {
 		}, card)
 		totalB := firstFloat(fields, "VRAM Total Memory (B)", "VRAM Total Memory (Bytes)")
 		usedB := firstFloat(fields, "VRAM Total Used Memory (B)", "VRAM Used Memory (B)")
-		var totalMiB, usedMiB, freeMiB *float64
-		if totalB != nil && *totalB > 0 {
-			val := *totalB / (1024 * 1024)
-			totalMiB = &val
-		}
-		if usedB != nil && *usedB >= 0 {
-			val := *usedB / (1024 * 1024)
-			usedMiB = &val
-		}
-		if totalMiB != nil && usedMiB != nil && *totalMiB >= *usedMiB {
-			val := *totalMiB - *usedMiB
-			freeMiB = &val
-		}
+		totalMiB, usedMiB, freeMiB := gpuMemoryMiB(totalB, usedB)
 		util := boundedPtr(firstFloat(fields, "GPU use (%)", "GPU Activity (%)"), 100)
 		temp := boundedPtr(firstFloat(fields, "Temperature (Sensor edge) (C)", "Temperature (Sensor junction) (C)", "Temperature (C)"), 250)
 		power := boundedPtr(firstFloat(fields, "Average Graphics Package Power (W)", "Current Socket Graphics Package Power (W)", "Power (W)"), 10000)
@@ -275,8 +260,8 @@ func intelDevices(data []byte, at int64) []gpuDevice {
 		Devices []struct {
 			DeviceID        int      `json:"device_id"`
 			DeviceName      string   `json:"device_name"`
-			MemoryBytes     float64  `json:"memory_physical_size_byte"`
-			MemoryUsedBytes float64  `json:"memory_used_byte"`
+			MemoryBytes     *float64 `json:"memory_physical_size_byte"`
+			MemoryUsedBytes *float64 `json:"memory_used_byte"`
 			Utilization     *float64 `json:"gpu_utilization"`
 			Temperature     *float64 `json:"gpu_temperature"`
 			PowerWatts      *float64 `json:"gpu_power"`
@@ -294,19 +279,7 @@ func intelDevices(data []byte, at int64) []gpuDevice {
 		if name == "" {
 			continue
 		}
-		var totalMiB, usedMiB, freeMiB *float64
-		if item.MemoryBytes > 0 {
-			val := item.MemoryBytes / (1024 * 1024)
-			totalMiB = &val
-		}
-		if item.MemoryUsedBytes > 0 {
-			val := item.MemoryUsedBytes / (1024 * 1024)
-			usedMiB = &val
-			if totalMiB != nil && *totalMiB >= val {
-				rem := *totalMiB - val
-				freeMiB = &rem
-			}
-		}
+		totalMiB, usedMiB, freeMiB := gpuMemoryMiB(item.MemoryBytes, item.MemoryUsedBytes)
 		devices = append(devices, gpuDevice{
 			ID:          "intel-xpu-" + strconv.Itoa(item.DeviceID),
 			Name:        name,
@@ -323,6 +296,23 @@ func intelDevices(data []byte, at int64) []gpuDevice {
 		})
 	}
 	return devices
+}
+
+func gpuMemoryMiB(totalBytes, usedBytes *float64) (total, used, free *float64) {
+	const mib = 1024 * 1024
+	if totalBytes != nil && *totalBytes > 0 && *totalBytes <= 1<<50 {
+		value := *totalBytes / mib
+		total = &value
+	}
+	if usedBytes != nil && *usedBytes >= 0 && *usedBytes <= 1<<50 {
+		value := *usedBytes / mib
+		used = &value
+		if total != nil && *total >= value {
+			remaining := *total - value
+			free = &remaining
+		}
+	}
+	return
 }
 
 func firstString(fields map[string]any, keys ...string) string {

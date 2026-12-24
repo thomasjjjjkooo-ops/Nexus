@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from nexus_server.access import ROLES
+from nexus_server.access import ROLES, RoleName
 from nexus_server.admin import PASSWORD_HASHER, USERNAME_PATTERN
 from nexus_server.config import Settings
 from nexus_server.db import (
@@ -55,14 +55,14 @@ def revoke_and_audit(database: Session, user: User, action: str) -> None:
 
 
 def change_access(
-    database: Session, username: str, command: str, role: str | None
+    database: Session, username: str, command: str, role: RoleName | None
 ) -> None:
     user = database.scalar(
         select(User).join(OidcAccount).where(User.username == username)
     )
     if not user or user.id == 1:
         raise ValueError("Only enrolled OIDC accounts can be changed this way.")
-    if command == "role" and role in ROLES:
+    if command == "role" and role is not None and role in ROLES:
         user.role = role
     elif command in ("disable", "enable"):
         user.disabled = command == "disable"

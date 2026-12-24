@@ -13,7 +13,12 @@ models
 **/dist
 **/*.db
 **/*.db-*
+**/*.db.bak*
+**/*.sqlite*
 test-results
 playwright-report
 .nexus-secrets
+.nexus-logs
+.nexus-tools
 **/*.backup
+**/*.nxsbak

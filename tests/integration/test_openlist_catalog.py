@@ -40,7 +40,7 @@ def test_openlist_template_variants_secrets_and_host_binds(tmp_path, monkeypatch
     settings = Settings(
         database_url=url,
         ai_encryption_key=TEST_KEY,
-        storage_bind_roots=(media_root,),
+        storage_bind_roots=(media_root, Path("relative"), tmp_path / "absent"),
     )
     with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
         login = client.post(
@@ -140,6 +140,7 @@ requirements: { cpu_cores: 1, memory_mib: 128 }
         assert admin_pw_value not in plan.compose_yaml
         assert "/data/movies" in plan.compose_yaml
         assert "read_only: true" in plan.compose_yaml
+        assert "create_host_path: false" in plan.compose_yaml
         assert client.app.state.deployment_worker.resolve_secrets(plan) == {
             "OPENLIST_ADMIN_PASSWORD": admin_pw_value
         }
@@ -185,6 +186,36 @@ requirements: { cpu_cores: 1, memory_mib: 128 }
         )
         assert rejected_template.status_code == 422
         assert rejected_template.json()["error"]["code"] == "host_binds_not_allowed"
+
+        # A retained plan must still refer to an authorized directory on restore.
+        dep_id = str(uuid4())
+        with Session(client.app.state.engine) as session:
+            session.add(
+                Deployment(
+                    id=dep_id,
+                    name="Retained OpenList",
+                    template_id="openlist",
+                    state="retained",
+                    plan=plan.model_dump(mode="json"),
+                    volume_names=list(plan.volumes.values()),
+                    last_operation_id=str(uuid4()),
+                )
+            )
+            session.commit()
+        monkeypatch.setattr(
+            client.app.state.deployment_engine, "executable", lambda: "docker"
+        )
+        movies.rmdir()
+        for missing in (True, False):
+            if not missing:
+                movies.write_text("a regular file", encoding="utf-8")
+            response = client.post(
+                f"/api/v1/catalog/deployments/{dep_id}/restore",
+                json={"confirm": True},
+                headers=WRITE,
+            )
+            assert response.status_code == 422
+            assert response.json()["error"]["code"] == "host_bind_not_allowed"
 
 
 def test_openlist_controlled_password_reset(tmp_path, monkeypatch):
@@ -250,13 +281,27 @@ def test_openlist_controlled_password_reset(tmp_path, monkeypatch):
             session.commit()
 
         recorded_calls: list[tuple[str, ...]] = []
+        labels = {"io.nexus.deployment": dep_id}
+
+        def run(*args, timeout, private_input):
+            assert client.app.state.engine.pool.checkedout() == 0
+            assert private_input == rotated_value.encode()
+            assert rotated_value not in " ".join(args)
+            recorded_calls.append(args)
+            return ""
+
+        monkeypatch.setattr(
+            client.app.state.deployment_engine.docker,
+            "inspect",
+            lambda _: {"Config": {"Labels": labels}, "State": {"Running": True}},
+        )
         monkeypatch.setattr(
             client.app.state.deployment_engine, "executable", lambda: "/usr/bin/docker"
         )
         monkeypatch.setattr(
             client.app.state.deployment_engine,
             "run",
-            lambda *args, timeout=30: recorded_calls.append(args) or "ok",
+            run,
         )
 
         res = client.post(
@@ -266,9 +311,18 @@ def test_openlist_controlled_password_reset(tmp_path, monkeypatch):
         )
         assert res.status_code == 200
         assert res.json() == {"deployment_id": dep_id, "updated": True}
-        assert recorded_calls == [
-            ("exec", "openlist-ctr-123", "./openlist", "admin", "set", rotated_value)
-        ]
+        assert len(recorded_calls) == 1
+        assert recorded_calls[0][:5] == ("exec", "-i", "openlist-ctr-123", "sh", "-c")
+        labels["io.nexus.deployment"] = str(uuid4())
+        assert (
+            client.post(
+                f"/api/v1/catalog/deployments/{dep_id}/openlist-password",
+                json={"password_id": pw_id},
+                headers=WRITE,
+            ).status_code
+            == 409
+        )
+        assert len(recorded_calls) == 1
 
         audits = client.get("/api/v1/audit").json()
         assert any(

@@ -8,7 +8,6 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from nexus_server.adapters.deployment_engine import DockerCommandError
 from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header
 from nexus_server.catalog import (
@@ -22,6 +21,8 @@ from nexus_server.catalog import (
     load_all_templates,
     make_plan,
     parse_custom_template,
+    resolved_bind_roots,
+    validate_plan_binds,
 )
 from nexus_server.db import (
     Application,
@@ -196,10 +197,8 @@ def deployment_plan(
 
 @router.get("/bind-roots", operation_id="listStorageBindRoots")
 def list_bind_roots(request: Request, _admin: Admin) -> list[str]:
-    return [
-        str(root.expanduser().resolve())
-        for root in request.app.state.settings.storage_bind_roots
-    ]
+    roots = resolved_bind_roots(request.app.state.settings.storage_bind_roots)
+    return [str(root) for root in roots]
 
 
 @router.get("/templates", operation_id="listCatalogTemplates")
@@ -410,12 +409,13 @@ def reserve(
         task, deployment, actor, kind, plan, remove_data=remove_data
     )
     names = sorted(set(deployment.volume_names).union(plan.volumes.values()))
-    written = session.execute(
+    written = session.scalar(
         update(Deployment)
         .where(Deployment.id == deployment.id, Deployment.state == deployment.state)
         .values(state=working_state, last_operation_id=task, volume_names=names)
+        .returning(Deployment.id)
     )
-    if written.rowcount != 1:
+    if written is None:
         raise ApiProblem(
             409,
             "deployment_busy",
@@ -489,6 +489,15 @@ def restore(
                 "Only a retained or failed deployment can be restored.",
             )
         plan = DeploymentPlan.model_validate(deployment.plan)
+        validate_plan_binds(
+            plan,
+            deployment.template_id,
+            request.app.state.catalog,
+            request.app.state.settings.storage_bind_roots,
+        )
+        secret_errors = validate_secret_bindings(request, session, plan)
+        if secret_errors:
+            raise ApiProblem(422, "secret_missing", secret_errors[0])
         return reserve(
             request,
             session,
@@ -586,22 +595,10 @@ def reset_openlist_password(
             raise vault.invalid()
         secret_value = opened[len(prefix) :]
         container_id = app_row.container_id
-        try:
-            request.app.state.deployment_engine.run(
-                "exec",
-                container_id,
-                "./openlist",
-                "admin",
-                "set",
-                secret_value,
-                timeout=30,
-            )
-        except DockerCommandError as error:
-            raise ApiProblem(
-                502,
-                "openlist_password_reset_failed",
-                f"Failed to update OpenList admin password: {error}",
-            ) from error
+    request.app.state.deployment_engine.reset_openlist_password(
+        container_id, str(identity), secret_value
+    )
+    with Session(request.app.state.engine) as session:
         session.add(
             audit_event(
                 admin.username, "catalog.openlist.password_set", deployment.name

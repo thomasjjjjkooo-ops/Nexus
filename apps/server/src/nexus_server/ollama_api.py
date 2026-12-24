@@ -210,11 +210,7 @@ def create_instance(
     )
     with Session(request.app.state.engine, expire_on_commit=False) as database:
         database.add(row)
-        database.add(
-            audit_event(
-                admin.username, "ai.ollama.instance.create", "success", row.name
-            )
-        )
+        database.add(audit_event(admin.username, "ai.ollama.instance.create", row.name))
         try:
             database.commit()
         except IntegrityError:
@@ -239,21 +235,18 @@ def update_instance(
     now = int(time())
     with Session(request.app.state.engine, expire_on_commit=False) as database:
         row = _find_instance(database, identity)
+        changed_target = row.base_url != base_url
         row.name = payload.name
         row.base_url = base_url
         row.default_keep_alive = payload.default_keep_alive
         row.updated_at = now
-        if payload.clear_token:
+        if payload.clear_token or (changed_target and not payload.api_token):
             row.credential = None
         elif payload.api_token:
             row.credential = request.app.state.ai_vault.seal(
                 payload.api_token.get_secret_value()
             )
-        database.add(
-            audit_event(
-                admin.username, "ai.ollama.instance.update", "success", row.name
-            )
-        )
+        database.add(audit_event(admin.username, "ai.ollama.instance.update", row.name))
         try:
             database.commit()
         except IntegrityError:
@@ -277,9 +270,7 @@ def delete_instance(identity: UUID, request: Request, admin: Admin) -> Response:
         row = _find_instance(database, identity)
         name = row.name
         database.delete(row)
-        database.add(
-            audit_event(admin.username, "ai.ollama.instance.delete", "success", name)
-        )
+        database.add(audit_event(admin.username, "ai.ollama.instance.delete", name))
         database.commit()
     return Response(status_code=204)
 
@@ -308,9 +299,7 @@ def load_model(
     )
     with Session(request.app.state.engine) as database:
         database.add(
-            audit_event(
-                admin.username, "ai.ollama.model.load", "success", payload.model[:100]
-            )
+            audit_event(admin.username, "ai.ollama.model.load", payload.model[:100])
         )
         database.commit()
     return OllamaLoadResult.model_validate(result)
@@ -328,9 +317,7 @@ def unload_model(
     result = request.app.state.ollama.unload_model(base, payload.model, token=token)
     with Session(request.app.state.engine) as database:
         database.add(
-            audit_event(
-                admin.username, "ai.ollama.model.unload", "success", payload.model[:100]
-            )
+            audit_event(admin.username, "ai.ollama.model.unload", payload.model[:100])
         )
         database.commit()
     return OllamaUnloadResult.model_validate(result)
@@ -379,8 +366,8 @@ def pull_model(
                 audit_event(
                     admin.username,
                     "ai.ollama.model.pull",
-                    "failed",
                     payload.model[:100],
+                    outcome="failed",
                 )
             )
             database.commit()
@@ -400,9 +387,7 @@ def pull_model(
     with Session(request.app.state.engine, expire_on_commit=False) as database:
         database.add(row)
         database.add(
-            audit_event(
-                admin.username, "ai.ollama.model.pull", "success", payload.model[:100]
-            )
+            audit_event(admin.username, "ai.ollama.model.pull", payload.model[:100])
         )
         database.commit()
     return _pull_view(row)
@@ -421,9 +406,7 @@ def delete_model(
     request.app.state.ollama.delete_model(base, payload.model, token=token)
     with Session(request.app.state.engine) as database:
         database.add(
-            audit_event(
-                admin.username, "ai.ollama.model.delete", "success", payload.model[:100]
-            )
+            audit_event(admin.username, "ai.ollama.model.delete", payload.model[:100])
         )
         database.commit()
     return Response(status_code=204)
@@ -506,12 +489,7 @@ def sync_gateway(
                     )
                     db.add(provider)
                     db.add(
-                        audit_event(
-                            admin.username,
-                            "ai.provider.create",
-                            "success",
-                            provider.name,
-                        )
+                        audit_event(admin.username, "ai.provider.create", provider.name)
                     )
                     db.flush()
                 item = AiModel(
@@ -523,12 +501,7 @@ def sync_gateway(
                 )
                 db.add(item)
                 db.add(
-                    audit_event(
-                        admin.username,
-                        "ai.ollama.sync_gateway",
-                        "success",
-                        payload.alias,
-                    )
+                    audit_event(admin.username, "ai.ollama.sync_gateway", payload.alias)
                 )
                 db.commit()
                 return ModelView.model_validate(item)

@@ -53,6 +53,20 @@ func TestROCmDevicesParsing(t *testing.T) {
 	}
 }
 
+func TestGPUReportedZeroAndUnknownUsageAreDistinct(t *testing.T) {
+	devices := intelDevices([]byte(`{"device_list":[
+		{"device_id":0,"device_name":"idle","memory_physical_size_byte":1048576,"memory_used_byte":0},
+		{"device_id":1,"device_name":"unknown","memory_physical_size_byte":1048576}
+	]}`), 300)
+	if len(devices) != 2 || devices[0].FreeMiB == nil || *devices[0].FreeMiB != 1 || devices[1].FreeMiB != nil {
+		t.Fatalf("incorrect free memory: %+v", devices)
+	}
+	rocm := rocmDevices([]byte(`{"card0":{"VRAM Total Memory (B)":"+Inf","VRAM Used Memory (B)":"0"}}`), 300)
+	if len(rocm) != 1 || rocm[0].TotalMiB != nil || rocm[0].FreeMiB != nil {
+		t.Fatalf("non-finite memory breaks the entire heartbeat: %+v", rocm)
+	}
+}
+
 func TestIntelDevicesParsing(t *testing.T) {
 	fixture := []byte(`{
 		"device_list": [

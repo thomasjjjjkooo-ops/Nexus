@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 from secrets import token_bytes
@@ -81,7 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.engine = build_engine(settings.database_url)
         app.state.settings = settings
         app.state.oidc = OidcProvider(settings.oidc) if settings.oidc else None
@@ -116,7 +116,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.docker, settings.docker_socket, settings.runtime_scope
         )
         worker = DeploymentWorker(
-            app.state.engine, app.state.deployment_engine, app.state.catalog
+            app.state.engine,
+            app.state.deployment_engine,
+            app.state.catalog,
+            allowed_bind_roots=settings.storage_bind_roots,
         )
         app.state.deployment_worker = worker
         ai_http = Client(
@@ -221,11 +224,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.warning(
                 "Network service initialization requires operator attention."
             )
-        if settings.model_dirs:
-            try:
-                sync_local_model_assets(app.state.engine, settings.model_dirs)
-            except (OSError, SQLAlchemyError):
-                logger.warning("Initial local model directory scan failed.")
+        try:
+            # An empty configuration also removes stale local inventory entries.
+            sync_local_model_assets(app.state.engine, settings.model_dirs)
+        except (OSError, SQLAlchemyError):
+            logger.warning("Initial local model directory scan failed.")
         monitor_worker.start()
         backup_manager.start()
         openlist_manager.start()

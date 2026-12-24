@@ -73,7 +73,7 @@ def parse_container_stats(payload: dict) -> ContainerStats:
         and isinstance(total_prev, int)
         and isinstance(sys_now, int)
         and isinstance(sys_prev, int)
-        and total_now > total_prev
+        and total_now >= total_prev
         and sys_now > sys_prev
     ):
         online_cpus = cpu_stats.get("online_cpus")
@@ -92,13 +92,13 @@ def parse_container_stats(payload: dict) -> ContainerStats:
     memory_limit: int | None = None
     memory_percent: float | None = None
     if isinstance(mem_usage, int) and mem_usage >= 0:
-        cache = mem_sub.get("inactive_file")
-        if not isinstance(cache, int) or cache <= 0:
-            cache = mem_sub.get("cache")
-        if isinstance(cache, int) and 0 < cache <= mem_usage:
-            memory_used = mem_usage - cache
-        else:
-            memory_used = mem_usage
+        memory_used = mem_usage
+        # cgroup v1, cgroup v2, then old engines. Zero is a valid reading.
+        for field in ("total_inactive_file", "inactive_file", "cache"):
+            cache = mem_sub.get(field)
+            if isinstance(cache, int) and 0 <= cache < mem_usage:
+                memory_used -= cache
+                break
     if isinstance(mem_limit, int) and mem_limit > 0:
         memory_limit = mem_limit
         if memory_used is not None:

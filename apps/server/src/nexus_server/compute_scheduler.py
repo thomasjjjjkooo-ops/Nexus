@@ -246,7 +246,9 @@ class ComputeScheduler:
         else:
             device = db.get(GpuDevice, (executor.node_id, executor.device_id))
             if (
-                not device_online(node, device, now)
+                node is None
+                or device is None
+                or not device_online(node, device, now)
                 or device.metrics["backend"] != executor.compute
             ):
                 return "gpu_unavailable"
@@ -306,7 +308,7 @@ class ComputeScheduler:
                 continue
             try:
                 with db.begin_nested():
-                    claimed = db.execute(
+                    claimed = db.scalar(
                         update(ComputeJob)
                         .where(ComputeJob.id == job.id, ComputeJob.state == "queued")
                         .values(
@@ -318,8 +320,9 @@ class ComputeScheduler:
                             message=None,
                             updated_at=milliseconds(),
                         )
+                        .returning(ComputeJob.id)
                     )
-                    if claimed.rowcount != 1:
+                    if claimed is None:
                         return False
             except IntegrityError:
                 reason = "resource_busy"
@@ -490,12 +493,13 @@ class ComputeScheduler:
                         )
                     )
                     continue
-                claim = db.execute(
+                claim = db.scalar(
                     update(ComputeJob)
                     .where(ComputeJob.id == job.id, ComputeJob.state == "reserved")
                     .values(state="running", updated_at=milliseconds())
+                    .returning(ComputeJob.id)
                 )
-                if claim.rowcount != 1:
+                if claim is None:
                     continue
                 if executor.kind == "comfy":
                     self.dispatch_workflow(db, job, executor, spec)
@@ -533,12 +537,13 @@ class ComputeScheduler:
             values = {"last_used_at": int(time()), "observed_state": state}
             if owned is not None:
                 values["owned"] = owned
-            changed = db.execute(
+            changed = db.scalar(
                 update(ComputeModel)
                 .where(ComputeModel.executor_id == executor, ComputeModel.name == model)
                 .values(**values)
+                .returning(ComputeModel.executor_id)
             )
-            if changed.rowcount == 0:
+            if changed is None:
                 values.setdefault("owned", False)
                 db.add(ComputeModel(executor_id=executor, name=model, **values))
             db.commit()
@@ -691,18 +696,19 @@ class ComputeScheduler:
             if run is None or run.state not in COMFY_ACTIVE:
                 return
             if run.state == "queued":
-                changed = db.execute(
+                changed = db.scalar(
                     update(ComfyRun)
                     .where(ComfyRun.id == run.id, ComfyRun.state == "queued")
                     .values(state="canceled", updated_at=int(time()))
+                    .returning(ComfyRun.id)
                 )
-                if changed.rowcount == 1:
+                if changed is not None:
                     db.commit()
                     return
             if not run.prompt_id:
                 return
             prompt = run.prompt_id
-            base = db.get(ComfyInstance, run.instance_id).base_url
+            base = db.get_one(ComfyInstance, run.instance_id).base_url
         try:
             result = self.comfy.call(base, f"/api/jobs/{prompt}/cancel", {})
         except ApiProblem as error:

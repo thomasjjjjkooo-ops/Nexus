@@ -3,9 +3,29 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
+
+func TestModelDirsDisambiguateMatchingNamesWithoutBreakingUTF8(t *testing.T) {
+	base := t.TempDir()
+	label := strings.Repeat("权", 40)
+	roots := []string{filepath.Join(base, "a", label), filepath.Join(base, "b", label)}
+	for _, root := range roots {
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "base.gguf"), []byte("shared"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := scanModelDirs(roots, 10)
+	if len(items) != 2 || !utf8.ValidString(items[0].RootLabel) || items[0].RootLabel != label || items[1].RootLabel != label+" (2)" {
+		t.Fatalf("unexpected model labels: %+v", items)
+	}
+}
 
 func TestScanModelDirsFiltersExtensionsAndIgnoresSymlinkEscapes(t *testing.T) {
 	root := t.TempDir()

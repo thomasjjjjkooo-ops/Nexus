@@ -28,7 +28,8 @@ from starlette.concurrency import run_in_threadpool
 from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, require_write_header, token_digest
 from nexus_server.db import AiClientKey, AiModel, AiProvider, AiUsage
-from nexus_server.network import WebURL
+from nexus_server.domain_types import ProviderKind
+from nexus_server.network import WebURL, gateway_json
 from nexus_server.problem import ApiProblem
 
 logger = logging.getLogger(__name__)
@@ -37,16 +38,6 @@ gateway_router = APIRouter(prefix="/llm/v1")
 WRITE = [Depends(require_write_header)]
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
-]
-ProviderKind = Literal[
-    "openai_compatible",
-    "openai",
-    "anthropic",
-    "gemini",
-    "deepseek",
-    "openrouter",
-    "ollama",
-    "lmstudio",
 ]
 PROVIDER_PREFIX = {
     "openai_compatible": "openai",
@@ -291,11 +282,12 @@ def update_provider_values(
             "provider_base_required",
             "This provider needs an explicit API base URL.",
         )
+    base = allowed_base(request, payload.api_base) if payload.api_base else None
+    if (item.kind, item.api_base) != (payload.kind, base):
+        item.credential = None
     item.name = payload.name
     item.kind = payload.kind
-    item.api_base = (
-        allowed_base(request, payload.api_base) if payload.api_base else None
-    )
+    item.api_base = base
     if "api_key" in payload.model_fields_set:
         item.credential = request.app.state.ai_vault.seal(
             payload.api_key.get_secret_value() if payload.api_key else None
@@ -416,6 +408,9 @@ def edit_provider(
         raw_key = payload.api_key.get_secret_value() if payload.api_key else None
         sealed = request.app.state.ai_vault.seal(raw_key)
         replacements: list[tuple[AiModel, str, str]] = []
+        # Registry edits are serialized by ai_registry_lock. Release the SQLite
+        # transaction before contacting LiteLLM to register replacement routes.
+        db.commit()
         try:
             for model in bound:
                 params = build_model_parameters(
@@ -430,6 +425,7 @@ def edit_provider(
             db.add(audit_event(admin.username, "ai.provider.rotate_key", item.name))
             commit(db)
         except (ApiProblem, SQLAlchemyError):
+            db.rollback()
             for _, _, new_remote_id in replacements:
                 try:
                     broker.remove(new_remote_id)
@@ -592,8 +588,12 @@ def update_model(
     dependencies=WRITE,
 )
 def remove_model(identity: UUID, request: Request, admin: Admin) -> Response:
-    with request.app.state.ai_registry_lock, Session(request.app.state.engine) as db:
+    with (
+        request.app.state.ai_registry_lock,
+        Session(request.app.state.engine, expire_on_commit=False) as db,
+    ):
         item = find_model(db, identity)
+        db.commit()
         request.app.state.litellm.remove(item.remote_id)
         db.add(audit_event(admin.username, "ai.model.delete", item.name))
         db.delete(item)
@@ -990,8 +990,8 @@ async def completion_request(request: Request) -> dict:
             )
         data.extend(chunk)
     try:
-        payload = json.loads(data)
-    except (ValueError, UnicodeError) as error:
+        payload = gateway_json(data)
+    except (ValueError, RecursionError) as error:
         raise ApiProblem(
             422, "invalid_chat", "A valid chat completion JSON object is required."
         ) from error
@@ -1040,7 +1040,7 @@ def begin_usage(
                 AiUsage.key_id == key, AiUsage.at > now - 60
             )
         )
-        if count >= REQUESTS_PER_MINUTE:
+        if count is not None and count >= REQUESTS_PER_MINUTE:
             raise ApiProblem(
                 429,
                 "gateway_rate_limit",
@@ -1199,7 +1199,7 @@ async def stream_completion(
                     ):
                         first = round((monotonic() - started) * 1000)
             yield (line + "\n").encode()
-    except (HTTPError, ValueError, AttributeError):
+    except (HTTPError, ValueError, TypeError, AttributeError, RecursionError):
         outcome = "failed"
         yield b'data: {"error":{"message":"The upstream model stream ended unexpectedly."}}\n\n'
     finally:
@@ -1292,6 +1292,10 @@ async def chat(request: Request, identity: ClientIdentity):
                     )
                 continue
 
+            headers = {"X-Nexus-Served-Model": candidate}
+            if fallback_used:
+                headers["X-Nexus-Fallback-Used"] = "1"
+            reply = JSONResponse(content=result, headers=headers)
             await run_in_threadpool(
                 finish_usage,
                 engine,
@@ -1304,10 +1308,7 @@ async def chat(request: Request, identity: ClientIdentity):
                 fallback_used,
                 pricing_map.get(candidate),
             )
-            headers = {"X-Nexus-Served-Model": candidate}
-            if fallback_used:
-                headers["X-Nexus-Fallback-Used"] = "1"
-            return JSONResponse(content=result, headers=headers)
+            return reply
 
         except ApiProblem as error:
             if response is not None:
@@ -1320,7 +1321,7 @@ async def chat(request: Request, identity: ClientIdentity):
                     error.code,
                     candidates[index + 1],
                 )
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             if response is not None:
                 await response.aclose()
             last_error = ApiProblem(

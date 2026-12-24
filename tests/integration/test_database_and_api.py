@@ -23,6 +23,118 @@ def database(tmp_path, monkeypatch):
     return url, Config(str(SERVER_DIR / "alembic.ini"))
 
 
+def test_openlist_migration_preserves_existing_backup_history(database):
+    url, config = database
+    command.upgrade(config, "0024")
+    engine = build_engine(url)
+    try:
+        with engine.begin() as db:
+            db.execute(
+                text(
+                    "INSERT INTO backup_schedules "
+                    "(id, name, enabled, interval_hours, retention_count, created_at, updated_at) "
+                    "VALUES ('daily', 'Daily', 1, 24, 7, 1, 1)"
+                )
+            )
+            db.execute(
+                text(
+                    "INSERT INTO backup_records "
+                    "(id, schedule_id, filename, size_bytes, sha256, db_revision, trigger, status, created_at) "
+                    "VALUES ('first', 'daily', 'daily-001.nxsbak', 10, 'test', '0024', 'scheduled', 'ready', 1)"
+                )
+            )
+        for revision in ("0025", "0024", "0025"):
+            if revision == "0024":
+                command.downgrade(config, revision)
+            else:
+                command.upgrade(config, revision)
+            schema = inspect(engine)
+            assert ("openlist_instances" in schema.get_table_names()) == (
+                revision == "0025"
+            )
+            columns = {
+                column["name"] for column in schema.get_columns("backup_schedules")
+            }
+            assert ("remote_prune" in columns) == (revision == "0025")
+            with engine.connect() as db:
+                assert (
+                    db.scalar(
+                        text("SELECT schedule_id FROM backup_records WHERE id='first'")
+                    )
+                    == "daily"
+                ), revision
+                if revision == "0025":
+                    assert (
+                        db.scalar(
+                            text(
+                                "SELECT remote_prune FROM backup_schedules WHERE id='daily'"
+                            )
+                        )
+                        == 0
+                    )
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "seed", "reference"),
+    [
+        (
+            "0011",
+            "0012",
+            [
+                "INSERT INTO remote_nodes (id, public_key, name, tags, grants, registered_at) "
+                "VALUES ('node', 'fixture', 'lab', '[]', '[]', 1)",
+                "INSERT INTO node_nonces (node_id, nonce, expires_at) VALUES ('node', 'one', 2)",
+            ],
+            "SELECT node_id FROM node_nonces",
+        ),
+        (
+            "0015",
+            "0016",
+            [
+                "INSERT INTO ai_client_keys (id, name, token_hash, created_at) "
+                "VALUES ('app', 'test', 'fixture', 1)",
+                "INSERT INTO ai_usage (key_id, model, at, outcome) VALUES ('app', 'demo', 1, 'success')",
+            ],
+            "SELECT key_id FROM ai_usage",
+        ),
+        (
+            "0017",
+            "0018",
+            [
+                "INSERT INTO comfy_instances (id, name, base_url) VALUES ('instance', 'demo', 'http://localhost')",
+                "INSERT INTO comfy_workflows (id, name, graph) VALUES ('flow', 'test', '{}')",
+                "INSERT INTO comfy_runs (id, instance_id, workflow_id, state, event_count, artifacts, created_at, updated_at) "
+                "VALUES ('run', 'instance', 'flow', 'succeeded', 0, '[]', 1, 1)",
+                "INSERT INTO compute_jobs (id, task_type, priority, state, spec, created_at, updated_at, comfy_run_id) "
+                "VALUES ('job', 'comfy', 1, 'succeeded', '{}', 1, 1, 'run')",
+            ],
+            "SELECT workflow_id FROM comfy_runs JOIN compute_jobs ON comfy_runs.id = compute_jobs.comfy_run_id",
+        ),
+    ],
+)
+def test_column_changes_keep_foreign_key_references(
+    database, before, after, seed, reference
+):
+    url, config = database
+    command.upgrade(config, before)
+    engine = build_engine(url)
+    try:
+        with engine.begin() as db:
+            for statement in seed:
+                db.execute(text(statement))
+            expected = db.scalar(text(reference))
+            assert expected
+        command.upgrade(config, after)
+        command.downgrade(config, before)
+        with engine.connect() as db:
+            assert db.scalar(text(reference)) == expected
+            assert not db.execute(text("PRAGMA foreign_key_check")).all()
+    finally:
+        engine.dispose()
+
+
 def test_migration_upgrade_repeat_downgrade_and_restore(database):
     url, config = database
     command.upgrade(config, "0001")

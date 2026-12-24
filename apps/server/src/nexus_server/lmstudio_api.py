@@ -278,19 +278,34 @@ def update_instance(
     base = allowed_base(request, payload.base_url)
     with Session(request.app.state.engine, expire_on_commit=False) as db:
         row = _find_instance(db, identity)
-        changing_key = "api_key" in payload.model_fields_set
-        if changing_key:
+        changed_base = base != row.base_url
+        if changed_base or "api_key" in payload.model_fields_set:
             raw_key = payload.api_key.get_secret_value() if payload.api_key else None
-        else:
-            raw_key = request.app.state.ai_vault.open(row.credential)
-        if base != row.base_url or changing_key:
+            original = (row.base_url, row.credential)
+            db.commit()
             request.app.state.lmstudio.inspect(base, token=raw_key)
-        row.name = payload.name
-        row.base_url = base
-        if changing_key:
+            row = db.get(LmStudioInstance, str(identity), populate_existing=True)
+            if row is None or original != (row.base_url, row.credential):
+                raise ApiProblem(
+                    409,
+                    "ai_instance_changed",
+                    "LM Studio configuration changed during the check.",
+                )
             row.credential = (
                 request.app.state.ai_vault.seal(raw_key) if raw_key else None
             )
+            if changed_base:
+                # Download IDs are scoped to the original LM Studio server.
+                for job in db.scalars(
+                    select(LmStudioDownload).where(
+                        LmStudioDownload.instance_id == str(identity),
+                        LmStudioDownload.status.in_(("downloading", "paused")),
+                    )
+                ):
+                    job.status = "failed"
+                    job.updated_at = int(time())
+        row.name = payload.name
+        row.base_url = base
         row.default_load_config = payload.default_load_config.model_dump(mode="json")
         row.updated_at = int(time())
         db.add(audit_event(admin.username, "ai.lmstudio.instance.update", row.name))
@@ -425,6 +440,7 @@ def list_downloads(
                 .limit(50)
             )
         )
+        db.commit()
         changed = False
         now = int(time())
         for row in rows:
@@ -444,6 +460,12 @@ def list_downloads(
                 row.updated_at = now
                 changed = True
         if changed:
+            if _find_instance(db, identity).base_url != base:
+                raise ApiProblem(
+                    409,
+                    "ai_instance_changed",
+                    "LM Studio configuration changed during download polling.",
+                )
             commit(db)
         return [LmStudioDownloadView.model_validate(row) for row in rows]
 
@@ -463,6 +485,12 @@ def start_download(
     )
     now = int(time())
     with Session(request.app.state.engine, expire_on_commit=False) as db:
+        if _find_instance(db, identity).base_url != base:
+            raise ApiProblem(
+                409,
+                "ai_instance_changed",
+                "LM Studio configuration changed during download startup.",
+            )
         row = LmStudioDownload(
             id=str(uuid4()),
             instance_id=str(identity),

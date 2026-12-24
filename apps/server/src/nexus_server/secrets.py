@@ -55,7 +55,9 @@ class Vault:
     def seal(self, value: str | None) -> str | None:
         return self.require().encrypt(value.encode()).decode() if value else None
 
-    def rotate(self, value: str) -> str:
+    def rotate(self, value: str | None) -> str:
+        if not value:
+            raise self.invalid()
         try:
             return self.require().rotate(value.encode()).decode()
         except InvalidToken:

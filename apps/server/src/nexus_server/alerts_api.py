@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from nexus_server.access import Capability
 from nexus_server.adapters.notifications import ChannelKind
 from nexus_server.alerts import DEFAULT_THRESHOLDS, AlertEventType
 from nexus_server.applications import audit_event
@@ -131,13 +132,42 @@ def _dt(ts: int | None) -> datetime | None:
     return datetime.fromtimestamp(ts, UTC) if ts is not None else None
 
 
-def _channel_view(row: AlertChannel) -> AlertChannelView:
+def _channel_config(
+    request: Request, payload: AlertChannelInput, previous: AlertChannel | None = None
+) -> dict[str, object]:
+    config: dict[str, object] = dict(payload.config)
+    # These two fields are server-owned. Clients can replace a token but cannot
+    # supply ciphertext or cause the server to echo an existing credential.
+    config.pop("access_token_encrypted", None)
+    config.pop("has_access_token", None)
+    token = config.pop("access_token", None)
+    if payload.kind == "dingtalk":
+        vault = request.app.state.ai_vault
+        if token is None and previous is not None:
+            old = previous.config or {}
+            if encrypted := old.get("access_token_encrypted"):
+                config["access_token_encrypted"] = encrypted
+            else:
+                token = old.get("access_token")
+        if token:
+            if not isinstance(token, str) or len(token) > 4096:
+                raise ApiProblem(422, "invalid_alert_token", "Invalid access token.")
+            config["access_token_encrypted"] = vault.seal(token)
+    return config
+
+
+def _channel_view(row: AlertChannel, *, admin: bool = True) -> AlertChannelView:
+    config = dict(row.config or {})
+    legacy_token = config.pop("access_token", None)
+    encrypted_token = config.pop("access_token_encrypted", None)
+    if row.kind == "dingtalk":
+        config["has_access_token"] = bool(encrypted_token or legacy_token)
     return AlertChannelView(
         id=UUID(row.id),
         name=row.name,
         kind=cast(ChannelKind, row.kind),
-        target=row.target,
-        config=dict(row.config or {}),
+        target=row.target if admin else "",
+        config=config if admin else {},
         has_secret=row.secret_encrypted is not None,
         enabled=row.enabled,
         created_at=datetime.fromtimestamp(row.created_at, UTC),
@@ -182,7 +212,7 @@ def _delivery_view(row: AlertDelivery) -> AlertDeliveryView:
 @router.get("", operation_id="getAlertsOverview")
 def get_alerts_overview(
     request: Request,
-    _observer: Observe,
+    observer: Observe,
     limit: int = Query(default=50, ge=1, le=200),
 ) -> AlertsOverview:
     with Session(request.app.state.engine) as database:
@@ -203,14 +233,15 @@ def get_alerts_overview(
             )
         )
     settings = request.app.state.settings
+    admin = observer.can(Capability.ADMIN)
     return AlertsOverview(
-        channels=[_channel_view(item) for item in channels],
+        channels=[_channel_view(item, admin=admin) for item in channels],
         rules=[
             _rule_view(item, channel_names.get(item.channel_id, "")) for item in rules
         ],
         deliveries=[_delivery_view(item) for item in deliveries],
-        allowed_targets=sorted(settings.alert_targets),
-        allowed_smtp_hosts=sorted(settings.alert_smtp_hosts),
+        allowed_targets=sorted(settings.alert_targets) if admin else [],
+        allowed_smtp_hosts=sorted(settings.alert_smtp_hosts) if admin else [],
         vault_enabled=request.app.state.ai_vault.enabled,
     )
 
@@ -236,7 +267,7 @@ def create_alert_channel(
         name=payload.name,
         kind=payload.kind,
         target=target,
-        config=dict(payload.config),
+        config=_channel_config(request, payload),
         secret_encrypted=encrypted,
         enabled=payload.enabled,
         created_at=now,
@@ -244,9 +275,7 @@ def create_alert_channel(
     )
     with Session(request.app.state.engine, expire_on_commit=False) as database:
         database.add(row)
-        database.add(
-            audit_event(admin.username, "alert.channel.create", "success", row.id)
-        )
+        database.add(audit_event(admin.username, "alert.channel.create", row.id))
         try:
             database.commit()
         except IntegrityError:
@@ -275,19 +304,21 @@ def update_alert_channel(
         row = database.get(AlertChannel, str(channel_id))
         if row is None:
             raise ApiProblem(404, "alert_channel_not_found", "Alert channel not found.")
+        same_target = (row.kind, row.target) == (payload.kind, target) and (
+            payload.kind != "smtp"
+            or (row.config or {}).get("username") == payload.config.get("username")
+        )
+        row.config = _channel_config(request, payload, row if same_target else None)
         row.name = payload.name
         row.kind = payload.kind
         row.target = target
-        row.config = dict(payload.config)
         row.enabled = payload.enabled
         row.updated_at = now
-        if payload.clear_secret:
+        if payload.clear_secret or (not same_target and not payload.secret):
             row.secret_encrypted = None
         elif payload.secret:
             row.secret_encrypted = request.app.state.ai_vault.seal(payload.secret)
-        database.add(
-            audit_event(admin.username, "alert.channel.update", "success", row.id)
-        )
+        database.add(audit_event(admin.username, "alert.channel.update", row.id))
         try:
             database.commit()
         except IntegrityError:
@@ -313,9 +344,7 @@ def delete_alert_channel(channel_id: UUID, request: Request, admin: Admin) -> Re
             raise ApiProblem(404, "alert_channel_not_found", "Alert channel not found.")
         database.delete(row)
         database.add(
-            audit_event(
-                admin.username, "alert.channel.delete", "success", str(channel_id)
-            )
+            audit_event(admin.username, "alert.channel.delete", str(channel_id))
         )
         database.commit()
     return Response(status_code=204)
@@ -335,8 +364,8 @@ def test_alert_channel(
             audit_event(
                 admin.username,
                 "alert.channel.test",
-                "success" if delivery.status == "sent" else "failure",
                 str(channel_id),
+                outcome="success" if delivery.status == "sent" else "failed",
             )
         )
         database.commit()
@@ -377,9 +406,7 @@ def create_alert_rule(
             updated_at=now,
         )
         database.add(row)
-        database.add(
-            audit_event(admin.username, "alert.rule.create", "success", row.id)
-        )
+        database.add(audit_event(admin.username, "alert.rule.create", row.id))
         try:
             database.commit()
         except IntegrityError:
@@ -418,9 +445,7 @@ def update_alert_rule(
         row.cooldown_seconds = payload.cooldown_seconds
         row.silence_during_maintenance = payload.silence_during_maintenance
         row.updated_at = now
-        database.add(
-            audit_event(admin.username, "alert.rule.update", "success", row.id)
-        )
+        database.add(audit_event(admin.username, "alert.rule.update", row.id))
         try:
             database.commit()
         except IntegrityError:
@@ -446,9 +471,7 @@ def delete_alert_rule(rule_id: UUID, request: Request, admin: Admin) -> Response
         if row is None:
             raise ApiProblem(404, "alert_rule_not_found", "Alert rule not found.")
         database.delete(row)
-        database.add(
-            audit_event(admin.username, "alert.rule.delete", "success", str(rule_id))
-        )
+        database.add(audit_event(admin.username, "alert.rule.delete", str(rule_id)))
         database.commit()
     return Response(status_code=204)
 
@@ -462,7 +485,6 @@ def evaluate_alerts(request: Request, admin: Admin) -> AlertEvaluationResult:
             audit_event(
                 admin.username,
                 "alert.evaluate",
-                "success",
                 f"{stats.triggered}/{stats.suppressed}/{stats.failed}",
             )
         )

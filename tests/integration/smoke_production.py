@@ -24,6 +24,8 @@ from urllib.request import (
 )
 
 import yaml
+from httpx2 import Client
+from httpx2 import HTTPError as ClientError
 
 ROOT = Path(__file__).resolve().parents[2]
 KEYCLOAK = "quay.io/keycloak/keycloak:26.6.1@sha256:dea26401d06341095cc4ea9d66896200b55de5ca1daa1d2fcbe58493afa6e0ad"
@@ -243,13 +245,14 @@ def cli_rss(output):
 def run(directory):
     docker = shutil.which("docker")
     node = shutil.which("node")
-    curl = shutil.which("curl")
-    assert docker and node and curl
+    assert docker and node
     name = "nexus-production-smoke-" + secrets.token_hex(4)
     admin = {"username": ADMIN_NAME, "password": secrets.token_urlsafe(24)}
     viewer_password, oidc_secret = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     console_port, issuer_port, gateway_port = free_ports(3)
-    console = f"https://localhost:{console_port}"
+    # The fixture binds IPv4 only. Avoid timing out on ::1 for each Windows
+    # connection while measuring HTTPS management request latency.
+    console = f"https://127.0.0.1:{console_port}"
     issuer = f"https://{IDP}:{issuer_port}/realms/nexus"
     fixture = fixtures(directory, issuer_port, console, oidc_secret, viewer_password)
     ca = directory / "ca.pem"
@@ -276,7 +279,8 @@ def run(directory):
         files.append("compose.nodes.yaml")
     environment = {
         **os.environ,
-        "NEXUS_PUBLIC_HOST": "localhost",
+        "NEXUS_PUBLIC_HOST": "127.0.0.1",
+        "NEXUS_AI_ENCRYPTION_KEY": "development-only-fixture",
         "NEXUS_CONSOLE_BIND": "127.0.0.1",
         "NEXUS_HTTPS_PORT": str(console_port),
         "NEXUS_CONSOLE_TLS_CERT": str(directory / "server.pem"),
@@ -318,24 +322,21 @@ def run(directory):
         )
 
     def ensure_idp():
-        return (
-            execute(
-                [
-                    curl,
-                    "--noproxy",
-                    "*",
-                    "--cacert",
-                    str(ca),
-                    "--resolve",
-                    f"{IDP}:{issuer_port}:127.0.0.1",
-                    "--fail",
-                    "--silent",
-                    issuer + "/.well-known/openid-configuration",
-                ],
-                check=False,
-            ).returncode
-            == 0
-        )
+        # Connect to loopback without changing DNS and verify the fixture CA and issuer host.
+        try:
+            with Client(
+                verify=ssl.create_default_context(cafile=ca), trust_env=False, timeout=5
+            ) as probe:
+                response = probe.get(
+                    f"https://127.0.0.1:{issuer_port}/realms/nexus/.well-known/openid-configuration",
+                    headers={"Host": f"{IDP}:{issuer_port}"},
+                    extensions={"sni_hostname": IDP},
+                )
+                return (
+                    response.status_code == 200 and response.json()["issuer"] == issuer
+                )
+        except ClientError:
+            return False
 
     agent_name = name + "-agents"
     restore_name = name + "-restore"
@@ -343,6 +344,7 @@ def run(directory):
     try:
         spec = json.loads(compose("config", "--format", "json").stdout)
         assert not spec["services"]["api"].get("ports")
+        assert "NEXUS_AI_ENCRYPTION_KEY" not in spec["services"]["api"]["environment"]
         assert len(spec["services"]["web"]["ports"]) == 1
         compose("up", "--build", "--wait", "--wait-timeout", "150")
         wait(ensure_idp)
@@ -365,6 +367,19 @@ def run(directory):
         call(console, SUFFIX + "/auth/login", data=admin)
         assert call(console, SUFFIX + "/auth/me")[0]["role"] == "administrator"
         call(console, SUFFIX + "/openapi.json", status=404)
+        rejected, _ = call(
+            console,
+            "/mcp/v1/00000000-0000-4000-8000-000000000000",
+            data={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            status=401,
+        )
+        assert rejected["error"]["code"] == "mcp_unauthorized"
+        snapshot, _ = call(console, SUFFIX + "/backups", method="POST", status=201)
+        assert (backups / snapshot["filename"]).is_file()
+        verified, _ = call(
+            console, SUFFIX + f"/backups/{snapshot['id']}/verify", method="POST"
+        )
+        assert verified["verify_status"] == "valid"
         for index in range(100):
             registered, _ = call(
                 console,
@@ -532,7 +547,7 @@ def run(directory):
             "/data/nexus.db",
         )
         project(restore_name, "up", "--wait", "--wait-timeout", "90", "api", "web")
-        restored = f"https://localhost:{restore_port}"
+        restored = f"https://127.0.0.1:{restore_port}"
         fresh, restored_cookies = session(ca)
 
         def restored_ready():

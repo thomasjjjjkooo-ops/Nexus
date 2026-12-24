@@ -187,6 +187,16 @@ def test_webdav_openlist_streaming_mkcol_browse_pull_and_remote_prune(
         assert del_local.status_code == 204
         assert not (bdir / f1).exists()
 
+        valid = remote_store[f1]
+        remote_store[f1] = b"incomplete transfer"
+        invalid = client.post(
+            f"/api/v1/backups/schedules/{sched_id}/remote/{f1}/pull",
+            headers=WRITE,
+        )
+        assert invalid.status_code == 422
+        assert not list(bdir.iterdir())
+        remote_store[f1] = valid
+
         pulled = client.post(
             f"/api/v1/backups/schedules/{sched_id}/remote/{f1}/pull",
             headers=WRITE,
@@ -216,3 +226,4 @@ def test_webdav_openlist_streaming_mkcol_browse_pull_and_remote_prune(
         )
         assert del_remote.status_code == 204
         assert f2 not in remote_store
+        assert client.get("/api/v1/backups").json()[0]["remote_status"] is None

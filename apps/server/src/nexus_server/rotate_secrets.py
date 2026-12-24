@@ -46,11 +46,21 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
     ).all()
     for item in ollama_credentials:
         item.credential = vault.rotate(item.credential)
-    alert_credentials = database.scalars(
-        select(AlertChannel).where(AlertChannel.secret_encrypted.is_not(None))
-    ).all()
-    for item in alert_credentials:
-        item.secret_encrypted = vault.rotate(item.secret_encrypted)
+    alert_count = 0
+    for item in database.scalars(select(AlertChannel)):
+        if item.secret_encrypted:
+            item.secret_encrypted = vault.rotate(item.secret_encrypted)
+            alert_count += 1
+        if item.kind == "dingtalk":
+            config = dict(item.config or {})
+            legacy = config.pop("access_token", None)
+            if encrypted := config.get("access_token_encrypted"):
+                config["access_token_encrypted"] = vault.rotate(encrypted)
+                alert_count += 1
+            elif legacy:
+                config["access_token_encrypted"] = vault.seal(str(legacy))
+                alert_count += 1
+            item.config = config
     backup_credentials = database.scalars(
         select(BackupSchedule).where(
             BackupSchedule.remote_secret_encrypted.is_not(None)
@@ -78,7 +88,7 @@ def rewrap(database: Session, vault: Vault, password_vault: Vault) -> int:
         len(credentials)
         + len(lmstudio_credentials)
         + len(ollama_credentials)
-        + len(alert_credentials)
+        + alert_count
         + len(backup_credentials)
         + len(mcp_credentials)
         + len(openlist_credentials)

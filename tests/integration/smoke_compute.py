@@ -1,4 +1,4 @@
-"""Exercise the real scheduler, CPU router, ComfyUI, and a signed macOS GPU sample."""
+"""Exercise the scheduler, CPU router, ComfyUI, and a signed Metal or CUDA sample."""
 
 import base64
 import hashlib
@@ -65,6 +65,11 @@ def smoke(directory):
     docker, node = shutil.which("docker"), shutil.which("node")
     go_agent = Path(os.environ["NEXUS_SMOKE_GPU_AGENT"]).resolve(strict=True)
     native_llama = os.environ.get("NEXUS_SMOKE_METAL_ROUTER")
+    backend = os.environ.get("NEXUS_SMOKE_GPU_BACKEND", "metal")
+    if backend not in ("metal", "cuda") or (native_llama and backend != "metal"):
+        raise ValueError(
+            "Choose metal or cuda. The native Metal router requires metal."
+        )
     model_source = Path(os.environ["NEXUS_SMOKE_MODEL_FILE"]).resolve(strict=True)
     if not docker or not node:
         raise RuntimeError("The smoke requires Docker CLI and Node.js.")
@@ -72,7 +77,34 @@ def smoke(directory):
         assert hashlib.file_digest(file, "sha256").hexdigest() == MODEL_SHA256
     models = directory / "models"
     models.mkdir()
-    shutil.copyfile(model_source, models / "smollm.gguf")
+    overrides = []
+    if os.name == "nt":
+        # Avoid Docker Desktop stalling on binds under the Windows temp directory.
+        # Only the isolated fixture service writes these project-scoped volumes.
+        override = directory / "compose.model.yaml"
+        override.write_text(
+            """services:
+  llama-router:
+    volumes: !override
+      - smoke-model:/models:ro
+  node-gateway:
+    secrets: !reset []
+    volumes:
+      - smoke-tls:/run/secrets:ro
+  smoke-fixtures:
+    image: python:3.12.16-slim-bookworm
+    network_mode: none
+    volumes: [smoke-model:/models, smoke-tls:/tls]
+secrets: !reset {}
+volumes:
+  smoke-model:
+  smoke-tls:
+""",
+            encoding="utf-8",
+        )
+        overrides = ["-f", str(override)]
+    else:
+        shutil.copyfile(model_source, models / "smollm.gguf")
     tls = directory / "tls"
     create_tls_files(tls, ["127.0.0.1"])
     identity_dir = directory / "native-agent"
@@ -129,7 +161,7 @@ def smoke(directory):
             value = value.replace(item, "[redacted]")
         return value
 
-    def compose(*args, input_text=None, check=True):
+    def compose(*args, input_text=None, stdin=None, check=True):
         response = subprocess.run(  # noqa: S603 - fixed Docker command
             [
                 docker,
@@ -144,15 +176,19 @@ def smoke(directory):
                 "compose.nodes.yaml",
                 "-f",
                 "compose.compute.yaml",
+                *overrides,
                 "--profile",
                 "local-llama",
                 *args,
             ],
             cwd=ROOT,
             env=exported,
+            stdin=stdin,
             input=input_text,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=240,
         )
         if check and response.returncode:
@@ -186,6 +222,31 @@ def smoke(directory):
         return process
 
     try:
+        if overrides:
+            # The gateway runs as UID 10001. Never copy the test CA key.
+            for source, command in (
+                (
+                    model_source,
+                    "cat > /models/smollm.gguf && "
+                    f"echo '{MODEL_SHA256}  /models/smollm.gguf' | sha256sum -c -",
+                ),
+                (tls / "server.pem", "cat > /tls/node-cert"),
+                (
+                    tls / "server-key.pem",
+                    "umask 077 && cat > /tls/node-key && chown 10001:10001 /tls/node-key",
+                ),
+            ):
+                with source.open("rb") as fixture:
+                    compose(
+                        "run",
+                        "--rm",
+                        "-T",
+                        "smoke-fixtures",
+                        "sh",
+                        "-ec",
+                        command,
+                        stdin=fixture,
+                    )
         if native_llama:
             launch(
                 [
@@ -251,7 +312,10 @@ def smoke(directory):
             return request(root + path, *args, **kwargs)
 
         token = api(
-            "/nodes/invitations", "POST", {"name": "Apple runtime", "grants": []}, 201
+            "/nodes/invitations",
+            "POST",
+            {"name": f"{backend} runtime", "grants": []},
+            201,
         )["token"]
         private.append(token)
         (identity_dir / "invite").write_text(token)
@@ -272,31 +336,35 @@ def smoke(directory):
         ]
         agent = launch(agent_args, directory / "agent.log")
 
-        def apple():
+        def reported_gpu():
             return next(
                 (
                     item
                     for item in api("/gpu")["devices"]
                     if item["node_id"] == identity
-                    and item["metrics"]["backend"] == "metal"
+                    and item["metrics"]["backend"] == backend
                 ),
                 None,
             )
 
         wait_for(
-            lambda: apple() and apple()["online"],
-            "No genuine Apple GPU sample was received.",
+            lambda: (device := reported_gpu()) and device["online"],
+            f"No genuine {backend} GPU sample was received.",
         )
-        gpu = apple()
-        assert gpu["metrics"]["memory_kind"] == "unified"
-        assert all(
-            gpu["metrics"][key] is None for key in ("total_mib", "used_mib", "free_mib")
-        )
-        assert gpu["available_system_mib"] > 0
-        print(
-            "Signed Apple GPU inventory and separate unified system memory passed",
-            flush=True,
-        )
+        gpu = reported_gpu()
+        metrics = gpu["metrics"]
+        if backend == "metal":
+            assert metrics["memory_kind"] == "unified"
+            assert all(
+                metrics[key] is None for key in ("total_mib", "used_mib", "free_mib")
+            )
+            assert gpu["available_system_mib"] > 0
+        else:
+            assert metrics["memory_kind"] == "dedicated"
+            assert metrics["total_mib"] > 0
+            for key in ("used_mib", "free_mib"):
+                assert 0 <= metrics[key] <= metrics["total_mib"]
+        print(f"Signed {backend} GPU inventory and memory metrics passed", flush=True)
 
         def job_options(**options):
             return {
@@ -429,11 +497,11 @@ def smoke(directory):
                 "Offline placement guard failed.",
                 timeout=40,
             )
-            assert apple()["online"] is False
+            assert reported_gpu()["online"] is False
             (identity_dir / "invite").unlink()
             launch(agent_args, directory / "agent.log")
             wait_for(
-                lambda: apple()["online"],
+                lambda: reported_gpu()["online"],
                 "The Apple GPU was not restored after the agent reconnected.",
             )
             api("/gpu/jobs/" + unavailable["id"] + "/cancel", "POST")

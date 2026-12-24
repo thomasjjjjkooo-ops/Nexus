@@ -10,15 +10,13 @@ depends_on = None
 
 
 def upgrade() -> None:
-    with op.batch_alter_table("backup_schedules") as batch_op:
-        batch_op.add_column(
-            sa.Column(
-                "remote_prune",
-                sa.Boolean(),
-                nullable=False,
-                server_default=sa.false(),
-            )
-        )
+    # Rebuilding this table triggers ON DELETE SET NULL on backup_records.
+    op.add_column(
+        "backup_schedules",
+        sa.Column(
+            "remote_prune", sa.Boolean(), nullable=False, server_default=sa.false()
+        ),
+    )
     op.create_table(
         "openlist_instances",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -45,5 +43,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("openlist_instances")
-    with op.batch_alter_table("backup_schedules") as batch_op:
-        batch_op.drop_column("remote_prune")
+    op.drop_column("backup_schedules", "remote_prune")

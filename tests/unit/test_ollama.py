@@ -4,7 +4,7 @@ import json
 import pytest
 from httpx2 import AsyncClient, Client, MockTransport, Response
 
-from nexus_server.adapters.ollama import Ollama, OllamaRouter
+from nexus_server.adapters.ollama import RESPONSE_LIMIT, Ollama, OllamaRouter
 from nexus_server.compute_policy import Executor, JobInput, ModelBinding, compatible
 from nexus_server.problem import ApiProblem
 
@@ -88,6 +88,44 @@ def test_ollama_adapter_inspect_load_unload_pull_and_delete():
         with pytest.raises(ApiProblem) as denied:
             adapter.inspect("http://outside.local:11434")
         assert denied.value.code == "ai_target_not_allowed"
+
+
+@pytest.mark.parametrize(
+    "status,content,code",
+    [
+        (401, b'{"error":"private text"}', "ollama_auth_failed"),
+        (302, b"", "ollama_rejected"),
+        (502, b'{"error":"private text"}', "ollama_rejected"),
+        (200, b'{"status":"checking"}\n{"error":"private text"}', "ollama_rejected"),
+        (200, b'{"models":42}', "ollama_response"),
+        (200, b'{"models":[{"size":NaN}]}', "ollama_response"),
+    ],
+)
+def test_ollama_does_not_echo_errors_or_accept_invalid_data(status, content, code):
+    base = "http://ollama.local:11434"
+    with Client(
+        transport=MockTransport(lambda _: Response(status, content=content))
+    ) as client:
+        with pytest.raises(ApiProblem) as exc:
+            Ollama(client, frozenset({base})).inspect(base)
+    assert exc.value.code == code
+    assert "private text" not in exc.value.message
+
+
+def test_ollama_limits_response_and_supports_ndjson():
+    base = "http://ollama.local:11434"
+
+    def handler(request):
+        if request.url.path == "/api/pull":
+            return Response(200, content=b'{"status":"checking"}\n{"status":"success"}')
+        return Response(200, content=b"x" * (RESPONSE_LIMIT + 1))
+
+    with Client(transport=MockTransport(handler)) as client:
+        adapter = Ollama(client, frozenset({base}))
+        assert adapter.pull_model(base, "demo")["status"] == "completed"
+        with pytest.raises(ApiProblem) as exc:
+            adapter.inspect(base)
+    assert exc.value.code == "ollama_response"
 
 
 def test_ollama_router_and_compute_policy():

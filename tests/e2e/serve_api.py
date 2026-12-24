@@ -231,6 +231,10 @@ class LmStudioFixture(BaseHTTPRequestHandler):
         if self.path == "/mcp":
             method = body.get("method")
             req_id = body.get("id", 1)
+            if method == "notifications/initialized":
+                self.send_response(202)
+                self.end_headers()
+                return
             if method == "initialize":
                 self._send(
                     200,

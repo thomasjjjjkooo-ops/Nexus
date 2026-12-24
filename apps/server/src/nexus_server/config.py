@@ -117,7 +117,9 @@ class Settings:
     health_targets: frozenset[str] = frozenset()
     secure_cookies: bool = False
     runtime_scope: str = "host"
-    catalog_dir: Path = Path(__file__).resolve().parents[4] / "catalog" / "templates"
+    catalog_dir: Path = (
+        Path(__file__).resolve().parent / "../../../../catalog/templates"
+    ).resolve()
     ai_targets: frozenset[str] = frozenset()
     litellm_url: str | None = None
     litellm_key: str | None = field(default=None, repr=False)

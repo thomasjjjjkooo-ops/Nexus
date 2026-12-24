@@ -4,7 +4,7 @@ import secrets
 from contextlib import suppress
 from dataclasses import dataclass
 from time import time
-from typing import Annotated
+from typing import Annotated, Any
 
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import APIRouter, Depends, Header, Request, Response
@@ -24,12 +24,13 @@ from nexus_server.db import (
     UserMfa,
 )
 from nexus_server.problem import ApiProblem, ErrorResponse
+from nexus_server.secrets import Vault
 from nexus_server.totp import hash_recovery_code, verify_totp
 
 COOKIE = "nexus_session"
 SESSION_LIFETIME = 8 * 60 * 60
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
-AUTH_ERRORS = {
+AUTH_ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorResponse, "description": "Authentication required"},
     403: {"model": ErrorResponse, "description": "Operation forbidden"},
     429: {"model": ErrorResponse, "description": "Rate limited"},
@@ -99,12 +100,13 @@ def session_principal(connection: HTTPConnection) -> Principal:
                 if user.role in ROLE_CAPABILITIES:
                     if last_seen is None or now - last_seen >= 60:
                         with suppress(SQLAlchemyError):
-                            updated = database.execute(
+                            updated = database.scalar(
                                 update(LoginSessionMeta)
                                 .where(LoginSessionMeta.token_hash == digest)
                                 .values(last_seen_at=now)
+                                .returning(LoginSessionMeta.token_hash)
                             )
-                            if updated.rowcount == 0:
+                            if updated is None:
                                 database.add(
                                     LoginSessionMeta(
                                         token_hash=digest,
@@ -186,6 +188,72 @@ def issue_session(
     return Account(username=user.username, role=user.role)
 
 
+def verify_local_password(
+    request: Request, username: str, password: str
+) -> User | None:
+    """Check Argon2 outside the SQLite write transaction."""
+    with Session(request.app.state.engine) as database:
+        primary_admin = database.get(User, 1)
+        if primary_admin is None:
+            raise ApiProblem(
+                503,
+                "admin_not_initialized",
+                "Initialize the local administrator first.",
+            )
+        candidate = database.scalar(select(User).where(User.username == username))
+        target_hash = (
+            candidate.password_hash if candidate else primary_admin.password_hash
+        )
+
+    slots = request.app.state.password_slots
+    if not slots.acquire(timeout=2):
+        raise ApiProblem(
+            429,
+            "login_rate_limited",
+            "Wait for the current login verification.",
+            {"Retry-After": "1"},
+        )
+    try:
+        valid_password = PASSWORD_HASHER.verify(target_hash, password)
+    except (VerificationError, InvalidHashError):
+        return None
+    finally:
+        slots.release()
+    if not valid_password or candidate is None or candidate.disabled:
+        return None
+    return candidate
+
+
+def current_local_user(database: Session, verified: User | None) -> User | None:
+    """Recheck the credentials in the transaction that will issue the session."""
+    if verified is None:
+        return None
+    user = database.get(User, verified.id)
+    if (
+        user is None
+        or user.disabled
+        or user.role not in ROLE_CAPABILITIES
+        or user.password_hash != verified.password_hash
+    ):
+        return None
+    return user
+
+
+def consume_mfa_code(
+    mfa: UserMfa, vault: Vault, code: str, recovery: str, now: int
+) -> bool:
+    """Consume recovery codes on the attached row, atomically with session creation."""
+    if code:
+        secret = vault.open(mfa.secret_encrypted)
+        if secret and verify_totp(secret, code, for_time=now):
+            return True
+    digest = hash_recovery_code(recovery or code)
+    if digest not in (mfa.recovery_hashes or []):
+        return False
+    mfa.recovery_hashes = [value for value in mfa.recovery_hashes if value != digest]
+    return True
+
+
 @router.post(
     "/login",
     operation_id="signIn",
@@ -199,129 +267,70 @@ def issue_session(
 )
 def login(payload: LoginRequest, request: Request, response: Response) -> Account:
     request.app.state.login_limiter.reserve("local", "login_rate_limited")
-    engine = request.app.state.engine
-    with Session(engine, expire_on_commit=False) as database:
-        primary_admin = database.get(User, 1)
-        if primary_admin is None:
+    verified = verify_local_password(request, payload.username, payload.password)
+    with Session(request.app.state.engine) as database:
+        user = current_local_user(database, verified)
+        now = int(time())
+        if user is None:
+            database.add(AuditEvent(at=now, action="auth.login", outcome="denied"))
+            database.commit()
             raise ApiProblem(
-                503,
-                "admin_not_initialized",
-                "Initialize the local administrator first.",
+                401, "invalid_credentials", "Incorrect username or password."
             )
-        candidate = database.scalar(
-            select(User).where(User.username == payload.username)
-        )
-        mfa = (
-            database.get(UserMfa, candidate.id)
-            if candidate is not None and not candidate.disabled
-            else None
-        )
-    target_hash = candidate.password_hash if candidate else primary_admin.password_hash
-    slots = request.app.state.password_slots
-    if not slots.acquire(timeout=2):
-        raise ApiProblem(
-            429,
-            "login_rate_limited",
-            "Wait for the current login verification.",
-            {"Retry-After": "1"},
-        )
-    try:
-        valid_password = PASSWORD_HASHER.verify(target_hash, payload.password)
-    except (VerificationError, InvalidHashError):
-        valid_password = False
-    finally:
-        slots.release()
-    accepted = (
-        valid_password
-        and candidate is not None
-        and not candidate.disabled
-        and candidate.role in ROLE_CAPABILITIES
-    )
-    now = int(time())
-    if accepted and mfa is not None and mfa.enabled_at is not None:
-        code = (payload.totp_code or "").strip()
-        recovery = (payload.recovery_code or "").strip()
-        if not code and not recovery:
-            with Session(engine) as database:
+
+        mfa = database.get(UserMfa, user.id)
+        if mfa is not None and mfa.enabled_at is not None:
+            code = (payload.totp_code or "").strip()
+            recovery = (payload.recovery_code or "").strip()
+            if not code and not recovery:
                 database.add(
                     AuditEvent(
                         at=now,
-                        actor=candidate.username,
+                        actor=user.username,
                         action="auth.mfa.challenge",
                         outcome="pending",
                     )
                 )
                 database.commit()
-            raise ApiProblem(
-                401,
-                "mfa_required",
-                "Enter your 6-digit authenticator code or a recovery code.",
-            )
-        mfa_ok = False
-        used_recovery_hash: str | None = None
-        if code:
-            secret = request.app.state.ai_vault.open(mfa.secret_encrypted)
-            if secret and verify_totp(secret, code, for_time=now):
-                mfa_ok = True
-        if not mfa_ok and (recovery or code):
-            probe_code = recovery or code
-            digest = hash_recovery_code(probe_code)
-            if digest in (mfa.recovery_hashes or []):
-                mfa_ok = True
-                used_recovery_hash = digest
-        if not mfa_ok:
-            with Session(engine) as database:
+                raise ApiProblem(
+                    401,
+                    "mfa_required",
+                    "Enter your 6-digit authenticator code or a recovery code.",
+                )
+            if not consume_mfa_code(
+                mfa, request.app.state.ai_vault, code, recovery, now
+            ):
                 database.add(
                     AuditEvent(
                         at=now,
-                        actor=candidate.username,
+                        actor=user.username,
                         action="auth.login",
                         outcome="denied",
                         subject="mfa",
                     )
                 )
                 database.commit()
-            raise ApiProblem(
-                401,
-                "invalid_mfa_code",
-                "The verification code is invalid or expired.",
-            )
-        if used_recovery_hash is not None:
-            with Session(engine) as database:
-                row = database.get(UserMfa, candidate.id)
-                if row is not None:
-                    remaining = [
-                        item
-                        for item in (row.recovery_hashes or [])
-                        if item != used_recovery_hash
-                    ]
-                    row.recovery_hashes = remaining
-                    database.commit()
-    with Session(engine) as database:
-        account = (
-            issue_session(
-                database,
-                candidate,
-                response,
-                secure=request.app.state.settings.secure_cookies,
-                now=now,
-                user_agent=request.headers.get("user-agent"),
-                client_ip=request.client.host if request.client else None,
-            )
-            if accepted and candidate is not None
-            else None
+                raise ApiProblem(
+                    401,
+                    "invalid_mfa_code",
+                    "The verification code is invalid or expired.",
+                )
+
+        account = issue_session(
+            database,
+            user,
+            response,
+            secure=request.app.state.settings.secure_cookies,
+            now=now,
+            user_agent=request.headers.get("user-agent"),
+            client_ip=request.client.host if request.client else None,
         )
         database.add(
             AuditEvent(
-                at=now,
-                actor=candidate.username if accepted and candidate else None,
-                action="auth.login",
-                outcome="success" if accepted else "denied",
+                at=now, actor=user.username, action="auth.login", outcome="success"
             )
         )
         database.commit()
-    if account is None:
-        raise ApiProblem(401, "invalid_credentials", "Incorrect username or password.")
     return account
 
 

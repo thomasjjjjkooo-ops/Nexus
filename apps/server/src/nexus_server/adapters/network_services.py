@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic, sleep
+from typing import Literal, overload
 
 from cryptography import x509
 from httpx2 import Client, HTTPError
@@ -70,7 +71,13 @@ class NetworkServices:
     def path(self, kind, stage="active"):
         return self.directory / kind / stage
 
-    def container(self, kind, *, optional=False) -> str | None:
+    @overload
+    def container(self, kind: str, *, optional: Literal[False] = False) -> str: ...
+
+    @overload
+    def container(self, kind: str, *, optional: bool) -> str | None: ...
+
+    def container(self, kind: str, *, optional: bool = False) -> str | None:
         matches = self.runtime.docker.request(
             "GET",
             "/containers/json",
@@ -202,9 +209,10 @@ class NetworkServices:
                 ) as channel,
                 context.wrap_socket(channel, server_hostname=domain) as encrypted,
             ):
-                certificate = x509.load_der_x509_certificate(
-                    encrypted.getpeercert(binary_form=True)
-                )
+                peer = encrypted.getpeercert(binary_form=True)
+                if not peer:
+                    return {"state": "unavailable"}
+                certificate = x509.load_der_x509_certificate(peer)
             extension = certificate.extensions.get_extension_for_class(
                 x509.SubjectAlternativeName
             )

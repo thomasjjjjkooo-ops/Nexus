@@ -1,9 +1,10 @@
 import asyncio
-import json
 from time import monotonic
 
 from httpx2 import AsyncClient, HTTPError
 
+from nexus_server.adapters.model_responses import completion_text, embedding_vectors
+from nexus_server.network import gateway_json
 from nexus_server.problem import ApiProblem
 
 RESPONSE_LIMIT = 4 * 1024**2
@@ -62,8 +63,8 @@ class LlamaRouter:
                 "The compute backend could not complete the request.",
             ) from error
         try:
-            return json.loads(data)
-        except ValueError as error:
+            return gateway_json(data)
+        except (ValueError, RecursionError) as error:
             raise ApiProblem(
                 502, "compute_backend_response", "The backend returned invalid JSON."
             ) from error
@@ -164,21 +165,7 @@ class LlamaRouter:
                 params={"autoload": "false"},
                 payload={"model": spec.model, "input": spec.inputs},
             )
-            data = value.get("data") if isinstance(value, dict) else None
-            if (
-                not isinstance(data, list)
-                or len(data) != len(spec.inputs)
-                or not all(
-                    isinstance(row, dict) and isinstance(row.get("embedding"), list)
-                    for row in data
-                )
-            ):
-                raise ApiProblem(
-                    502,
-                    "compute_backend_response",
-                    "The model returned no usable embeddings.",
-                )
-            return {"embeddings": [row["embedding"] for row in data]}
+            return {"embeddings": embedding_vectors(value, len(spec.inputs))}
         outputs = []
         for prompt in spec.inputs:
             value = await self.call(
@@ -192,14 +179,5 @@ class LlamaRouter:
                     "stream": False,
                 },
             )
-            choices = value.get("choices") if isinstance(value, dict) else None
-            if not choices or not isinstance(
-                (choices[0].get("message") or {}).get("content"), str
-            ):
-                raise ApiProblem(
-                    502,
-                    "compute_backend_response",
-                    "The model returned no usable completion.",
-                )
-            outputs.append(choices[0]["message"]["content"][:24000])
+            outputs.append(completion_text(value)[:24000])
         return {"outputs": outputs}

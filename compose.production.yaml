@@ -3,6 +3,7 @@ services:
     ports: !reset []
     environment:
       NEXUS_PRODUCTION: "1"
+      NEXUS_AI_ENCRYPTION_KEY: !reset null
       NEXUS_SECURE_COOKIES: "1"
       NEXUS_LOGIN_PER_MINUTE: ${NEXUS_LOGIN_PER_MINUTE:-8}
       NEXUS_ACCOUNT_PER_MINUTE: ${NEXUS_ACCOUNT_PER_MINUTE:-3600}

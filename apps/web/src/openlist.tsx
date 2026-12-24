@@ -433,7 +433,10 @@ export function OpenListConsole() {
                 onChange={(e) => setSecretRef(e.target.value)}
               >
                 <option value="">
-                  {l("Manual input / keep existing", "手动输入或保留现有凭据")}
+                  {l(
+                    "Manual input or reuse for the same server and account",
+                    "手动输入，或沿用同一服务器和账号的凭据",
+                  )}
                 </option>
                 {(passwords.data?.entries ?? []).map((entry) => (
                   <option key={entry.id} value={entry.id}>

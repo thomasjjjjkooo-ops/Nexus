@@ -246,6 +246,9 @@ const english = {
   operationUnavailable:
     "The application’s current state does not allow this operation.",
   requestFailed: "The request failed. Try again.",
+  viewFailed:
+    "This page could not load. Reload it or open another page from the sidebar.",
+  reloadPage: "Reload page",
   dockerUnavailable: "The Docker engine cannot be reached.",
   catalogManaged:
     "Use the deployment controls to modify or remove this catalog application.",
@@ -779,6 +782,8 @@ const chinese: Record<Copy, string> = {
   containerDenied: "该容器不在 Nexus 的授权范围内。",
   operationUnavailable: "当前应用状态无法执行此操作。",
   requestFailed: "请求失败，请重试。",
+  viewFailed: "页面未能加载。请刷新页面，或从侧边栏打开其他页面。",
+  reloadPage: "刷新页面",
   dockerUnavailable: "无法连接 Docker 引擎。",
   catalogManaged: "请前往部署页面修改或移除该目录应用。",
   deploymentConflict: "已有其他应用或部署使用了该名称。",

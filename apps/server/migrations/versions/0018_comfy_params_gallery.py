@@ -31,7 +31,5 @@ def upgrade():
 
 
 def downgrade():
-    with op.batch_alter_table("comfy_runs") as batch:
-        batch.drop_column("parameters")
-    with op.batch_alter_table("comfy_workflows") as batch:
-        batch.drop_column("parameter_schema")
+    op.drop_column("comfy_runs", "parameters")
+    op.drop_column("comfy_workflows", "parameter_schema")

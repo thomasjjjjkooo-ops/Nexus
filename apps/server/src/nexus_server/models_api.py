@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from nexus_server.applications import audit_event
 from nexus_server.auth import AUTH_ERRORS, Admin, Observe, require_write_header
-from nexus_server.db import ModelAsset
+from nexus_server.db import ModelAsset, RemoteNode
 
 router = APIRouter(prefix="/api/v1/models", responses=AUTH_ERRORS)
 WRITE = [Depends(require_write_header)]
@@ -60,34 +60,41 @@ def _partial_fingerprint(path: Path, size_bytes: int) -> str:
     return hasher.hexdigest()
 
 
-def root_label(root: Path, index: int) -> str:
-    label = root.name.strip()
-    if not label or label in (".", ".."):
-        label = f"root-{index + 1}"
-    return label[:100]
+def _model_roots(dirs: tuple[Path, ...]) -> dict[Path, str]:
+    # The label and relative path form the inventory key. Never expose parent paths.
+    roots: dict[Path, str] = {}
+    labels: set[str] = set()
+    for index, raw_dir in enumerate(dirs, start=1):
+        try:
+            root = raw_dir.resolve()
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if root in roots:
+            continue
+        base = root.name.strip()[:100] or f"root-{index}"
+        label = base
+        number = 1
+        while label in labels:
+            number += 1
+            suffix = f" ({number})"
+            label = base[: 100 - len(suffix)] + suffix
+        roots[root] = label
+        labels.add(label)
+    return roots
 
 
 def scan_local_model_dirs(
     dirs: tuple[Path, ...], limit: int = MAX_LOCAL_MODELS
 ) -> list[dict]:
     items: list[dict] = []
-    seen_roots: set[Path] = set()
-    for idx, raw_dir in enumerate(dirs):
-        try:
-            resolved_root = raw_dir.resolve(strict=True)
-        except OSError:
-            continue
-        if not resolved_root.is_dir() or resolved_root in seen_roots:
-            continue
-        seen_roots.add(resolved_root)
-        label = root_label(resolved_root, idx)
+    for resolved_root, label in _model_roots(dirs).items():
         for current_root, dirnames, filenames in os.walk(
             resolved_root, followlinks=False
         ):
             current_path = Path(current_root)
-            # Do not traverse symlinked directories
+            # os.walk(followlinks=False) can still descend into Windows junctions.
             dirnames[:] = [
-                d for d in sorted(dirnames) if not (current_path / d).is_symlink()
+                d for d in sorted(dirnames) if not (current_path / d).is_junction()
             ]
             for filename in sorted(filenames):
                 if len(items) >= limit:
@@ -101,13 +108,15 @@ def scan_local_model_dirs(
                 try:
                     resolved = candidate.resolve(strict=True)
                     rel = resolved.relative_to(resolved_root)
-                except (OSError, ValueError):
+                except (OSError, RuntimeError, ValueError):
                     continue
                 rel_posix = rel.as_posix()
                 if (
                     rel_posix.startswith("/")
+                    or "\\" in rel_posix
                     or ".." in rel_posix.split("/")
                     or len(rel_posix) > 500
+                    or not rel_posix.isprintable()
                 ):
                     continue
                 try:
@@ -125,7 +134,7 @@ def scan_local_model_dirs(
                         "extension": ext,
                         "category": classify_model(ext, rel_posix),
                         "size_bytes": stat.st_size,
-                        "modified_at": int(stat.st_mtime),
+                        "modified_at": max(0, int(stat.st_mtime)),
                         "fingerprint": fp,
                     }
                 )
@@ -241,11 +250,12 @@ def get_inventory(
     duplicates_only: bool = False,
 ) -> ModelInventoryView:
     with Session(request.app.state.engine) as db:
+        revoked = select(RemoteNode.id).where(RemoteNode.revoked_at.is_not(None))
         all_rows = list(
             db.scalars(
-                select(ModelAsset).order_by(
-                    ModelAsset.size_bytes.desc(), ModelAsset.name.asc()
-                )
+                select(ModelAsset)
+                .where(ModelAsset.node_id.not_in(revoked))
+                .order_by(ModelAsset.size_bytes.desc(), ModelAsset.name.asc())
             )
         )
 
@@ -315,10 +325,7 @@ def get_inventory(
             )
         )
 
-    local_labels = [
-        root_label(path, idx)
-        for idx, path in enumerate(request.app.state.settings.model_dirs)
-    ]
+    local_labels = list(_model_roots(request.app.state.settings.model_dirs).values())
     return ModelInventoryView(
         configured_local_dirs=local_labels,
         total_files=len(all_rows),

@@ -11,6 +11,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_NO_MANAGED_PYTHON=1 \
+    NEXUS_ALEMBIC_CONFIG=/app/alembic.ini \
     NEXUS_CATALOG_DIR=/app/catalog/templates
 
 COPY apps/server/pyproject.toml apps/server/uv.lock ./

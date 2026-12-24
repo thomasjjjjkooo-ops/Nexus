@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 from time import time
 
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 from nexus_server.admin import create_admin
 from nexus_server.agent_gateway import record_model_assets
 from nexus_server.config import Settings
-from nexus_server.db import ModelAsset
+from nexus_server.db import ModelAsset, RemoteNode
 from nexus_server.main import create_app
 from nexus_server.node_protocol import AgentReport, NodeModelAsset
 
@@ -32,6 +33,41 @@ def test_node_model_asset_rejects_path_traversal():
             modified_at=1700000000,
             fingerprint="a" * 64,
         )
+
+
+def test_same_named_model_roots_have_distinct_stable_labels(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'inventory.db').as_posix()}"
+    monkeypatch.setenv("NEXUS_DATABASE_URL", url)
+    command.upgrade(Config(str(SERVER_DIR / "alembic.ini")), "head")
+    a = tmp_path / "a" / "models"
+    b = tmp_path / "b" / "models"
+    for folder in (a, b):
+        folder.mkdir(parents=True)
+        (folder / "base.gguf").write_bytes(b"shared")
+    settings = Settings(database_url=url, model_dirs=(a, a, b))
+    app = create_app(settings)
+    with TestClient(app, base_url="http://localhost") as client:
+        create_admin(app.state.engine, "admin", "secret-pass-123")
+        login = {"username": "admin", "password": "secret-pass-123"}
+        assert client.post("/api/v1/auth/login", json=login, headers=WRITE).is_success
+        before = client.get("/api/v1/models/inventory").json()
+        assert before["configured_local_dirs"] == ["models", "models (2)"]
+        assert before["total_files"] == 2
+        assert before["duplicate_groups"] == 1
+        assert (
+            client.post("/api/v1/models/rescan", headers=WRITE).json()["scanned_files"]
+            == 2
+        )
+        after = client.get("/api/v1/models/inventory").json()
+        assert {item["id"] for item in after["items"]} == {
+            item["id"] for item in before["items"]
+        }
+
+    with TestClient(
+        create_app(replace(settings, model_dirs=())), base_url="http://localhost"
+    ) as client:
+        assert client.post("/api/v1/auth/login", json=login, headers=WRITE).is_success
+        assert client.get("/api/v1/models/inventory").json()["total_files"] == 0
 
 
 def test_model_inventory_local_scan_node_sync_and_duplicates(tmp_path, monkeypatch):
@@ -144,3 +180,29 @@ def test_model_inventory_local_scan_node_sync_and_duplicates(tmp_path, monkeypat
             db.commit()
             remaining_remote = db.query(ModelAsset).filter_by(node_id="1" * 64).count()
             assert remaining_remote == 0
+
+        # A revoked node retains its last report, but its storage is no longer
+        # available to reclaim and cannot contribute to inventory totals.
+        with Session(app.state.engine) as db:
+            db.add(
+                RemoteNode(
+                    id="1" * 64,
+                    public_key="A" * 43,
+                    name="GPU Worker 1",
+                    registered_at=now,
+                    tags=[],
+                    grants=[],
+                )
+            )
+            record_model_assets(db, "1" * 64, "GPU Worker 1", report, now + 90)
+            db.commit()
+        assert client.get("/api/v1/models/inventory").json()["total_files"] == 5
+        assert (
+            client.delete("/api/v1/nodes/" + "1" * 64, headers=WRITE).status_code == 204
+        )
+        active = client.get("/api/v1/models/inventory").json()
+        assert active["total_files"] == 3
+        assert active["duplicate_groups"] == active["duplicate_reclaimable_bytes"] == 0
+        assert len(active["by_node"]) == 1
+        with Session(app.state.engine) as db:
+            assert db.query(ModelAsset).filter_by(node_id="1" * 64).count() == 2

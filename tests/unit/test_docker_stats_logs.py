@@ -13,6 +13,26 @@ def _frame(stream: int, text: str) -> bytes:
     return bytes([stream, 0, 0, 0]) + len(raw).to_bytes(4, "big") + raw
 
 
+def test_container_stats_preserve_idle_values_and_use_cgroup_cache_keys():
+    for fields, expected in (
+        ({"total_inactive_file": 30, "inactive_file": 10, "cache": 60}, 70),
+        ({"inactive_file": 0, "cache": 60}, 100),
+        ({"cache": 60}, 40),
+    ):
+        stats = parse_container_stats(
+            {
+                "cpu_stats": {"cpu_usage": {"total_usage": 2}, "system_cpu_usage": 100},
+                "precpu_stats": {
+                    "cpu_usage": {"total_usage": 2},
+                    "system_cpu_usage": 50,
+                },
+                "memory_stats": {"usage": 100, "stats": fields},
+            }
+        )
+        assert stats.cpu_percent == 0
+        assert stats.memory_used == expected
+
+
 def test_parse_container_stats_computes_cpu_memory_network_blkio_pids() -> None:
     payload = {
         "cpu_stats": {

@@ -59,6 +59,8 @@ dc exec api python -m nexus_server.admin admin
 
 安装 Chromium 并下载固定的验收模型。脚本会校验 GGUF，跑真实的 llama.cpp 推理，并使用单独的 Compose 项目和随机回环端口。结束后会移除验收项目的容器与数据卷。
 
+Windows 上的脚本按 LF 换行写入临时推理密钥。如果自行生成 `--api-key-file`，同样使用 LF。固定版本的 Linux 服务会保留 CRLF 中的回车字符，导致原本一致的密钥校验失败。 [llama.cpp b12949 的密钥文件读取逻辑](https://github.com/ggml-org/llama.cpp/blob/b12949/common/arg.cpp#L3462-L3475)
+
 ```sh
 npm ci
 npx playwright install chromium

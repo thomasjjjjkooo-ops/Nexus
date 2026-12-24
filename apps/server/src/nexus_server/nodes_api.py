@@ -314,7 +314,7 @@ def invite(payload: InviteInput, request: Request, admin: Admin) -> IssuedInvita
 )
 def revoke_invitation(identity: UUID, request: Request, admin: Admin) -> Response:
     with Session(request.app.state.engine) as db:
-        changed = db.execute(
+        changed = db.scalar(
             update(NodeInvitation)
             .where(
                 NodeInvitation.id == str(identity),
@@ -322,8 +322,9 @@ def revoke_invitation(identity: UUID, request: Request, admin: Admin) -> Respons
                 NodeInvitation.revoked_at.is_(None),
             )
             .values(revoked_at=int(time()))
-        ).rowcount
-        if not changed:
+            .returning(NodeInvitation.id)
+        )
+        if changed is None:
             raise ApiProblem(
                 409, "node_invitation_unavailable", "This invitation cannot be revoked."
             )

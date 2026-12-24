@@ -69,7 +69,7 @@ class ProxyEndpoint(StrictModel):
         return hostname(value)
 
 
-BYPASS_PATH_RE = re.compile(r"^/[A-Za-z0-9_.*-]{1,180}(?:/[A-Za-z0-9_.*-]{1,180})*$")
+BYPASS_PATH_RE = re.compile(r"^(?:/[A-Za-z0-9_.-]{1,180})+(?:/\*)?$")
 
 
 class IngressRule(StrictModel):
@@ -117,13 +117,12 @@ class IngressRule(StrictModel):
             if (
                 ".." in item
                 or "//" in item
-                or item == "/*"
-                or item == "/__nexus_auth"
-                or item.startswith("/__nexus_auth/")
+                or "." in item.split("/")
+                or item.lower().removeprefix("/").partition("/")[0] == "__nexus_auth"
                 or not BYPASS_PATH_RE.fullmatch(item)
             ):
                 raise ValueError(
-                    "Bypass paths must be valid path prefixes or wildcard patterns (e.g. /dav/*, /d/*)."
+                    "Use a path prefix with an optional trailing /* (e.g. /dav/*, /d/*)."
                 )
             normalized = item.rstrip("/") or "/"
             if normalized == "/":
@@ -220,14 +219,22 @@ def _caddy_bypass_patterns(paths: list[str]) -> list[str]:
     return patterns
 
 
+# The portal needs these cookies for forward_auth. The application does not.
+CADDY_FILTER_COOKIES = (
+    'header_up Cookie "(^|;[[:space:]]*)(nexus_session|nexus_oidc|'
+    'nexus_portal_session|nexus_portal_csrf)=[^;]*" ""'
+)
+
+
 def _caddy_proxy_lines(upstream: str, stream_proxy: bool, indent: str) -> list[str]:
-    if not stream_proxy:
-        return [f"{indent}reverse_proxy {upstream}"]
-    return [
+    lines = [
         f"{indent}reverse_proxy {upstream} {{",
-        f"{indent}\tflush_interval -1",
-        f"{indent}}}",
+        f"{indent}\t{CADDY_FILTER_COOKIES}",
     ]
+    if stream_proxy:
+        lines.append(f"{indent}\tflush_interval -1")
+    lines.append(f"{indent}}}")
+    return lines
 
 
 def caddy_config(
@@ -265,13 +272,16 @@ def caddy_config(
                 bypass_patterns = _caddy_bypass_patterns(rule.auth_bypass_paths)
                 parts.append(f"\t@bypass{index} path " + " ".join(bypass_patterns))
         parts.append("\troute {")
+        parts.extend(
+            ["\t\trequest_header -X-Nexus-User", "\t\trequest_header -X-Nexus-Role"]
+        )
         if any(rule.auth_required for rule in ordered):
             parts.extend(
                 [
                     "\t\thandle /__nexus_auth/* {",
                     f"\t\t\treverse_proxy {auth_base} {{",
                     "\t\t\t\theader_up Host api",
-                    "\t\t\t\theader_up X-Forwarded-Host {http.request.host}",
+                    "\t\t\t\theader_up X-Forwarded-Host {http.request.hostport}",
                     "\t\t\t\theader_up X-Forwarded-Proto {http.request.scheme}",
                     "\t\t\t}",
                     "\t\t}",
@@ -291,8 +301,6 @@ def caddy_config(
                     base_indent + "\t" if rule.auth_bypass_paths else base_indent
                 )
                 protected_lines = [
-                    f"{inner_indent}request_header -X-Nexus-User",
-                    f"{inner_indent}request_header -X-Nexus-Role",
                     f"{inner_indent}forward_auth {auth_base} {{",
                     f"{inner_indent}\turi {verify_uri}",
                     f"{inner_indent}\theader_up Host api",
@@ -327,20 +335,14 @@ def caddy_config(
                 else:
                     parts.extend(auth_block)
             elif rule.allow:
-                if rule.stream_proxy:
-                    proxy_allowed = [
-                        f"\t\t\t\treverse_proxy @permitted{index} {upstream} {{",
-                        "\t\t\t\t\tflush_interval -1",
-                        "\t\t\t\t}",
-                    ]
-                else:
-                    proxy_allowed = [
-                        f"\t\t\t\treverse_proxy @permitted{index} {upstream}"
-                    ]
                 parts.extend(
                     [
                         "\t\t\troute {",
-                        *proxy_allowed,
+                        *_caddy_proxy_lines(
+                            f"@permitted{index} {upstream}",
+                            rule.stream_proxy,
+                            "\t\t\t\t",
+                        ),
                         "\t\t\t\trespond 403",
                         "\t\t\t}",
                     ]
